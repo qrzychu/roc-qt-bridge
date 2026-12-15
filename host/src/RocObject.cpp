@@ -2,6 +2,8 @@
 
 #include <QtCore/private/qmetaobjectbuilder_p.h>
 
+#include <QSet>
+
 #include <cstdlib>
 #include <cstring>
 
@@ -17,13 +19,13 @@ QByteArray qmlSignature(const SignalSpec &spec)
     return sig + ")";
 }
 
-QList<QByteArray> payloadNames(int count)
+QList<QByteArray> payloadNames(int count, const QByteArray &name = "payload")
 {
     if (count == 1)
-        return {"payload"};
+        return {name};
     QList<QByteArray> names;
     for (int i = 0; i < count; ++i)
-        names.append("payload" + QByteArray::number(i));
+        names.append(name + QByteArray::number(i));
     return names;
 }
 
@@ -46,15 +48,24 @@ QList<FieldSpan> fieldsOf(const qtvalue::Nodes &nodes)
     return fields;
 }
 
-// The fields of a list prop's rows: from its own rows, else from the example.
-std::optional<RowFields> rowFieldsOf(const qtvalue::Nodes &props, const FieldSpan &field, const qtvalue::Nodes &example)
+// The rows of a list prop: the fields from its own rows, else from the Roc
+// types, else from the example. `fields` is empty if none of them knows.
+RowSpec rowSpecOf(const QString &object, const qtvalue::Nodes &props, const FieldSpan &field,
+                  const qtvalue::Nodes &example, const ObjectTypes &types)
 {
-    if (auto fields = RowType::fieldsAt(props, field.value))
-        return fields;
-    for (const FieldSpan &other : fieldsOf(example))
-        if (other.name == field.name)
-            return RowType::fieldsAt(example, other.value);
-    return std::nullopt;
+    const auto known = types.rows.constFind(field.name);
+    RowSpec row = known != types.rows.constEnd() ? *known : RowSpec{RowType::nameFor(object, field.name), {}};
+    if (const auto fields = RowType::fieldsAt(props, field.value)) {
+        if (!row.fields.isEmpty() && row.fields != *fields)
+            qWarning("roc-qt: the type information for %s.%s is out of date; build the app with roc-qt",
+                     qPrintable(object), qPrintable(field.name));
+        row.fields = *fields;
+    } else if (row.fields.isEmpty()) {
+        for (const FieldSpan &other : fieldsOf(example))
+            if (other.name == field.name)
+                row.fields = RowType::fieldsAt(example, other.value).value_or(RowFields{});
+    }
+    return row;
 }
 
 } // namespace
@@ -79,8 +90,9 @@ RocObject::PropType RocObject::typeOf(uint8_t kind)
 
 RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
                      const QList<SignalSpec> &signalSpecs,
-                     const QList<WriteSpec> &writeSpecs, SendFn send, QObject *parent)
-    : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs)
+                     const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent)
+    : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs),
+      m_types(types)
 {
     setObjectName(name);
 
@@ -134,6 +146,26 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     send2.setParameterNames({"tag", "payload"});
     QMetaMethodBuilder send3 = builder.addMethod("send(QString,QJSValue,QJSValue)");
     send3.setParameterNames({"tag", "payload0", "payload1"});
+    m_sendCount = builder.methodCount() - m_signalCount;
+
+    // A method per slot. The values go to Roc as they are, so it can refuse
+    // the wrong ones; with typed parameters QML would turn "abc" into 0.
+    QSet<QByteArray> taken{"send", "destroy", "toString", "deleteLater", "objectName", "objectNameChanged"};
+    for (const QString &prop : m_propNames)
+        taken << prop.toUtf8() << prop.toUtf8() + "Changed";
+    for (const SignalSpec &spec : signalSpecs)
+        taken << spec.qmlName;
+    for (const SlotSpec &slot : types.slotSpecs) {
+        if (taken.contains(slot.qmlName)) {
+            qWarning("roc-qt: %s already has a member %s: call that slot with send(\"%s\", ...)", qPrintable(name),
+                     slot.qmlName.constData(), slot.tag.constData());
+            continue;
+        }
+        const int count = static_cast<int>(slot.payloads.size());
+        const QByteArray params = QList<QByteArray>(count, "QJSValue").join(',');
+        builder.addMethod(slot.qmlName + '(' + params + ')').setParameterNames(payloadNames(count, "value"));
+        m_slotMethods.append(slot);
+    }
     m_methodCount = builder.methodCount();
 
     for (qsizetype i = 0; i < m_propNames.size(); ++i) {
@@ -159,9 +191,12 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         case PropType::Model:
             type = "QObject*";
             metaType = QMetaType::fromType<QObject *>();
-            m_propModels[i] = new RocListModel(RowType::nameFor(name, m_propNames[i]), this);
-            if (const auto rowFields = rowFieldsOf(props, fields[i], example))
-                m_propModels[i]->learn(*rowFields);
+            {
+                const RowSpec row = rowSpecOf(name, props, fields[i], example, types);
+                m_propModels[i] = new RocListModel(row.typeName, this);
+                if (!row.fields.isEmpty())
+                    m_propModels[i]->learn(row.fields);
+            }
             break;
         case PropType::Variant:
             type = "QVariant";
@@ -198,11 +233,11 @@ void *RocObject::qt_metacast(const char *className)
 
 bool RocObject::sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &example,
                           const QList<SignalSpec> &signalSpecs,
-                          const QList<WriteSpec> &writeSpecs) const
+                          const QList<WriteSpec> &writeSpecs, const ObjectTypes &types) const
 {
     const QList<FieldSpan> fields = fieldsOf(props);
     if (fields.size() != m_propNames.size() || signalSpecs.size() != m_signalSpecs.size() ||
-        writeSpecs.size() != m_writeSpecs.size())
+        writeSpecs.size() != m_writeSpecs.size() || types.slotSpecs != m_types.slotSpecs)
         return false;
     for (qsizetype i = 0; i < writeSpecs.size(); ++i) {
         if (writeSpecs[i].prop != m_writeSpecs[i].prop || writeSpecs[i].slot != m_writeSpecs[i].slot)
@@ -214,8 +249,9 @@ bool RocObject::sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &exa
         // A list's row type is fixed once learned: changed row fields need a
         // new model, and the QML using the type must load again.
         if (const RocListModel *model = m_propModels[i]) {
-            const auto rowFields = rowFieldsOf(props, fields[i], example);
-            if (rowFields && (!model->rowType() || model->rowType()->fields() != *rowFields))
+            const RowSpec row = rowSpecOf(m_name, props, fields[i], example, types);
+            if (row.typeName != model->rowTypeName()
+                || (!row.fields.isEmpty() && (!model->rowType() || model->rowType()->fields() != row.fields)))
                 return false;
         }
     }
@@ -346,7 +382,13 @@ int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
         } else if (id < m_methodCount) {
             qtvalue::Builder message;
             const int overload = id - m_signalCount;
-            if (overload == 0) {
+            if (overload >= m_sendCount) {
+                const SlotSpec &slot = m_slotMethods[overload - m_sendCount];
+                const int count = static_cast<int>(slot.payloads.size());
+                message.tag(QString::fromUtf8(slot.tag), count);
+                for (int i = 0; i < count; ++i)
+                    message.value(*reinterpret_cast<QJSValue *>(argv[1 + i]));
+            } else if (overload == 0) {
                 message.value(*reinterpret_cast<QJSValue *>(argv[1]));
             } else {
                 message.tag(*reinterpret_cast<QString *>(argv[1]), overload);
@@ -363,7 +405,7 @@ int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
         if (id < m_signalCount)
             *type = id == m_rocSignal && arg == 0 ? QMetaType::fromType<QString>() : QMetaType::fromType<QVariant>();
         else if (id < m_methodCount)
-            *type = id > m_signalCount && arg == 0 ? QMetaType::fromType<QString>() : QMetaType::fromType<QJSValue>();
+            *type = id > m_signalCount && id < m_signalCount + m_sendCount && arg == 0 ? QMetaType::fromType<QString>() : QMetaType::fromType<QJSValue>();
         id -= m_methodCount;
         break;
     }

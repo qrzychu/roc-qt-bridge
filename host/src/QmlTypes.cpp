@@ -5,6 +5,7 @@
 #include <QFileInfo>
 #include <QMetaMethod>
 #include <QMetaProperty>
+#include <QSet>
 
 #include "RocListModel.h"
 #include "RocObject.h"
@@ -23,6 +24,23 @@ QByteArray typeOf(QByteArray type)
     return "type: " + quoted(type) + (pointer ? "; isPointer: true" : "");
 }
 
+QByteArray typeName(RowField::Type type)
+{
+    switch (type) {
+    case RowField::Bool:
+        return "bool";
+    case RowField::Int:
+        return "qlonglong";
+    case RowField::Float:
+        return "double";
+    case RowField::String:
+        return "QString";
+    case RowField::Variant:
+        break;
+    }
+    return "QVariant";
+}
+
 // The row type of a list prop, if it is known.
 const RowType *rowTypeOf(const RocListModel &model)
 {
@@ -34,6 +52,14 @@ QByteArray modelType(const RocObject &object, const QString &prop)
 {
     const RocListModel *model = object.model(prop);
     return model && rowTypeOf(*model) ? "RocListModel_" + model->rowTypeName() : QByteArray("RocListModel");
+}
+
+const SlotSpec *slotOf(const RocObject &object, const QByteArray &method)
+{
+    for (const SlotSpec &slot : object.slotMethods())
+        if (slot.qmlName == method)
+            return &slot;
+    return nullptr;
 }
 
 // The members `meta` adds to its base class (`object` is its object, if any).
@@ -60,28 +86,12 @@ QByteArray members(const QMetaObject &meta, const RocObject *object = nullptr)
         if (method.returnMetaType().id() != QMetaType::Void)
             out += "; " + typeOf(method.typeName());
         const QList<QByteArray> names = method.parameterNames();
+        const SlotSpec *slot = object && method.methodType() != QMetaMethod::Signal ? slotOf(*object, method.name()) : nullptr;
         for (int p = 0; p < method.parameterCount(); ++p)
-            out += (p == 0 ? "; Parameter { name: " : " Parameter { name: ") + quoted(names.value(p)) + "; " + typeOf(method.parameterTypeName(p)) + " }";
+            out += (p == 0 ? "; Parameter { name: " : " Parameter { name: ") + quoted(names.value(p)) + "; " + typeOf(slot ? typeName(slot->payloads[p]) : method.parameterTypeName(p)) + " }";
         out += " }\n";
     }
     return out;
-}
-
-QByteArray typeName(RowField::Type type)
-{
-    switch (type) {
-    case RowField::Bool:
-        return "bool";
-    case RowField::Int:
-        return "qlonglong";
-    case RowField::Float:
-        return "double";
-    case RowField::String:
-        return "QString";
-    case RowField::Variant:
-        break;
-    }
-    return "QVariant";
 }
 
 // A row type, and the list model whose `get` returns it.
@@ -117,11 +127,14 @@ QByteArray describe(const QList<const RocObject *> &objects)
                      "        accessSemantics: \"reference\"\n"
                      "        prototype: \"QAbstractListModel\"\n"
                      + members(RocListModel::staticMetaObject) + "    }\n";
+    QSet<QByteArray> described;
     for (const RocObject *object : objects) {
         for (const QString &prop : object->propNames())
             if (const RocListModel *model = object->model(prop))
-                if (const RowType *row = rowTypeOf(*model))
+                if (const RowType *row = rowTypeOf(*model); row && !described.contains(row->name())) {
+                    described.insert(row->name());
                     out += describeRows(*row, modelType(*object, prop));
+                }
         out += "    Component {\n"
                "        name: " + quoted(object->metaObject()->className()) + "\n"
                "        accessSemantics: \"reference\"\n"

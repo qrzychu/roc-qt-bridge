@@ -10,6 +10,8 @@
 //   plus `rocSignal(name, payload)` for any other tag
 // - `send(message)`, `send(tag, payload)`, `send(tag, p1, p2)`: JS values
 //   walked straight into Roc nodes
+// - a method per slot, if the slot union is known (TypeInfo.h): `toggle(id)`
+//   is `send("Toggle", id)`
 // - props declared with `QtObject.with_writable` are writable: `obj.draft = x`
 //   runs the slot `EditDraft(x)` synchronously, and the prop becomes whatever
 //   Roc made of it
@@ -30,15 +32,9 @@
 #include <functional>
 
 #include "QtValue.h"
+#include "TypeInfo.h"
 
 class RocListModel;
-
-struct SignalSpec
-{
-    QByteArray tag;     // Roc tag, e.g. "CounterAtZero"
-    QByteArray qmlName; // QML signal, e.g. "counterAtZero"
-    int payloads = 0;
-};
 
 // A prop QML may assign (`QtObject.with_writable`); the write is sent as the
 // one-payload slot `slot(value)`.
@@ -57,9 +53,10 @@ public:
     using Props = QList<QPair<QString, QVariant>>;
 
     // `example`: props to take the row types of empty lists from; may be empty.
+    // `types`: more about the Roc types; may be empty.
     RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
               const QList<SignalSpec> &signalSpecs,
-              const QList<WriteSpec> &writeSpecs, SendFn send, QObject *parent = nullptr);
+              const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent = nullptr);
     ~RocObject() override;
 
     const QMetaObject *metaObject() const override { return m_meta; }
@@ -74,7 +71,10 @@ public:
     // Same props (names and types), signals and writable props: the object can
     // stay as is across a hot reload.
     bool sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &example, const QList<SignalSpec> &signalSpecs,
-                   const QList<WriteSpec> &writeSpecs) const;
+                   const QList<WriteSpec> &writeSpecs, const ObjectTypes &types) const;
+
+    // The slots QML can call as methods.
+    const QList<SlotSpec> &slotMethods() const { return m_slotMethods; }
 
     // Apply Roc's changes: `Field(index)` nodes, each followed by the new
     // value. Emits `<field>Changed()` for each, after storing all.
@@ -109,6 +109,9 @@ private:
 
     QList<SignalSpec> m_signalSpecs;
     QList<WriteSpec> m_writeSpecs;
+    ObjectTypes m_types;
+    QList<SlotSpec> m_slotMethods;
+    int m_sendCount = 0; // the `send` overloads come before the slot methods
     QHash<QByteArray, int> m_signalByTag; // local signal index
     int m_rocSignal = -1;
     int m_signalCount = 0;

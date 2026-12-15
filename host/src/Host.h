@@ -65,6 +65,8 @@ public:
     void post(const QString &object, RocList message);
 
     QSqlDatabase &db() { return m_db; }
+    // Where `roc-qt` leaves the app's type information (TypeInfo.h).
+    static constexpr const char *TypeInfoFile = "roc.types.json";
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 
@@ -76,6 +78,7 @@ private:
         RocList example; // likewise
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
+        ObjectTypes types;
     };
     struct Described
     {
@@ -108,6 +111,7 @@ private:
     void invoke(quint64 index, RocList message);
     QString resolveQml(const QString &path, QDir &baseDir) const;
     bool findQml(const QString &path);
+    void addTypes(Described &described) const;
     bool writeTypes() const;
     void openDatabase();
 

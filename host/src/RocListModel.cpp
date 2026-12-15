@@ -103,7 +103,10 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
     const int oldCount = count();
     const int newCount = static_cast<int>(spans.size());
 
-    if (const auto fields = m_rowType ? std::nullopt : RowType::fieldsAt(nodes, listStart)) {
+    // The first rows settle what the row type is; type information made for
+    // another version of the app may have had it wrong.
+    const auto fields = oldCount == 0 ? RowType::fieldsAt(nodes, listStart) : std::nullopt;
+    if (fields && (!m_rowType || m_rowType->fields() != *fields)) {
         learn(*fields);
         // The roles change: views must re-read roleNames, which a reset makes
         // them do.

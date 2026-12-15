@@ -6,6 +6,9 @@
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QJSValue>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
@@ -15,6 +18,8 @@
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
+
+#include <algorithm>
 
 #include "QmlTypes.h"
 #include "QtValue.h"
@@ -71,13 +76,6 @@ bool copyDir(const QString &from, const QString &to, const QString &skip)
             return false;
     }
     return true;
-}
-
-QByteArray lowerFirst(QByteArray s)
-{
-    if (!s.isEmpty())
-        s[0] = static_cast<char>(QChar::toLower(static_cast<char32_t>(static_cast<uchar>(s[0]))));
-    return s;
 }
 
 } // namespace
@@ -209,7 +207,7 @@ void Host::buildObjects(const Described &described)
         const ObjectInfo &info = described.objects[i];
         const quint64 index = static_cast<quint64>(i);
         auto object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
-                                                  qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
+                                                  qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs, info.types,
                                                   [this, index](RocList message) { invoke(index, message); });
         indexByName.insert(info.name, index);
         QStringList signalNames;
@@ -424,6 +422,30 @@ bool Host::findQml(const QString &path)
     return !m_qmlFile.isEmpty();
 }
 
+// The type information next to the executable (a built app), or in the
+// project's build folder (dev).
+void Host::addTypes(Described &described) const
+{
+    QHash<QString, ObjectTypes> types;
+    for (const QDir &dir : {QDir(QCoreApplication::applicationDirPath()), QDir(m_projectDir.filePath("build"))}) {
+        QFile file(dir.filePath(TypeInfoFile));
+        if (!file.open(QIODevice::ReadOnly))
+            continue;
+        for (const QJsonValue &object : QJsonDocument::fromJson(file.readAll())["objects"].toArray())
+            types.insert(object["object"].toString(), ObjectTypes::fromJson(object.toObject()));
+        break;
+    }
+    resolveRowNames(types);
+    for (ObjectInfo &info : described.objects) {
+        info.types = types.value(info.name);
+        // Signals the app didn't declare with examples.
+        for (const SignalSpec &spec : std::as_const(info.types.signalSpecs))
+            if (std::none_of(info.signalSpecs.cbegin(), info.signalSpecs.cend(),
+                             [&](const SignalSpec &known) { return known.tag == spec.tag; }))
+                info.signalSpecs.append(spec);
+    }
+}
+
 bool Host::writeTypes(const RocAppApi &api)
 {
     if (m_typesFile.isEmpty()) {
@@ -434,8 +456,10 @@ bool Host::writeTypes(const RocAppApi &api)
     m_app = m_api->init();
     Described described = describe();
     const bool found = findQml(described.qml);
-    if (found)
+    if (found) {
+        addTypes(described);
         buildObjects(described);
+    }
     release(described);
     return found && writeTypes();
 }
@@ -451,6 +475,7 @@ bool Host::start(const RocAppApi &api)
         return false;
     }
     openDatabase();
+    addTypes(described);
     buildObjects(described);
     release(described);
     return loadQml() || (m_dev && m_root);
@@ -497,12 +522,13 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
     //    change, else rebuild everything.
     Described described = describe();
+    addTypes(described);
     bool sameShape = !reloadQml && described.objects.size() == static_cast<qsizetype>(m_objects.size());
     for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
         sameShape = m_objects[i]->name() == info.name &&
                     m_objects[i]->sameShape(qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs,
-                                               info.writeSpecs);
+                                               info.writeSpecs, info.types);
     }
     if (sameShape) {
         for (qsizetype i = 0; i < described.objects.size(); ++i)

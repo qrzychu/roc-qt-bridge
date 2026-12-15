@@ -1,0 +1,65 @@
+// What is known about an object's Roc types, beyond its current values: the
+// tags of its slot and signal unions, and the records in its list props. With
+// it, QML gets a method per slot (`Todos.toggle(id)`), and rows are typed even
+// while a list is empty. Everything works without it too, through `send`.
+//
+// It arrives as JSON:
+//   {"object":"Todos",
+//    "slots":[{"name":"Toggle","payloads":[TYPE]}], "signals":[...],
+//    "props":[{"name":"items","type":TYPE}]}
+//   TYPE: {"k":"int"|"float"|"bool"|"str"|"other"} | {"k":"list","of":TYPE}
+//       | {"k":"record","name":"Todo","fields":[{"name","type"}]}
+//       | {"k":"tags","name":"","tags":[{"name","payloads"}]}
+#pragma once
+
+#include <QByteArray>
+#include <QHash>
+#include <QJsonObject>
+#include <QList>
+#include <QString>
+
+#include "RowType.h"
+
+struct SignalSpec
+{
+    QByteArray tag;     // Roc tag, e.g. "CounterAtZero"
+    QByteArray qmlName; // QML signal, e.g. "counterAtZero"
+    int payloads = 0;
+
+    bool operator==(const SignalSpec &) const = default;
+};
+
+// A slot QML can call as a method: `toggle(value)` sends `Toggle(value)`.
+struct SlotSpec
+{
+    QByteArray tag;
+    QByteArray qmlName;
+    QList<RowField::Type> payloads; // for the QML tools; Roc checks the values
+
+    bool operator==(const SlotSpec &) const = default;
+};
+
+// The record rows of a list prop.
+struct RowSpec
+{
+    QByteArray typeName; // in QML: "todo" for the Roc type `Todo`
+    RowFields fields;
+
+    bool operator==(const RowSpec &) const = default;
+};
+
+struct ObjectTypes
+{
+    QList<SlotSpec> slotSpecs;
+    QList<SignalSpec> signalSpecs;
+    QHash<QString, RowSpec> rows; // by list prop
+
+    static ObjectTypes fromJson(const QJsonObject &json);
+};
+
+// A row type name must mean one thing in all of the app's QML. Those that
+// don't, or that QML already uses (`color`), get the name made from the object
+// and the prop instead (RowType::nameFor).
+void resolveRowNames(QHash<QString, ObjectTypes> &byObject);
+
+QByteArray lowerFirst(QByteArray name);

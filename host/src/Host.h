@@ -67,6 +67,7 @@ public:
     QSqlDatabase &db() { return m_db; }
     // Where `roc-qt` leaves the app's type information (TypeInfo.h).
     static constexpr const char *TypeInfoFile = "roc.types.json";
+    QStringList objectNames() const { return m_indexByName.keys(); }
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 

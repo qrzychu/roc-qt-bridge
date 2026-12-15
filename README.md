@@ -97,7 +97,14 @@ at the top level of `main.roc` for this; others only have `send`. Plain
 
 ## Writing an app
 
-An object is a `QtObject(state, props, slots, objects, signals, errors)`:
+An object is a `QtObject(state, props, slots, objects, signals, errors)`. They
+are inferred, so the object needs no annotation: the slots are the tags `with_slots`
+matches on, and QML that uses a slot or prop the Roc code doesn't have fails
+`roc-qt build`. Do give the state a type (`initial : Model`), since Roc makes a bare
+`0` a `Dec`.
+
+To lock the types in, annotate them. The signals then include `NoSignals`:
+`QtObject(Model, _, Slots, _, [NoSignals, Saved(U64)], _)`.
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,
@@ -134,9 +141,8 @@ An object is a `QtObject(state, props, slots, objects, signals, errors)`:
 - **signals** (`with_signals([Example, ...])`): one example per signal tag
   declares a QML signal with a lower-camel name and one `payload` parameter
   (or `payload0`, `payload1`, ...). A slot returns the signals to emit. Tags
-  that weren't declared arrive as `rocSignal(name, payload)`. An object
-  without signals annotates its signal type as a tag it never sends, e.g.
-  `[NoSignals]`.
+  that aren't known arrive as `rocSignal(name, payload)`. `roc-qt` finds the
+  signals in the Roc types, so declaring them is optional.
 - **writable props** (`with_writable([("draft", EditDraft(""))])`): QML may
   assign these props (`Todos.draft = text`). Each write runs the given
   one-payload slot with the value, synchronously, so validation on every
@@ -147,6 +153,8 @@ An object is a `QtObject(state, props, slots, objects, signals, errors)`:
 - **effects**: slots run effects directly. `SQLite.execute!` runs against
   `roc_qt.sqlite` next to the app, after running `schema.sql` if present.
   `slots.trigger!` and `slots.trigger_other!` queue messages to objects.
+  Roc infers the target objects from these calls, so it accepts a misspelled one;
+  `roc-qt build` reports it.
   `Host.wait!` and `logger.log_error!` are also available.
 - **errors** (`handle_errors`): per object, then app-wide. The app-wide
   handler's `match` without a wildcard makes every new error a compile error

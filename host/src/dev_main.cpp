@@ -63,7 +63,7 @@ void roc_crashed(const uint8_t *bytes, size_t len);
 namespace {
 
 constexpr int RestartExitCode = 82;
-constexpr int QmlProblemsExitCode = 3; // --types-only --check
+constexpr int ProblemsExitCode = 3; // --types-only --check
 
 // runtime.cpp's definitions, handed to every DLL generation.
 const RocQtHostApi g_hostApi = {
@@ -115,8 +115,9 @@ public:
             qCritical("roc-qt: couldn't check the QML: %s", qPrintable(check.errorString()));
             return 1;
         }
-        if (check.exitCode() != 0)
-            return QmlProblemsExitCode;
+        const bool sendsFit = checkSends();
+        if (check.exitCode() != 0 || !sendsFit)
+            return ProblemsExitCode;
         qInfo("roc-qt: no problems in %lld QML file(s)", static_cast<long long>(files));
         return 0;
     }
@@ -154,6 +155,7 @@ public:
         watchRoc();
         m_builtStamp = rocStamp();
         checkQmlLater();
+        checkSends();
         qInfo("roc-qt dev: watching QML in %s and Roc in %s. Ctrl+R: rebuild Roc, F5: reload QML, "
               "Ctrl+Shift+R: restart",
               qPrintable(QDir::toNativeSeparators(qmlDir())), qPrintable(m_options.rocDirs.join(", ")));
@@ -190,6 +192,15 @@ private:
             m_probe = std::async(std::launch::async, probeTypes, m_options.mainRoc);
     }
 
+    // Whether the objects' messages to each other can arrive; warns if not.
+    bool checkSends() const
+    {
+        const QStringList problems = checkTargets(m_types, m_host.objectNames());
+        for (const QString &problem : problems)
+            qWarning("roc-qt: slots.trigger_other!: %s", qPrintable(problem));
+        return problems.isEmpty();
+    }
+
     // Waits for the probe and puts the types where the host looks for them.
     // Without them the app still works, only through `send`: better than
     // methods for slots that may be gone.
@@ -198,6 +209,7 @@ private:
         if (!m_probe.valid())
             return;
         const ProbedTypes types = m_probe.get();
+        m_types = types.json;
         const QDir build(QFileInfo(m_options.mainRoc).absoluteDir().filePath("build"));
         QFile file(build.filePath(Host::TypeInfoFile));
         if (types.json.isEmpty()) {
@@ -389,6 +401,7 @@ private:
               result.qmlReloaded ? ", objects changed shape so they and the QML were rebuilt" : "");
         if (result.qmlReloaded)
             checkQmlLater();
+        checkSends();
     }
 
     Host &m_host;
@@ -400,6 +413,7 @@ private:
     QProcess *m_build = nullptr;
     std::unique_ptr<QProcess> m_check;
     std::future<ProbedTypes> m_probe;
+    QByteArray m_types; // of the running build, as JSON
     bool m_buildAgain = false;
     QElapsedTimer m_buildTimer;
     QString m_builtStamp; // the .roc files as of the last build

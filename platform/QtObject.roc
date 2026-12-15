@@ -3,16 +3,20 @@ import Logger
 import QtValue
 import Slots
 
-## Builder for one QObject.
+## Builder for one QObject. Its types are inferred; annotate them to lock them
+## in. Only the state should have a type of its own (`initial : Model`), because
+## Roc makes a bare `0` a `Dec`, which the state can't hold:
 ##
-## - `state`  : the model; fixed by an annotation (`QtObject(CounterModel, ...)`),
-##              the handler, or the value given to `init`
+## - `state`  : the model; from the handler and the value given to `init`
 ## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used
 ## - `msg`    : the object's slots, one tag per slot carrying its message
-##              (`[Update([Inc, Dec]), Save]`), inferred from `with_slots`
-## - `objs`   : every object and its slots (`[Counter(CounterSlots), ...]`)
-## - `signal` : union of every signal the handler emits
-## - `err`    : union of every error the handler returns, plus `BadMessage`
+##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_slots`
+## - `objs`   : the objects and messages sent with `slots.trigger_other!`. When
+##              it is inferred, the compiler can't tell a misspelled object from
+##              a real one; `roc-qt` checks it on every build.
+## - `signal` : every signal the handler emits, and `NoSignals`, which is never
+##              sent: it gives the type a tag when there are no signals
+## - `err`    : every error the handler returns, plus `BadMessage`
 QtObject(state, props, msg, objs, signal, err) := {
 	object : Str,
 	uri : Str,
@@ -45,7 +49,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 		restore : List(QtValue.Node) -> Try(Registration(objs, err), [InvalidQtValue]),
 	}
 
-	create : self, Str -> QtObject(state, state, msg, objs, signal, [BadMessage(Str), ..err])
+	create : self, Str -> QtObject(state, state, msg, objs, [NoSignals, ..signal], [BadMessage(Str), ..err])
 		where [self.QtValue.Encodable([])]
 	create = |object, uri| {
 		object: Slots.tag_name(object),
@@ -87,10 +91,6 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## `saved(payload)`). They also fix the signal type: the handler can only
 	## emit these tags. Without this, every signal is emitted through the
 	## generic `rocSignal(name, payload)`.
-	##
-	## An object that never signals still needs a signal type with an encoder;
-	## the empty union `[]` has none. Annotate it as a tag it never sends, e.g.
-	## `QtObject(Model, _, Slots, Objects, [NoSignals], _)`.
 	with_signals : QtObject(state, props, msg, objs, signal, err), List(signal) -> QtObject(state, props, msg, objs, signal, err)
 		where [signal.QtValue.Encodable([])]
 	with_signals = |builder, examples| {

@@ -2,7 +2,6 @@ app [main] { pf: platform "../../platform/main.roc" }
 
 import pf.QtObject
 import pf.QApp
-import pf.QtValue
 
 ## A todo list: `items` reaches QML as a native list model whose rows have
 ## `todo_id`, `title` and `done` roles (QML reserves the name `id`). Each
@@ -20,12 +19,6 @@ Todo := { todo_id : U64, title : Str, done : Bool }.{
 	toggle : Todo -> Todo
 	toggle = |todo| { ..todo, done: !todo.done }
 }
-
-## `EditDraft` is what QML's `Todos.draft = text` turns into (see
-## `with_writable`), so the draft is validated on every keystroke.
-TodoSlots : [EditDraft(Str), Add, Toggle(U64), Remove(U64), ClearDone]
-
-Objects : [Todos(TodoSlots)]
 
 TodosModel : { items : List(Todo), next_id : U64, draft : Str }
 
@@ -58,11 +51,13 @@ initial = {
 	draft: "",
 }
 
-update : TodosModel, TodoSlots -> TodosModel
+## The slots: each tag here is a method in QML (`Todos.toggle(id)`).
+update : TodosModel, _ -> TodosModel
 update = |model, slot|
 	match slot {
-		# Over-long drafts are rejected: the state stays, and QML's text field
-		# snaps back to the last accepted draft.
+		# What QML's `Todos.draft = text` turns into (see `with_writable`), so
+		# the draft is validated on every keystroke. Over-long drafts are
+		# rejected: the state stays, and the text field snaps back.
 		EditDraft(text) => if text.to_utf8().len() > max_title { model } else { ..model, draft: text }
 		Add =>
 			if can_add(model) {
@@ -75,8 +70,6 @@ update = |model, slot|
 		ClearDone => { ..model, items: model.items.drop_if(|todo| todo.done) }
 	}
 
-# No signals: a tag that is never sent fixes the signal type.
-qt_todos : QtObject(TodosModel, _, TodoSlots, Objects, [NoSignals], _)
 qt_todos = QtObject.create(Todos, "/todos")
 	.with_public_props(
 		|model| {
@@ -101,13 +94,6 @@ main = |{}|
 				},
 		)
 		.run()
-
-parse_slot : List(QtValue.Node) -> Try(TodoSlots, [InvalidQtValue])
-parse_slot = |nodes| QtValue.parse(nodes)
-
-# `Todos.send("Toggle", 2)` from QML: a tag with one Int payload.
-expect parse_slot([QtValue.tag("Toggle", 1), QtValue.int(2)]) == Ok(Toggle(2))
-expect parse_slot([QtValue.str("ClearDone")]) == Ok(ClearDone)
 
 expect {
 	model = update(update(update(initial, EditDraft(" Docs ")), Add), Toggle(2))

@@ -57,8 +57,9 @@ describe = |problem|
 		NotInBridge => "run inside the roc-qt-bridge folder, or set ROC_QT_HOME"
 		QtNotFound(path) => "Qt 6 not found at ${path}; set ROC_QT_PREFIX to a Qt 6 prefix (with lib\\cmake\\Qt6)"
 		Msvc2022NotFound => "MSVC 2022 (VS 17.x with the C++ tools) not found"
-		QmlProblems => "the QML has problems (see above)"
+		Problems => "the app has problems (see above)"
 		GlueSpecNotFound(path) => "no glue spec at ${path}; clone roc-lang/roc at the tag of your `roc version` there, or set ROC_QT_GLUE_SPEC to its src\\glue\\src\\CGlue.roc"
+		OtherDrive(root) => "Roc needs a relative path to the platform, so the app must be on the same drive as ${root}"
 		AppNotFound(path) => "no Roc app at ${path}"
 		AlreadyExists(path) => "${path} already exists"
 		ChildFailed(step, status) => "${step} failed (${status})"
@@ -78,7 +79,7 @@ run_command! = |args|
 			settings = settings!()?
 			target = resolve_app!(app_arg)?
 			match check_qml!(settings, target) {
-				Err(QmlProblems) => Stderr.line!("roc-qt: the QML has problems (see above); running anyway")?
+				Err(Problems) => Stderr.line!("roc-qt: the app has problems (see above); running anyway")?
 				other => other?
 			}
 			build!(settings, target, opt_of(rest))?
@@ -275,16 +276,17 @@ types! = |settings, target| {
 	Ok({})
 }
 
-## Check the QML against the app's current Roc types. The dev host does it: it
+## Check the QML against the app's current Roc types, and the messages objects
+## send each other. The dev host does it: it
 ## can describe the Roc objects and knows which QML the app loads.
 check_qml! = |settings, target| {
 	_ = build_dev!(settings, target, "dev")?
 	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--docs", target.main, "--types-only", "--check", check_command(settings)])?
-	if status == Exited(qml_problems_exit) Err(QmlProblems) else check_exit(status, "checking the QML")
+	if status == Exited(problems_exit) Err(Problems) else check_exit(status, "checking the QML")
 }
 
-qml_problems_exit : I32
-qml_problems_exit = 3
+problems_exit : I32
+problems_exit = 3
 
 ## `--unqualified disable`: `model` in a delegate always counts as unqualified.
 ## `-W 0`: any warning is a failure.
@@ -431,27 +433,35 @@ new_app! = |dir| {
 	target = Path.absolute!(Path.utf8(dir))?.display()
 	if exists!(target) return Err(AlreadyExists(target))
 	name = (target.split_last("\\") ?? { before: "", after: "app" }).after
+	platform_file = platform_path(settings.root, target)?
 	Path.create_all!(Path.utf8("${target}\\qml"))?
-	Path.write_utf8!(Path.utf8("${target}\\main.roc"), app_template(platform_path(settings.root, target)))?
+	Path.write_utf8!(Path.utf8("${target}\\main.roc"), app_template(platform_file))?
 	Path.write_utf8!(Path.utf8("${target}\\qml\\Main.qml"), qml_template(name))?
 	Stdout.line!("Created ${target}. Next: roc-qt run ${dir}")?
 	Ok({})
 }
 
-## The platform as the app header names it: relative when the app is inside
-## the bridge folder, else absolute.
+## The platform as the app header names it. Roc only takes relative paths, so
+## the app has to be on the same drive.
 platform_path = |root, app_dir| {
-	prefix = "${root}\\"
-	if app_dir.starts_with(prefix) {
-		depth = app_dir.drop_prefix(prefix).split_on("\\").len()
-		"${"../".repeat(depth)}platform/main.roc"
+	{ up, down } = relative(app_dir.split_on("\\"), root.split_on("\\"))
+	if up == app_dir.split_on("\\").len() {
+		Err(OtherDrive(root))
 	} else {
-		"${root.replace_each("\\", "/")}/platform/main.roc"
+		Ok(Str.join_with(List.repeat("..", up).concat(down).concat(["platform", "main.roc"]), "/"))
 	}
 }
 
-expect platform_path("C:\\b", "C:\\b\\examples\\x") == "../../platform/main.roc"
-expect platform_path("C:\\b", "D:\\x") == "C:/b/platform/main.roc"
+## From one folder to another: how many levels up, then which folders down.
+relative = |from, to|
+	match (from, to) {
+		([a, .. as from_rest], [b, .. as to_rest]) if a.caseless_ascii_equals(b) => relative(from_rest, to_rest)
+		_ => { up: from.len(), down: to }
+	}
+
+expect platform_path("C:\\b", "c:\\b\\examples\\x") == Ok("../../platform/main.roc")
+expect platform_path("C:\\p\\b", "C:\\p\\apps\\x") == Ok("../../b/platform/main.roc")
+expect platform_path("C:\\b", "D:\\x") == Err(OtherDrive("C:\\b"))
 
 app_template = |platform_file|
 	\\app [main] { pf: platform "PLATFORM" }
@@ -459,17 +469,16 @@ app_template = |platform_file|
 	\\import pf.QtObject
 	\\import pf.QApp
 	\\
-	\\Slots : [Add(I64), Reset]
-	\\
-	\\Objects : [Counter(Slots)]
-	\\
 	\\## The state; the record a QML `Counter` sees (count) unless
 	\\## `with_public_props` projects it.
 	\\Model : { count : I64 }
 	\\
-	\\qt_counter : QtObject(Model, _, Slots, Objects, [BackToZero], _)
+	\\initial : Model
+	\\initial = { count: 0 }
+	\\
+	\\## Each tag in the `match` is a method in QML (`Counter.add(1)`), and each
+	\\## tag in a returned list is a signal.
 	\\qt_counter = QtObject.create(Counter, "/counter")
-	\\	.with_signals([BackToZero])
 	\\	.with_slots(
 	\\		|{ state, .. }, slot|
 	\\			match slot {
@@ -480,7 +489,7 @@ app_template = |platform_file|
 	\\
 	\\main = |{}|
 	\\	QApp.new({})
-	\\		.register(qt_counter.init(QtSingleton({ count: 0 })))
+	\\		.register(qt_counter.init(QtSingleton(initial)))
 	\\		.load_qml("qml/Main.qml")
 	\\		.handle_errors(
 	\\			|{ object, message, logger, .. }, err|
@@ -509,8 +518,8 @@ qml_template = |name|
 	\\        anchors.centerIn: parent
 	\\        Label { text: "Count: " + Counter.count; Accessible.name: text }
 	\\        RowLayout {
-	\\            Button { text: "+1"; onClicked: Counter.send("Add", 1) }
-	\\            Button { text: "Reset"; onClicked: Counter.send("Reset") }
+	\\            Button { text: "+1"; onClicked: Counter.add(1) }
+	\\            Button { text: "Reset"; onClicked: Counter.reset() }
 	\\        }
 	\\    }
 	\\

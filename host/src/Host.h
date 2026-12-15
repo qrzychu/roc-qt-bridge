@@ -65,7 +65,13 @@ public:
     // Takes ownership of `message`.
     void post(const QString &object, RocList message);
 
-    QSqlDatabase &db() { return m_db; }
+    // Opened (and created) when an app first uses it.
+    QSqlDatabase &db()
+    {
+        if (!m_db.isValid())
+            openDatabase();
+        return m_db;
+    }
     // Where `roc-qt` leaves the app's type information (TypeInfo.h).
     static constexpr const char *TypeInfoFile = "roc.types.json";
     QString qmlFile() const { return m_qmlFile; }

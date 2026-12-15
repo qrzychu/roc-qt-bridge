@@ -4,6 +4,8 @@ The example apps of [roc-native-windows](https://github.com/lukewilliamboswell/r
 rebuilt on roc-qt, to compare two ways of writing a desktop app in Roc: there,
 the interface is Roc code; here, the state is Roc and the interface is QML.
 
+They use the Fluent 2 style that comes with Qt 6.8 (`QtQuick.Controls.FluentWinUI3`).
+
 Where possible, an app passes the original's UI tests (`tests/*.scm`), copied
 unchanged. They are under the Universal Permissive License, see
 `LICENSE-roc-native-windows.txt`; the apps here are written from scratch.
@@ -12,7 +14,7 @@ unchanged. They are under the Universal Permissive License, see
 
 | App | Here | What roc-qt would need first |
 | --- | --- | --- |
-| counter | done | |
+| [counter](counter) | done | |
 | database-browser | | opening a chosen SQLite file, a table model |
 | http | | HTTP requests that can be cancelled |
 | files | | file dialogs, reading and writing files |

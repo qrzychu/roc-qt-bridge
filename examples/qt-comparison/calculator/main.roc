@@ -3,7 +3,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 import pf.QtObject
 import pf.QApp
 
-# Qt's calculator example (original/calculator.cpp), in Roc. The buttons do the
+# Qt's calculator example, in Roc. The C++ version is in cpp/; the buttons do the
 # same; the numbers are decimals instead of doubles.
 
 calculator = QtObject.address(Calculator)

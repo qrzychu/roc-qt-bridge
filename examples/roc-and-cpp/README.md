@@ -5,6 +5,8 @@ a C++ library with QML components, draws them.
 
     roc cli/roc-qt.roc -- dev examples/roc-and-cpp
 
+This one isn't based on an existing sample.
+
 Roc objects and C++ components meet in QML, so neither knows about the other, and nothing in
 the platform is specific to Qt Graphs.
 

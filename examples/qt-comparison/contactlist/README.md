@@ -1,7 +1,11 @@
 # Contact List
 
-Qt's [contact list example](https://doc.qt.io/qt-6/qtquickcontrols-contactlist-example.html):
-contacts grouped by first letter, with add, edit and remove.
+Contacts grouped by first letter, with add, edit and remove.
+
+**Original:** Qt's contact list example
+([page](https://doc.qt.io/qt-6/qtquickcontrols-contactlist-example.html),
+[source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist)). Its C++ and
+QML are in `original/`, unchanged.
 
 **The QML is Qt's own.** Seven places changed: the calls go to `Contacts` instead of the model,
 and one missing contact is handled. Five more lines give controls a name for the tests.

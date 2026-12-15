@@ -1,62 +1,59 @@
 # Calculator
 
-Qt's [calculator example](https://doc.qt.io/qt-6/qtwidgets-widgets-calculator-example.html):
-a pocket calculator where `1 + 2 × 3` is 7.
+A pocket calculator where `1 + 2 × 3` is 7, with memory.
 
-The original uses Qt Widgets: the buttons and their layout are C++ as well, about 80 of its
-343 lines. Ours are QML, so compare those 343 lines with Roc and QML together: 117 + 55.
-(Qt's own QML calculator, Calqlatr, has its logic in JavaScript.)
+**Original:** Qt's calculator example
+([page](https://doc.qt.io/qt-6/qtwidgets-widgets-calculator-example.html),
+[source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator)).
+It uses Qt Widgets, with the buttons made in C++ too, so it can't be compared with a QML app.
+The C++ here (`cpp/`) is written for this comparison: the same buttons and rules, in current C++,
+behind the same QML.
+
+| | Logic | QML |
+| --- | --- | --- |
+| C++ | 188 lines (header 53) | 56 |
+| Roc | 117 lines | 55 |
+
+The two QML files differ in one `import`. Both versions pass `tests/calculator.scm`.
 
 ## What waits for the next number
 
-In C++, a waiting operator is the text of its button, and its left side is in
-another variable:
+Both versions keep a waiting operation together with its left side. C++:
 
 ```cpp
-double sumSoFar;
-double factorSoFar;
-QString pendingAdditiveOperator;
-QString pendingMultiplicativeOperator;
-
-bool Calculator::calculate(double rightOperand, const QString &pendingOperator)
-{
-    if (pendingOperator == tr("+")) {
-        sumSoFar += rightOperand;
-    } else if (pendingOperator == tr("-")) {
-        sumSoFar -= rightOperand;
-    } else if (pendingOperator == tr("\303\227")) {
-        factorSoFar *= rightOperand;
-    } else if (pendingOperator == tr("\303\267")) {
-        if (rightOperand == 0.0)
-            return false;
-        factorSoFar /= rightOperand;
-    }
-    return true;
-}
+enum class Operator { Plus, Minus, Times, Divide };
+struct Pending { double left; Operator op; };
+std::optional<Pending> m_sum;
+std::optional<Pending> m_product;
 ```
 
-In Roc, a waiting operator carries its left side, so one can't be there without
-the other. The compiler checks that every operator is handled:
+Roc says a little more: only `+` and `-` can wait as a sum, and only `×` and `÷` as a product.
 
 ```roc
-finish_product = |pending, right|
-	match pending {
-		NoProduct => Ok(right)
-		Times(left) => multiply(left, right)
-		Divide(left) => divide(left, right)
-	}
+sum : [NoSum, Plus(Dec), Minus(Dec)]
+product : [NoProduct, Times(Dec), Divide(Dec)]
 ```
 
-`=`, `+` and `-` in C++ each repeat "if a product waits, work it out, or abort; then if a
-sum waits, ...", and reset the variables in the right order. In Roc that is one
-function, `total`, and a failure is a value that travels up to `show_result`.
+In C++, `m_sum` can hold a `Times` without a complaint. `std::variant` could rule that out, for
+more code.
+
+## Changing the state
+
+A C++ slot changes the object, so the order matters: `sumOperator` has to calculate before it
+clears the product, and `showResult` clears everything on an error before the slot continues.
+In Roc a slot gets the old state and returns the new one:
+
+```roc
+plus = |model, wait|
+	then_wait(model, total(model, operand(model)), |next, value| { ..next, product: NoProduct, sum: wait(value) })
+```
 
 ## To be fair
 
-- The numbers differ, but that is a choice of type and not of language: the original uses
-  `double`, this uses `Dec`. Roc has `F64` too. A `Dec` has a smaller range and stops the
-  program past it, which is what `checked` in `main.roc` is for.
-- The C++ is old widgets code. `std::variant` and `enum class` come close to the Roc types.
-- Simple slots such as `pointClicked` are as clear in C++.
-- The Roc tests press keys on a plain value, without a window. The C++ class can only be
-  tested through its buttons.
+- **The C++ is easy to read.** `std::optional` gives it the same shape as the Roc. About a third of
+  it is the header: the declarations, the property and its signal.
+- Simple slots such as `point` are as clear in C++.
+- The numbers are `double` in C++ and `Dec` in Roc. That is a choice, not a difference between the
+  languages: Roc has `F64` too. `Dec` is why the Roc has `checked`.
+- Roc tests the logic directly (`expect press([...]) == "7"`). C++ can too, with Qt Test; that
+  needs a project of its own, so it isn't here.

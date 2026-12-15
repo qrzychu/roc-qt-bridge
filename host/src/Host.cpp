@@ -146,7 +146,7 @@ void Host::openDatabase()
         qWarning("roc-qt: cannot open %s: %s", qPrintable(path), qPrintable(m_db.lastError().text()));
         return;
     }
-    // Optional schema next to the project, run once per start
+    // Optional schema next to the project, run when the database is opened
     // (`create table if not exists ...`).
     QFile schema(m_projectDir.filePath("schema.sql"));
     if (schema.open(QIODevice::ReadOnly)) {
@@ -511,7 +511,6 @@ bool Host::start(const RocAppApi &api)
         release(described);
         return false;
     }
-    openDatabase();
     addTypes(described);
     buildObjects(described);
     release(described);

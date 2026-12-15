@@ -1,18 +1,26 @@
 # Qt examples in Roc and C++
 
-Official Qt 6.8 examples rebuilt on roc-qt, next to the C++ they come from
-(`original/` in each folder, unchanged, BSD-3-Clause: `LICENSE-Qt-BSD-3-Clause.txt`).
+Qt 6.8 examples as Qt Quick apps, once with the logic in Roc and once in C++. The interface is
+QML on both sides, so only the language behind it differs.
 
-These compare with the code Qt publishes, not with the best C++ one could write.
-Each page also says where C++ does better. Results of the C++ versions come from
-building and running them with Qt 6.8.3. Line counts leave out blank lines, comments and
-tests.
+| App | C++ | Roc | Original |
+| --- | --- | --- | --- |
+| [calculator](calculator) | 188 | 117 | [source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator) |
+| [contactlist](contactlist) | 104 | 59 | [source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist) |
+| [subscription](subscription) | 84 | 55 | [source](https://github.com/qt/qtbase/tree/6.8/examples/corelib/bindableproperties) |
 
-| App | C++ | Roc | QML | Shows |
-| --- | --- | --- | --- | --- |
-| [calculator](calculator) | 343 | 117 | 55 | a state machine and errors, against Qt Widgets |
-| [contactlist](contactlist) | 104 | 59 | 263 (Qt's) | a list model, and a bug in the original |
-| [subscription](subscription) | 179 or 148 | 55 | 54 | values that depend on each other |
+Lines of logic, without blank lines, comments and tests. Each page says what the numbers leave
+out, and where C++ does better.
+
+**Who wrote the C++:** the contact list is Qt's own code (BSD-3-Clause,
+`LICENSE-Qt-BSD-3-Clause.txt`). The originals of the other two use Qt Widgets instead of QML, so
+their C++ is written for this comparison, in current C++. If it can be better, please say so.
+
+## Running them
+
+Roc:
 
     roc cli/roc-qt.roc -- dev examples/qt-comparison/calculator
     roc cli/roc-qt.roc -- ui-test examples/qt-comparison/calculator
+
+C++ (calculator and subscription): see `CMakeLists.txt`. The C++ versions run the same UI tests.

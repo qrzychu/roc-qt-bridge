@@ -5,10 +5,21 @@ import pf.QApp
 import pf.QtValue
 
 ## A todo list: `items` reaches QML as a native list model whose rows have
-## `todo_id`, `title` and `done` roles (QML reserves the name `id`). Each change updates only the rows that
-## changed, so a ListView keeps its delegates, scroll position and
-## animations.
-Todo : { todo_id : U64, title : Str, done : Bool }
+## `todo_id`, `title` and `done` roles (QML reserves the name `id`). Each
+## change updates only the rows that changed, so a ListView keeps its
+## delegates, scroll position and animations.
+Todo := { todo_id : U64, title : Str, done : Bool }.{
+	# Rows go to QML and through hot reload, and tests compare them.
+	encoder_for : _
+	parser_for : _
+	is_eq : _
+
+	new : U64, Str -> Todo
+	new = |todo_id, title| { todo_id, title, done: Bool.False }
+
+	toggle : Todo -> Todo
+	toggle = |todo| { ..todo, done: !todo.done }
+}
 
 ## `EditDraft` is what QML's `Todos.draft = text` turns into (see
 ## `with_writable`), so the draft is validated on every keystroke.
@@ -55,11 +66,11 @@ update = |model, slot|
 		EditDraft(text) => if text.to_utf8().len() > max_title { model } else { ..model, draft: text }
 		Add =>
 			if can_add(model) {
-				{ items: model.items.append({ todo_id: model.next_id, title: model.draft.trim(), done: Bool.False }), next_id: model.next_id + 1, draft: "" }
+				{ items: model.items.append(Todo.new(model.next_id, model.draft.trim())), next_id: model.next_id + 1, draft: "" }
 			} else {
 				model
 			}
-		Toggle(id) => { ..model, items: model.items.map(|todo| if todo.todo_id == id { { ..todo, done: !todo.done } } else { todo }) }
+		Toggle(id) => { ..model, items: model.items.map(|todo| if todo.todo_id == id { todo.toggle() } else { todo }) }
 		Remove(id) => { ..model, items: model.items.drop_if(|todo| todo.todo_id == id) }
 		ClearDone => { ..model, items: model.items.drop_if(|todo| todo.done) }
 	}
@@ -102,6 +113,9 @@ expect {
 	model = update(update(update(initial, EditDraft(" Docs ")), Add), Toggle(2))
 	model.items.map(|todo| (todo.todo_id, todo.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
 }
+
+expect Todo.new(1, "Docs").toggle().done
+expect Todo.new(1, "Docs").toggle().toggle() == Todo.new(1, "Docs")
 
 expect update(initial, ClearDone).items.map(|todo| todo.todo_id) == [2]
 expect update(initial, Add) == initial

@@ -203,6 +203,49 @@ facts to check, not legal advice.
   have most of them, so add them yourself.
 - The app's own Roc code and the roc-qt host are compiled into the exe.
 
+## Linux
+
+Works on Linux x64 with glibc, in the dev container (Debian 13, Qt 6.8.2, GCC 14):
+building an app, `roc test`, and UI tests including hot reload. The calculator,
+contact list, subscription and todos examples pass their UI tests there. No app has
+been shown in a real window on Linux yet.
+
+In VS Code, with the Dev Containers extension: "Reopen in Container". With Docker
+alone, in PowerShell in this folder:
+
+```
+docker build -t roc-qt-dev .devcontainer
+docker run -it --name roc-qt-linux -v "${PWD}:/source:ro" -v roc-qt-workspace:/workspaces/roc-qt roc-qt-dev
+
+bash /source/.devcontainer/get-source.sh
+roc-qt host
+roc-qt ui-test examples/qt-comparison/calculator
+```
+
+`get-source.sh` copies this folder into a volume, where everything is built;
+this folder is only read. VS Code does that once, when it makes the container. Run the
+script again to get later changes. What you change in the container stays in the
+volume until you push it with git or copy it out.
+
+`roc-qt` is a shell script there (`.devcontainer/roc-qt`) with `host`, `build`, `run`,
+`test` and `ui-test`.
+
+Missing:
+
+- The other commands: `cli/roc-qt.roc` only knows Windows paths and MSVC.
+- The Fluent style: Debian's Qt doesn't have `QtQuick.Controls.FluentWinUI3`, so the
+  apps in `examples/native-windows-apps-comparison` build but don't start. They need a
+  Qt from elsewhere. `examples/roc-and-cpp` needs Qt Graphs, which isn't in the image.
+- Seeing the app. Not tried, but with Docker Desktop on WSL 2 this should
+  show it on the Windows desktop through WSLg: add
+  `-v /run/desktop/mnt/host/wslg/.X11-unix:/tmp/.X11-unix -e DISPLAY=:0 -e QT_QUICK_BACKEND=software`
+  to `docker run`, then `roc-qt run <app>`.
+
+How it links: Roc's linker (lld) adds nothing by itself, so `x64glibc` in
+`platform/main.roc` lists the C startup files, `libhost.a`, the app and each shared
+library. The host's CMake build copies them into `platform/targets/x64glibc`. The app then
+needs the same Qt 6 and a glibc at least as new on the computer it runs on.
+
 ## Editor support
 
 `run`, `dev` and `types` write `<app>/build/roc.qmltypes`, which describes the

@@ -1,0 +1,13 @@
+{
+	"name": "roc-qt on Linux",
+	"build": { "dockerfile": "Dockerfile" },
+
+	// The source lives in a volume; the folder on the host computer is only read.
+	// See "Linux" in README.md.
+	"workspaceMount": "source=roc-qt-workspace,target=/workspaces/roc-qt,type=volume",
+	"workspaceFolder": "/workspaces/roc-qt",
+	"mounts": ["source=${localWorkspaceFolder},target=/source,type=bind,readonly"],
+	"onCreateCommand": "bash /source/.devcontainer/get-source.sh",
+
+	"remoteUser": "dev"
+}

@@ -57,6 +57,30 @@ platform ""
 				"hid.lib",
 			],
 		},
+		## Linux with glibc. Roc's linker adds nothing by itself, so this is the
+		## whole link line, in the order GCC uses: the C startup files, the host,
+		## the app, the shared libraries. CMake copies them next to libhost.a.
+		x64glibc: {
+			inputs: [
+				"Scrt1.o",
+				"crti.o",
+				"crtbeginS.o",
+				"libhost.a",
+				app,
+				"libQt6Core.so",
+				"libQt6Gui.so",
+				"libQt6Network.so",
+				"libQt6Qml.so",
+				"libQt6Sql.so",
+				"libstdc++.so.6",
+				"libm.so.6",
+				"libgcc_s.so.1",
+				"libc.so.6",
+				"libc_nonshared.a",
+				"crtendS.o",
+				"crtn.o",
+			],
+		},
 	}
 
 import QtObject

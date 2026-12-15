@@ -23,7 +23,7 @@ unchanged. They are under the Universal Permissive License, see
 | system-monitor | | system measurements, timers, charts |
 | fluent | | a gallery of their controls; mostly QML work here |
 | business-dashboard | | charts, a table model; large |
-| media-player | | audio |
+| [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
 | graphics | | drawing from Roc |
 | [shaders](shaders) | done, except uncapped rendering | |
 | device-configurator | | serial ports and USB devices |

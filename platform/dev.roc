@@ -2,7 +2,7 @@ platform ""
 	requires {
 		main : {} -> { qml : Str, entities : List(Entity) }
 	}
-	exposes [Clipboard, Entity, Files, Host, Logger, QApp, QtObject, QtValue, SQLite, Service, Slots]
+	exposes [Clipboard, Entity, Files, Host, Logger, QApp, QtObject, QtValue, SQLite, Service, Slots, Telemetry]
 	packages {}
 	provides {
 		"roc_qt_describe": describe_for_host,
@@ -55,6 +55,7 @@ import Host
 import Files
 import Service
 import Clipboard
+import Telemetry
 import SQLite
 import Bridge
 

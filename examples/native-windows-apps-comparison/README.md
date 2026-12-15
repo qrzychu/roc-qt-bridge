@@ -20,7 +20,7 @@ unchanged. They are under the Universal Permissive License, see
 | files | | file dialogs, reading and writing files |
 | clipboard-history | | the clipboard, a tray icon |
 | tcp | | TCP connections, background work |
-| system-monitor | | system measurements, timers, charts |
+| [system-monitor](system-monitor) | done | |
 | fluent | | a gallery of their controls; mostly QML work here |
 | business-dashboard | | charts, a table model; large |
 | media-player | | audio |

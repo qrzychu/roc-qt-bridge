@@ -176,6 +176,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   used, after running `schema.sql` if present) or read-only on any other file. `SQLite.start!` does
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.
+  `Telemetry.watch!` measures the computer (processor, memory, disks, network, graphics cards,
+  processes) in another thread and sends a message `Measured` at an interval, until `Telemetry.stop!`.
+  See `examples/native-windows-apps-comparison/system-monitor`.
   `Host.wait!` and `logger.log_error!` are also available.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`

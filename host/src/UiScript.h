@@ -23,6 +23,9 @@
 //   reload; the file is put back afterwards.
 // Setup: (setup (window-size 420 236))
 //
+// With a file `measurements.json` next to the tests, `Telemetry` gives what is in
+// it: a list of runs, one for each `Telemetry.watch!`, each a list of samples.
+//
 // Expectations wait up to 10 s. Each test gets a fresh app and an empty database.
 #pragma once
 

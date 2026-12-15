@@ -243,6 +243,9 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             QProcess child;
             QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
             environment.insert("ROC_QT_SQLITE", data.filePath("test.sqlite"));
+            // Not the real measurements of this computer (Telemetry.cpp).
+            if (const QFileInfo fixed(QFileInfo(file).dir(), "measurements.json"); fixed.exists())
+                environment.insert("ROC_QT_MEASUREMENTS", fixed.absoluteFilePath());
             child.setProcessEnvironment(environment);
             child.setProcessChannelMode(QProcess::MergedChannels);
             child.start(QCoreApplication::applicationFilePath(),

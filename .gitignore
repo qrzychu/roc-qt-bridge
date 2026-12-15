@@ -1,0 +1,19 @@
+# Build outputs (CMake build dirs, linked exes, object files)
+build/
+*.exe
+*.obj
+*.pdb
+*.ilk
+
+# Link inputs staged by the CMake builds: host.lib plus Qt/MSVC import libraries
+**/platform/targets/
+**/platform/targets-dev/
+
+# Databases created by the running apps
+*.sqlite
+*.sqlite-journal
+
+# Editor and tool state
+.vs/
+.vscode/
+*.user

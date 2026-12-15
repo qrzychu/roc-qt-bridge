@@ -1,0 +1,73 @@
+platform ""
+	requires {
+		main : {} -> { qml : Str, entities : List(Entity) }
+	}
+	exposes [Entity, Host, Logger, QApp, QtObject, QtValue, SQLite, Slots]
+	packages {}
+	provides {
+		"roc_qt_describe": describe_for_host,
+		"roc_qt_init": init_for_host,
+		"roc_qt_invoke": invoke_for_host!,
+		"roc_qt_snapshot": snapshot_for_host,
+		"roc_qt_restore": restore_for_host,
+	}
+	hosted {
+		"roc_qt_host_post": Host.post!,
+		"roc_qt_host_wait": Host.wait!,
+		"roc_qt_log_error": Logger.log_error!,
+		"roc_qt_sqlite_execute": SQLite.execute_host!,
+	}
+	## x64win only: `roc-qt host` builds `host.lib` with MSVC + Qt and
+	## copies the import libraries below into `targets/x64win`. The host is
+	## C++, so it links the real MSVC CRT (msvcrt/vcruntime/msvcprt/ucrt)
+	## instead of Roc's minimal `msvc_runtime.lib`.
+	targets: {
+		inputs_dir: "targets/",
+		x64win: {
+			inputs: [
+				"host.lib",
+				app,
+				"Qt6Core.lib",
+				"Qt6Gui.lib",
+				"Qt6Qml.lib",
+				"Qt6Sql.lib",
+				"msvcrt.lib",
+				"vcruntime.lib",
+				"msvcprt.lib",
+				"ucrt.lib",
+				"oldnames.lib",
+				"kernel32.lib",
+				"user32.lib",
+				"shell32.lib",
+				"advapi32.lib",
+				"ole32.lib",
+			],
+		},
+	}
+
+import QtObject
+import QtValue
+import QApp
+import Entity
+import Slots
+import Logger
+import Host
+import SQLite
+import Bridge
+
+# Everything provided lives in Bridge.roc, shared with the dev header (dev.roc).
+
+init_for_host : {} -> Box(Bridge.App)
+init_for_host = |{}| Box.box(main({}))
+
+describe_for_host : Box(Bridge.App) -> { qml : Str, objects : List(Bridge.ObjectInfo) }
+describe_for_host = |boxed| Bridge.describe(boxed)
+
+invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
+invoke_for_host! = |boxed, index, message| Bridge.invoke!(boxed, index, message)
+
+snapshot_for_host : Box(Bridge.App) -> List(Bridge.Snapshot)
+snapshot_for_host = |boxed| Bridge.snapshot(boxed)
+
+restore_for_host : Box(Bridge.App), List(Bridge.Snapshot) -> { qapp : Box(Bridge.App), restored : Bool }
+restore_for_host = |boxed, snapshots| Bridge.restore(boxed, snapshots)

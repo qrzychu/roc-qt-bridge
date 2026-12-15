@@ -1,0 +1,392 @@
+#include "RocObject.h"
+
+#include <QtCore/private/qmetaobjectbuilder_p.h>
+
+#include <cstdlib>
+#include <cstring>
+
+#include "RocListModel.h"
+
+namespace {
+
+QByteArray qmlSignature(const SignalSpec &spec)
+{
+    QByteArray sig = spec.qmlName + "(";
+    for (int i = 0; i < spec.payloads; ++i)
+        sig += i == 0 ? "QVariant" : ",QVariant";
+    return sig + ")";
+}
+
+QList<QByteArray> payloadNames(int count)
+{
+    if (count == 1)
+        return {"payload"};
+    QList<QByteArray> names;
+    for (int i = 0; i < count; ++i)
+        names.append("payload" + QByteArray::number(i));
+    return names;
+}
+
+// The top-level fields of the props record at the start of `nodes`.
+struct FieldSpan
+{
+    QString name;
+    size_t value;
+};
+QList<FieldSpan> fieldsOf(const qtvalue::Nodes &nodes)
+{
+    QList<FieldSpan> fields;
+    if (nodes.count == 0 || nodes[0].kind != qtvalue::Record)
+        return fields;
+    size_t pos = 1;
+    while (pos < nodes.count && nodes[pos].kind == qtvalue::Field) {
+        fields.append({roc::strToQString(nodes[pos].text), pos + 1});
+        pos = qtvalue::skip(nodes, pos + 1);
+    }
+    return fields;
+}
+
+} // namespace
+
+RocObject::PropType RocObject::typeOf(uint8_t kind)
+{
+    switch (kind) {
+    case qtvalue::Bool:
+        return PropType::Bool;
+    case qtvalue::Int:
+        return PropType::Int;
+    case qtvalue::Float:
+        return PropType::Float;
+    case qtvalue::Str:
+        return PropType::String;
+    case qtvalue::List:
+        return PropType::Model;
+    default:
+        return PropType::Variant;
+    }
+}
+
+RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+                     const QList<WriteSpec> &writeSpecs, SendFn send, QObject *parent)
+    : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs)
+{
+    setObjectName(name);
+
+    QMetaObjectBuilder builder;
+    builder.setClassName(QByteArray("Roc") + name.toUtf8());
+    builder.setSuperClass(&QObject::staticMetaObject);
+
+    const QList<FieldSpan> fields = fieldsOf(props);
+    if (props.count > 0 && props[0].kind != qtvalue::Record)
+        qWarning("roc-qt: %s: props aren't a record", qPrintable(name));
+
+    // Signals first: QMetaObject::activate takes the local signal index, which
+    // equals the local method index only while every signal precedes the
+    // other methods.
+    QList<int> notifiers;
+    for (const FieldSpan &field : fields) {
+        notifiers.append(builder.addSignal(field.name.toUtf8() + "Changed()").index());
+        m_propNames.append(field.name);
+        m_propTypes.append(typeOf(props[field.value].kind));
+        m_propValues.append(QVariant());
+        m_propModels.append(nullptr);
+        m_writeSlots.append(QString());
+    }
+    for (const WriteSpec &spec : writeSpecs) {
+        const qsizetype index = m_propNames.indexOf(spec.prop);
+        if (index < 0)
+            qWarning("roc-qt: %s: writable prop %s isn't a public prop", qPrintable(name), qPrintable(spec.prop));
+        else if (m_propTypes[index] == PropType::Model)
+            qWarning("roc-qt: %s: list prop %s can't be writable; send its changes instead", qPrintable(name),
+                     qPrintable(spec.prop));
+        else
+            m_writeSlots[index] = spec.slot;
+    }
+    for (const SignalSpec &spec : signalSpecs) {
+        QMetaMethodBuilder signal = builder.addSignal(qmlSignature(spec));
+        signal.setParameterNames(payloadNames(spec.payloads));
+        m_signalByTag.insert(spec.tag, signal.index());
+    }
+    {
+        QMetaMethodBuilder signal = builder.addSignal("rocSignal(QString,QVariant)");
+        signal.setParameterNames({"name", "payload"});
+        m_rocSignal = signal.index();
+    }
+    m_signalCount = builder.methodCount();
+
+    // send(message) / send(tag, payload) / send(tag, p1, p2); QML picks the
+    // overload by argument count.
+    QMetaMethodBuilder send1 = builder.addMethod("send(QJSValue)");
+    send1.setParameterNames({"message"});
+    QMetaMethodBuilder send2 = builder.addMethod("send(QString,QJSValue)");
+    send2.setParameterNames({"tag", "payload"});
+    QMetaMethodBuilder send3 = builder.addMethod("send(QString,QJSValue,QJSValue)");
+    send3.setParameterNames({"tag", "payload0", "payload1"});
+    m_methodCount = builder.methodCount();
+
+    for (qsizetype i = 0; i < m_propNames.size(); ++i) {
+        QByteArray type;
+        QMetaType metaType;
+        switch (m_propTypes[i]) {
+        case PropType::Bool:
+            type = "bool";
+            metaType = QMetaType::fromType<bool>();
+            break;
+        case PropType::Int:
+            type = "qlonglong";
+            metaType = QMetaType::fromType<qlonglong>();
+            break;
+        case PropType::Float:
+            type = "double";
+            metaType = QMetaType::fromType<double>();
+            break;
+        case PropType::String:
+            type = "QString";
+            metaType = QMetaType::fromType<QString>();
+            break;
+        case PropType::Model:
+            type = "QObject*";
+            metaType = QMetaType::fromType<QObject *>();
+            m_propModels[i] = new RocListModel(this);
+            break;
+        case PropType::Variant:
+            type = "QVariant";
+            metaType = QMetaType::fromType<QVariant>();
+            break;
+        }
+        QMetaPropertyBuilder property = builder.addProperty(m_propNames[i].toUtf8(), type, metaType, notifiers[i]);
+        property.setReadable(true);
+        property.setWritable(!m_writeSlots[i].isEmpty());
+        property.setScriptable(true);
+        property.setStored(false);
+        property.setDesignable(false);
+    }
+
+    m_meta = builder.toMetaObject();
+
+    for (qsizetype i = 0; i < fields.size(); ++i) {
+        size_t pos = fields[i].value;
+        store(static_cast<int>(i), props, pos);
+    }
+}
+
+RocObject::~RocObject()
+{
+    std::free(m_meta);
+}
+
+void *RocObject::qt_metacast(const char *className)
+{
+    if (className && std::strcmp(className, m_meta->className()) == 0)
+        return this;
+    return QObject::qt_metacast(className);
+}
+
+bool RocObject::sameShape(const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+                          const QList<WriteSpec> &writeSpecs) const
+{
+    const QList<FieldSpan> fields = fieldsOf(props);
+    if (fields.size() != m_propNames.size() || signalSpecs.size() != m_signalSpecs.size() ||
+        writeSpecs.size() != m_writeSpecs.size())
+        return false;
+    for (qsizetype i = 0; i < writeSpecs.size(); ++i) {
+        if (writeSpecs[i].prop != m_writeSpecs[i].prop || writeSpecs[i].slot != m_writeSpecs[i].slot)
+            return false;
+    }
+    for (qsizetype i = 0; i < fields.size(); ++i) {
+        if (fields[i].name != m_propNames[i] || typeOf(props[fields[i].value].kind) != m_propTypes[i])
+            return false;
+        // A list model's roles are fixed once learned: renamed row fields
+        // need a new model.
+        if (m_propModels[i] && !m_propModels[i]->rolesMatch(props, fields[i].value))
+            return false;
+    }
+    for (qsizetype i = 0; i < signalSpecs.size(); ++i) {
+        if (signalSpecs[i].tag != m_signalSpecs[i].tag || signalSpecs[i].payloads != m_signalSpecs[i].payloads)
+            return false;
+    }
+    return true;
+}
+
+void RocObject::store(int index, const qtvalue::Nodes &nodes, size_t &pos)
+{
+    if (RocListModel *model = m_propModels[index])
+        model->update(nodes, pos);
+    else
+        m_propValues[index] = qtvalue::read(nodes, pos);
+}
+
+void RocObject::notify(int localSignal, void **args)
+{
+    QMetaObject::activate(this, m_meta, localSignal, args);
+}
+
+void RocObject::applyChanges(const qtvalue::Nodes &changes)
+{
+    QList<int> changed;
+    size_t pos = 0;
+    while (pos < changes.count) {
+        const QtNode &field = changes[pos++];
+        const int index = static_cast<int>(field.int_field);
+        if (field.kind != qtvalue::Field || index < 0 || index >= m_propNames.size()) {
+            qWarning("roc-qt: %s: malformed prop change", qPrintable(m_name));
+            return;
+        }
+        store(index, changes, pos);
+        if (!m_propModels[index])
+            changed.append(index);
+    }
+    // A write Roc rejected or changed: QML still shows what it wrote, so tell
+    // its bindings to read the prop again.
+    if (m_writing >= 0 && !changed.contains(m_writing) && m_propValues[m_writing] != m_written)
+        changed.append(m_writing);
+    m_writing = -1;
+    // Notify after all fields are stored, so a handler sees a consistent object.
+    for (int i : changed) {
+        void *args[] = {nullptr};
+        notify(i, args); // notifier i is local signal i
+    }
+}
+
+void RocObject::resetProps(const qtvalue::Nodes &props)
+{
+    const QList<FieldSpan> fields = fieldsOf(props);
+    for (qsizetype i = 0; i < fields.size() && i < m_propNames.size(); ++i) {
+        size_t pos = fields[i].value;
+        store(static_cast<int>(i), props, pos);
+    }
+    for (qsizetype i = 0; i < m_propNames.size(); ++i) {
+        if (!m_propModels[i]) {
+            void *args[] = {nullptr};
+            notify(static_cast<int>(i), args);
+        }
+    }
+}
+
+void RocObject::emitRocSignal(const QByteArray &tag, const QVariantList &payloads)
+{
+    const auto found = m_signalByTag.constFind(tag);
+    if (found == m_signalByTag.constEnd()) {
+        QString name = QString::fromUtf8(tag);
+        QVariant payload = payloads.isEmpty() ? QVariant() : payloads.size() == 1 ? payloads.first() : QVariant(payloads);
+        void *args[] = {nullptr, &name, &payload};
+        notify(m_rocSignal, args);
+        return;
+    }
+    QVariantList values = payloads;
+    std::vector<void *> args{nullptr};
+    for (QVariant &value : values)
+        args.push_back(&value);
+    notify(found.value(), args.data());
+}
+
+// QML assigned writable prop `index`: send `slot(value)` to Roc. The call is
+// synchronous, so `applyChanges` has run by the time this returns, unless Roc
+// was busy and the message got queued.
+void RocObject::write(int index, void *value)
+{
+    QVariant written;
+    switch (m_propTypes.at(index)) {
+    case PropType::Bool:
+        written = *reinterpret_cast<bool *>(value);
+        break;
+    case PropType::Int:
+        written = *reinterpret_cast<qlonglong *>(value);
+        break;
+    case PropType::Float:
+        written = *reinterpret_cast<double *>(value);
+        break;
+    case PropType::String:
+        written = *reinterpret_cast<QString *>(value);
+        break;
+    case PropType::Variant:
+        written = *reinterpret_cast<QVariant *>(value);
+        break;
+    case PropType::Model:
+        return;
+    }
+    qtvalue::Builder message;
+    message.tag(m_writeSlots.at(index), 1);
+    message.value(written);
+    m_writing = index;
+    m_written = written;
+    m_send(message.finish());
+    m_writing = -1;
+}
+
+int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
+{
+    id = QObject::qt_metacall(call, id, argv);
+    if (id < 0)
+        return id;
+
+    const int propCount = static_cast<int>(m_propNames.size());
+    switch (call) {
+    case QMetaObject::InvokeMetaMethod:
+        if (id < m_signalCount) {
+            notify(id, argv);
+        } else if (id < m_methodCount) {
+            qtvalue::Builder message;
+            const int overload = id - m_signalCount;
+            if (overload == 0) {
+                message.value(*reinterpret_cast<QJSValue *>(argv[1]));
+            } else {
+                message.tag(*reinterpret_cast<QString *>(argv[1]), overload);
+                for (int i = 0; i < overload; ++i)
+                    message.value(*reinterpret_cast<QJSValue *>(argv[2 + i]));
+            }
+            m_send(message.finish());
+        }
+        id -= m_methodCount;
+        break;
+    case QMetaObject::RegisterMethodArgumentMetaType: {
+        auto *type = reinterpret_cast<QMetaType *>(argv[0]);
+        const int arg = *reinterpret_cast<int *>(argv[1]);
+        if (id < m_signalCount)
+            *type = id == m_rocSignal && arg == 0 ? QMetaType::fromType<QString>() : QMetaType::fromType<QVariant>();
+        else if (id < m_methodCount)
+            *type = id > m_signalCount && arg == 0 ? QMetaType::fromType<QString>() : QMetaType::fromType<QJSValue>();
+        id -= m_methodCount;
+        break;
+    }
+    case QMetaObject::ReadProperty:
+        if (id < propCount) {
+            const QVariant &value = m_propValues.at(id);
+            switch (m_propTypes.at(id)) {
+            case PropType::Bool:
+                *reinterpret_cast<bool *>(argv[0]) = value.toBool();
+                break;
+            case PropType::Int:
+                *reinterpret_cast<qlonglong *>(argv[0]) = value.toLongLong();
+                break;
+            case PropType::Float:
+                *reinterpret_cast<double *>(argv[0]) = value.toDouble();
+                break;
+            case PropType::String:
+                *reinterpret_cast<QString *>(argv[0]) = value.toString();
+                break;
+            case PropType::Model:
+                *reinterpret_cast<QObject **>(argv[0]) = m_propModels.at(id);
+                break;
+            case PropType::Variant:
+                *reinterpret_cast<QVariant *>(argv[0]) = value;
+                break;
+            }
+        }
+        id -= propCount;
+        break;
+    case QMetaObject::WriteProperty:
+        if (id < propCount && !m_writeSlots.at(id).isEmpty())
+            write(id, argv[0]);
+        id -= propCount;
+        break;
+    case QMetaObject::ResetProperty:
+    case QMetaObject::BindableProperty:
+    case QMetaObject::RegisterPropertyMetaType:
+        id -= propCount;
+        break;
+    default:
+        break;
+    }
+    return id;
+}

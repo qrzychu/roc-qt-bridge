@@ -1,0 +1,521 @@
+#include "Host.h"
+
+#include <QCoreApplication>
+#include <QDirIterator>
+#include <QFile>
+#include <QFileInfo>
+#include <QGuiApplication>
+#include <QJSValue>
+#include <QQmlApplicationEngine>
+#include <QQmlComponent>
+#include <QQmlContext>
+#include <QQmlError>
+#include <QSqlError>
+#include <QSqlQuery>
+#include <QTimer>
+#include <QUrl>
+#include <QWindow>
+
+#include "QtValue.h"
+#include "roc_rt.h"
+
+#ifdef Q_OS_WIN
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#endif
+
+namespace {
+
+Host *g_host = nullptr;
+
+// Deleting the only window would otherwise quit the app mid-reload.
+void deleteWindow(QObject *root)
+{
+    const bool quitOnClose = QGuiApplication::quitOnLastWindowClosed();
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+    delete root;
+    QTimer::singleShot(0, QCoreApplication::instance(),
+                       [quitOnClose] { QGuiApplication::setQuitOnLastWindowClosed(quitOnClose); });
+}
+
+// Directly under `above` in the z-order, so it shows up behind it.
+void placeBelow(QWindow *window, QWindow *above)
+{
+#ifdef Q_OS_WIN
+    SetWindowPos(reinterpret_cast<HWND>(window->winId()), reinterpret_cast<HWND>(above->winId()), 0, 0, 0, 0,
+                 SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+#else
+    Q_UNUSED(window);
+    Q_UNUSED(above);
+#endif
+}
+
+// Recursive copy, skipping `skip` (a directory); false on the first failure.
+bool copyDir(const QString &from, const QString &to, const QString &skip)
+{
+    if (!QDir().mkpath(to))
+        return false;
+    QDirIterator it(from, QDir::AllEntries | QDir::NoDotAndDotDot | QDir::Hidden, QDirIterator::Subdirectories);
+    const QDir source(from);
+    while (it.hasNext()) {
+        const QFileInfo entry = it.nextFileInfo();
+        const QString path = entry.absoluteFilePath();
+        if (path == skip || path.startsWith(skip + '/'))
+            continue;
+        const QString target = QDir(to).filePath(source.relativeFilePath(path));
+        if (entry.isDir() ? !QDir().mkpath(target) : !QFile::copy(path, target))
+            return false;
+    }
+    return true;
+}
+
+QByteArray lowerFirst(QByteArray s)
+{
+    if (!s.isEmpty())
+        s[0] = static_cast<char>(QChar::toLower(static_cast<char32_t>(static_cast<uchar>(s[0]))));
+    return s;
+}
+
+} // namespace
+
+Host *Host::instance() { return g_host; }
+
+Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
+{
+    qRegisterMetaType<QJSValue>();
+    g_host = this;
+}
+
+Host::~Host()
+{
+    // The roots first: they bind to the objects.
+    if (m_retiring)
+        delete m_retiring->root.data();
+    m_retiring.reset();
+    delete m_root.data();
+    m_objects.clear();
+    if (!m_qmlCopy.isEmpty())
+        QDir(qmlCopiesRoot()).removeRecursively();
+    g_host = nullptr;
+}
+
+QString Host::resolveQml(const QString &path, QDir &baseDir) const
+{
+    // The app names its QML relative to the project (`qml/Main.qml`): try
+    // ROC_QT_PROJECT, the working directory, then the executable's directory
+    // and its parents.
+    QStringList bases;
+    if (qEnvironmentVariableIsSet("ROC_QT_PROJECT"))
+        bases.append(qEnvironmentVariable("ROC_QT_PROJECT"));
+    bases.append(QDir::currentPath());
+    QDir exeDir(QCoreApplication::applicationDirPath());
+    for (int up = 0; up < 3; ++up) {
+        bases.append(exeDir.absolutePath());
+        if (!exeDir.cdUp())
+            break;
+    }
+    for (const QString &base : bases) {
+        const QFileInfo candidate(QDir(base), path);
+        if (candidate.exists()) {
+            baseDir = QDir(base);
+            return candidate.absoluteFilePath();
+        }
+    }
+    return {};
+}
+
+void Host::openDatabase()
+{
+    const QString path = qEnvironmentVariable("ROC_QT_SQLITE", m_projectDir.filePath("roc_qt.sqlite"));
+    m_db = QSqlDatabase::addDatabase("QSQLITE");
+    m_db.setDatabaseName(path);
+    if (!m_db.open()) {
+        qWarning("roc-qt: cannot open %s: %s", qPrintable(path), qPrintable(m_db.lastError().text()));
+        return;
+    }
+    // Optional schema next to the project, run once per start
+    // (`create table if not exists ...`).
+    QFile schema(m_projectDir.filePath("schema.sql"));
+    if (schema.open(QIODevice::ReadOnly)) {
+        for (const QString &statement : QString::fromUtf8(schema.readAll()).split(';', Qt::SkipEmptyParts)) {
+            if (statement.trimmed().isEmpty())
+                continue;
+            QSqlQuery query(m_db);
+            if (!query.exec(statement))
+                qWarning("roc-qt: schema.sql: %s", qPrintable(query.lastError().text()));
+        }
+    }
+}
+
+Host::Described Host::describe()
+{
+    // Provided functions take ownership of their arguments; keep ours.
+    roc::incref(m_app);
+    DescribeForHost described = m_api->describe(m_app);
+
+    Described result;
+    result.qml = roc::strToQString(described.qml);
+    const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
+    for (size_t i = 0; i < described.objects.length; ++i) {
+        const DescribeForHostObjects &o = objects[i];
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.properties, {}};
+        roc::incref(roc::listAllocation(o.properties)); // outlives `described`
+        const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
+        for (size_t s = 0; s < o.signals.length; ++s) {
+            const QByteArray tag = roc::strToBytes(signalSpecs[s].name);
+            info.signalSpecs.append({tag, lowerFirst(tag), static_cast<int>(signalSpecs[s].payloads)});
+        }
+        const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
+        for (size_t w = 0; w < o.writes.length; ++w)
+            info.writeSpecs.append({roc::strToQString(writeSpecs[w].prop), roc::strToQString(writeSpecs[w].slot)});
+        result.objects.append(info);
+    }
+    roc::strDecref(described.qml);
+    roc::listDecref<DescribeForHostObjects>(described.objects, [](const DescribeForHostObjects &o) {
+        roc::strDecref(o.object);
+        qtvalue::release(o.properties);
+        roc::listDecref<DescribeForHostObjectsSignals>(
+            o.signals, [](const DescribeForHostObjectsSignals &s) { roc::strDecref(s.name); });
+        roc::listDecref<DescribeForHostObjectsWrites>(o.writes, [](const DescribeForHostObjectsWrites &w) {
+            roc::strDecref(w.prop);
+            roc::strDecref(w.slot);
+        });
+        roc::strDecref(o.uri);
+    });
+    return result;
+}
+
+void Host::release(Described &described)
+{
+    for (ObjectInfo &info : described.objects)
+        qtvalue::release(info.props);
+    described.objects.clear();
+}
+
+void Host::buildObjects(const Described &described)
+{
+    std::vector<std::unique_ptr<RocObject>> objects;
+    QHash<QString, quint64> indexByName;
+    for (qsizetype i = 0; i < described.objects.size(); ++i) {
+        const ObjectInfo &info = described.objects[i];
+        const quint64 index = static_cast<quint64>(i);
+        auto object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props), info.signalSpecs,
+                                                  info.writeSpecs,
+                                                  [this, index](RocList message) { invoke(index, message); });
+        indexByName.insert(info.name, index);
+        QStringList signalNames;
+        for (const SignalSpec &spec : info.signalSpecs)
+            signalNames.append(QString::fromUtf8(spec.qmlName));
+        QStringList writable;
+        for (const WriteSpec &spec : info.writeSpecs)
+            writable.append(spec.prop + " -> " + spec.slot);
+        qInfo("roc-qt: %s (%s): props [%s] signals [%s]%s", qPrintable(info.name), qPrintable(info.uri),
+              qPrintable(object->propNames().join(", ")), qPrintable(signalNames.join(", ")),
+              writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
+        objects.push_back(std::move(object));
+    }
+    // The QML still binds to the old objects: they must outlive it. In dev the
+    // old window stays up until the new one has drawn (see loadQml); otherwise
+    // drop it now, and callers load the QML again right after.
+    if (m_dev && m_root)
+        retire().objects = std::move(m_objects);
+    else
+        destroyRoot();
+    m_objects = std::move(objects);
+    m_indexByName = std::move(indexByName);
+}
+
+void Host::destroyRoot()
+{
+    if (auto *window = qobject_cast<QWindow *>(m_root.data()))
+        m_geometry = window->geometry();
+    deleteWindow(m_root.data());
+}
+
+Host::Retiring &Host::retire()
+{
+    if (!m_retiring) {
+        m_retiring = std::make_unique<Retiring>();
+        m_retiring->root = m_root;
+        m_retiring->engine = std::move(m_ownedEngine); // null for the engine main() owns
+        m_root = nullptr;
+    }
+    return *m_retiring;
+}
+
+// The new window is up and has drawn: drop the old one, its engine and the
+// objects only it used.
+void Host::finishSwap()
+{
+    if (!m_retiring)
+        return;
+    std::unique_ptr<Retiring> retiring = std::move(m_retiring);
+    if (auto *window = qobject_cast<QWindow *>(m_root.data())) {
+        window->setProperty("_q_showWithoutActivating", QVariant());
+        if (retiring->wasActive)
+            window->requestActivate();
+    }
+    deleteWindow(retiring->root.data());
+    retiring.reset();
+    // Copies only the old engine loaded from.
+    if (!m_qmlCopy.isEmpty()) {
+        QDir root(qmlCopiesRoot());
+        for (const QString &copy : root.entryList(QDir::Dirs | QDir::NoDotAndDotDot))
+            if (root.filePath(copy) != m_qmlCopy)
+                QDir(root.filePath(copy)).removeRecursively();
+    }
+}
+
+// Dev: the QML directory copied to a new path, so Qt compiles it afresh;
+// returns the copied main file, or the original if the copy failed.
+QString Host::copyQml()
+{
+    const QFileInfo main(m_qmlFile);
+    if (m_qmlCopy.isEmpty())
+        QDir(qmlCopiesRoot()).removeRecursively(); // left by an earlier session
+    const QString copy = QDir(qmlCopiesRoot()).filePath(QString::number(m_qmlLoads));
+    if (!copyDir(main.absolutePath(), copy, QDir::cleanPath(m_projectDir.absoluteFilePath("build")))) {
+        qWarning("roc-qt dev: couldn't copy the QML to %s, the reload may show stale QML", qPrintable(copy));
+        QDir(copy).removeRecursively();
+        return m_qmlFile;
+    }
+    m_qmlCopy = copy;
+    return QDir(copy).filePath(main.fileName());
+}
+
+// Error messages name the copy: point them back at the files being edited.
+QString Host::realQmlPaths(QString text) const
+{
+    if (m_qmlCopy.isEmpty())
+        return text;
+    const QString real = QFileInfo(m_qmlFile).absolutePath();
+    text.replace(QUrl::fromLocalFile(m_qmlCopy).toString(), QUrl::fromLocalFile(real).toString());
+    text.replace(QDir::toNativeSeparators(m_qmlCopy), QDir::toNativeSeparators(real));
+    return text.replace(m_qmlCopy, real);
+}
+
+// Creates the root object through QQmlComponent rather than engine.load, so a
+// reloaded window gets the old one's geometry before it is shown.
+bool Host::loadQml()
+{
+    if (m_dev && m_root)
+        retire();
+    QWindow *old = m_retiring ? qobject_cast<QWindow *>(m_retiring->root.data()) : nullptr;
+    if (old)
+        m_geometry = old->geometry();
+    QQmlApplicationEngine *engine = &qml();
+    QString file = m_qmlFile;
+    if (m_dev && m_qmlLoads > 0) {
+        // The old window (if any) still uses its compiled types: compile the
+        // edited QML from a new path, in a fresh engine.
+        m_ownedEngine = std::make_unique<QQmlApplicationEngine>();
+        m_ownedEngine->setImportPathList(m_engine.importPathList());
+        engine = m_ownedEngine.get();
+        file = copyQml();
+        engine->setOutputWarningsToStandardError(false);
+        QObject::connect(engine, &QQmlEngine::warnings, engine, [this](const QList<QQmlError> &warnings) {
+            for (const QQmlError &warning : warnings)
+                qWarning("%s", qPrintable(realQmlPaths(warning.toString())));
+        });
+    } else {
+        // Without this the engine keeps the compiled types and an edit is
+        // ignored. Only safe once the old root is gone.
+        engine->clearComponentCache();
+    }
+    ++m_qmlLoads;
+    for (const auto &object : m_objects)
+        engine->rootContext()->setContextProperty(object->name(), object.get());
+
+    QQmlComponent main(engine, QUrl::fromLocalFile(file));
+    QQmlComponent errorWindow(engine);
+    QQmlComponent *component = &main;
+    QObject *root = main.isReady() ? main.beginCreate(engine->rootContext()) : nullptr;
+    QString errors;
+    if (!root) {
+        errors = realQmlPaths(main.errorString());
+        qWarning("roc-qt: QML error:\n%s", qPrintable(errors));
+        if (!m_dev) {
+            finishSwap();
+            return false;
+        }
+        // Dev: show the errors until the next save fixes them.
+        component = &errorWindow;
+        errorWindow.setData("import QtQuick\nimport QtQuick.Controls\n"
+                            "ApplicationWindow { property string errors; visible: true; width: 720; height: 260;"
+                            " title: 'QML error (fix and save to reload)'; ScrollView { anchors.fill: parent;"
+                            " TextArea { readOnly: true; wrapMode: Text.Wrap; font.family: 'Consolas'; text: errors } } }",
+                            QUrl::fromLocalFile(QDir(QDir::tempPath()).filePath("roc-qt-error.qml")));
+        root = errorWindow.isReady() ? errorWindow.beginCreate(engine->rootContext()) : nullptr;
+        if (!root) {
+            qWarning("roc-qt dev: couldn't show the error window:\n%s", qPrintable(errorWindow.errorString()));
+            finishSwap();
+            return false;
+        }
+        root->setProperty("errors", errors);
+    }
+    auto *window = qobject_cast<QWindow *>(root);
+    if (window && m_geometry.isValid())
+        window->setGeometry(m_geometry);
+    const bool swap = window && old && old->isVisible() && old->windowState() != Qt::WindowMinimized;
+    if (swap) {
+        // Shown (by completeCreate) behind the old window, without taking focus.
+        window->setProperty("_q_showWithoutActivating", true);
+        window->create();
+        placeBelow(window, old);
+        m_retiring->wasActive = QGuiApplication::focusWindow() == old;
+    }
+    component->completeCreate();
+    m_root = root;
+
+    if (swap) {
+        // frameSwapped is QQuickWindow's (the host doesn't link Qt Quick):
+        // connect by name. The timeout covers a window that never draws.
+        auto *drawn = new QTimer(window);
+        drawn->setSingleShot(true);
+        drawn->setInterval(0);
+        const Retiring *pending = m_retiring.get();
+        auto finish = [this, pending] {
+            if (m_retiring.get() == pending)
+                finishSwap();
+        };
+        QObject::connect(drawn, &QTimer::timeout, drawn, finish);
+        if (window->metaObject()->indexOfSignal("frameSwapped()") >= 0)
+            QObject::connect(window, SIGNAL(frameSwapped()), drawn, SLOT(start()), Qt::QueuedConnection);
+        QTimer::singleShot(1000, drawn, finish);
+    } else {
+        finishSwap();
+    }
+    return errors.isEmpty();
+}
+
+bool Host::start(const RocAppApi &api)
+{
+    m_api = &api;
+    m_app = m_api->init();
+    Described described = describe();
+
+    m_qmlFile = resolveQml(described.qml, m_projectDir);
+    if (m_qmlFile.isEmpty()) {
+        qCritical("roc-qt: QML file '%s' not found (looked in ROC_QT_PROJECT, the working directory and next to "
+                  "the executable)",
+                  qPrintable(described.qml));
+        release(described);
+        return false;
+    }
+    openDatabase();
+    buildObjects(described);
+    release(described);
+    return loadQml() || (m_dev && m_root);
+}
+
+Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
+{
+    ReloadResult result;
+    finishSwap();
+
+    // 1. Every object's state, serialized by the old code, copied out of Roc
+    //    memory so it outlives the old code.
+    struct Saved
+    {
+        QByteArray object;
+        std::vector<qtvalue::OwnedNode> state;
+    };
+    std::vector<Saved> saved;
+    roc::incref(m_app);
+    const RocList snapshots = m_api->snapshot(m_app);
+    const auto *items = roc::listElements<SnapshotForHost>(snapshots);
+    for (size_t i = 0; i < snapshots.length; ++i)
+        saved.push_back({roc::strToBytes(items[i].object), qtvalue::copy(qtvalue::Nodes(items[i].state))});
+    roc::listDecref<SnapshotForHost>(snapshots, [](const SnapshotForHost &s) {
+        roc::strDecref(s.object);
+        qtvalue::release(s.state);
+    });
+
+    // 2. The new code, fresh. The old app box is dropped without freeing: its
+    //    closures belong to the old code, which may already be unloaded (a
+    //    small, dev-only leak per reload).
+    m_api = &api;
+    m_app = m_api->init();
+
+    // 3. All snapshots parse into the new state types, or none are used.
+    RocList restore = roc::listAllocate<SnapshotForHost>(saved.size(), true);
+    for (size_t i = 0; i < saved.size(); ++i)
+        static_cast<SnapshotForHost *>(restore.elements)[i] = {roc::strFromBytes(saved[i].object),
+                                                               qtvalue::toRoc(saved[i].state)};
+    const RestoreForHost restored = m_api->restore(m_app, restore);
+    m_app = restored.qapp;
+    result.stateKept = restored.restored;
+
+    // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
+    //    change, else rebuild everything.
+    Described described = describe();
+    bool sameShape = !reloadQml && described.objects.size() == static_cast<qsizetype>(m_objects.size());
+    for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
+        const ObjectInfo &info = described.objects[i];
+        sameShape = m_objects[i]->name() == info.name &&
+                    m_objects[i]->sameShape(qtvalue::Nodes(info.props), info.signalSpecs, info.writeSpecs);
+    }
+    if (sameShape) {
+        for (qsizetype i = 0; i < described.objects.size(); ++i)
+            m_objects[i]->resetProps(qtvalue::Nodes(described.objects[i].props));
+    } else {
+        buildObjects(described);
+        loadQml();
+        result.qmlReloaded = true;
+    }
+    release(described);
+    return result;
+}
+
+void Host::reloadQml()
+{
+    finishSwap();
+    if (!m_dev)
+        destroyRoot();
+    loadQml();
+}
+
+// Takes ownership of `message`. Resolved by name when it runs, so a post
+// queued before a hot reload reaches the reloaded object.
+void Host::post(const QString &object, RocList message)
+{
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, message] {
+        const auto found = m_indexByName.constFind(object);
+        if (found == m_indexByName.constEnd()) {
+            qWarning("roc-qt: post to unknown object %s", qPrintable(object));
+            qtvalue::release(message);
+            return;
+        }
+        invoke(found.value(), message);
+    });
+}
+
+// Takes ownership of `message` and passes it on to Roc.
+void Host::invoke(quint64 index, RocList message)
+{
+    if (m_inRoc) {
+        // Only if a hosted function re-entered QML; keep Roc single-entry.
+        QTimer::singleShot(0, QCoreApplication::instance(), [this, index, message] { invoke(index, message); });
+        return;
+    }
+    m_inRoc = true;
+    const InvokeForHost result = m_api->invoke(m_app, index, message);
+    m_inRoc = false;
+    m_app = result.qapp;
+
+    if (index < m_objects.size()) {
+        RocObject *object = m_objects[index].get();
+        object->applyChanges(qtvalue::Nodes(result.changes));
+        const qtvalue::Nodes signalNodes(result.signals);
+        size_t pos = 0;
+        while (pos < signalNodes.count) {
+            QByteArray tag;
+            QVariantList payloads;
+            if (qtvalue::readTag(signalNodes, pos, tag, payloads))
+                object->emitRocSignal(tag, payloads);
+        }
+    }
+    qtvalue::release(result.changes);
+    qtvalue::release(result.signals);
+}

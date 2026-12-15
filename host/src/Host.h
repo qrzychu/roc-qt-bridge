@@ -1,0 +1,127 @@
+// The Qt side of a running Roc app: one RocObject per Roc object, exposed to
+// QML as a context property under its name (`Counter`, `Snackbar`), and the
+// app box Roc threads through every call.
+//
+// A call from QML (`Counter.send("Update", "Inc")`): the JS values are walked
+// straight into QtValue nodes and passed to `invoke` with the object's index.
+// Roc returns the new app box, only the props that changed (`Field(index)` +
+// value) and the slot's signals as tags, emitted in order afterwards.
+//
+// Hosted functions run on the GUI thread, inside `invoke`. `Host.post!` is
+// queued, so Roc is never re-entered.
+//
+// Hot reload (`reload`): snapshot every object's state with the old code,
+// start the new code, and hand it the snapshots. Roc restores all of them or
+// none (`restored`); objects whose props kept their shape stay the same
+// QObjects, otherwise the objects are rebuilt and the QML reloaded.
+#pragma once
+
+#include <QDir>
+#include <QHash>
+#include <QPointer>
+#include <QRect>
+#include <QSqlDatabase>
+#include <QString>
+
+#include <memory>
+#include <vector>
+
+#include "RocApp.h"
+#include "RocObject.h"
+
+class QQmlApplicationEngine;
+
+class Host
+{
+public:
+    static Host *instance();
+
+    explicit Host(QQmlApplicationEngine &engine);
+    ~Host();
+
+    // Start `api`'s app and load its QML.
+    bool start(const RocAppApi &api);
+
+    struct ReloadResult
+    {
+        bool stateKept = false;   // every object restored its snapshot
+        bool qmlReloaded = false; // objects changed shape (or reloadQml was asked)
+    };
+    // Replace the running app with `api`'s, keeping the state if it parses.
+    ReloadResult reload(const RocAppApi &api, bool reloadQml = false);
+
+    // Reload the QML only (QML files changed); Roc state is untouched.
+    void reloadQml();
+
+    // Dev host: a QML error shows an error window (the next reload recovers)
+    // instead of ending the session.
+    void setDevMode(bool dev) { m_dev = dev; }
+
+    // Takes ownership of `message`.
+    void post(const QString &object, RocList message);
+
+    QSqlDatabase &db() { return m_db; }
+    QString qmlFile() const { return m_qmlFile; }
+    QDir projectDir() const { return m_projectDir; }
+
+private:
+    struct ObjectInfo
+    {
+        QString name, uri;
+        RocList props; // owned, released after the objects are built
+        QList<SignalSpec> signalSpecs;
+        QList<WriteSpec> writeSpecs;
+    };
+    struct Described
+    {
+        QString qml;
+        QList<ObjectInfo> objects;
+    };
+    Described describe();
+    static void release(Described &described);
+
+    void buildObjects(const Described &described);
+    void destroyRoot();
+    bool loadQml();
+    QQmlApplicationEngine &qml() { return m_ownedEngine ? *m_ownedEngine : m_engine; }
+
+    // Dev: the window a QML reload replaces stays on screen (with its engine
+    // and, if they were rebuilt, the objects it binds to) until the new window
+    // has drawn its first frame underneath it, so the swap doesn't blink.
+    struct Retiring
+    {
+        std::vector<std::unique_ptr<RocObject>> objects;
+        std::unique_ptr<QQmlApplicationEngine> engine; // destroyed before `objects`
+        QPointer<QObject> root;
+        bool wasActive = false;
+    };
+    Retiring &retire();
+    void finishSwap();
+    QString copyQml();
+    QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
+    QString realQmlPaths(QString text) const;
+    void invoke(quint64 index, RocList message);
+    QString resolveQml(const QString &path, QDir &baseDir) const;
+    void openDatabase();
+
+    QQmlApplicationEngine &m_engine;
+    std::unique_ptr<QQmlApplicationEngine> m_ownedEngine; // dev: a fresh engine per QML reload
+    std::unique_ptr<Retiring> m_retiring;
+    const RocAppApi *m_api = nullptr;
+    AppBox m_app = nullptr;
+    std::vector<std::unique_ptr<RocObject>> m_objects;
+    QHash<QString, quint64> m_indexByName;
+    bool m_inRoc = false;
+    quint64 m_generation = 0; // bumped on reload; stale queued posts are dropped
+    QString m_qmlFile;
+    QDir m_projectDir;
+    QSqlDatabase m_db;
+    QPointer<QObject> m_root;
+    QRect m_geometry; // of the last root window, kept across QML reloads
+    bool m_dev = false;
+    // Dev: Qt shares compiled QML between engines by URL, and the old window
+    // keeps its types alive during a swap, so each reload loads a fresh copy
+    // of the QML directory (`<project>/build/dev/qml-reload/<n>`).
+    int m_qmlLoads = 0;
+    QString m_qmlCopy;
+};

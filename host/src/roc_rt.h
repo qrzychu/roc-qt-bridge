@@ -1,0 +1,131 @@
+// Roc runtime values on the C++ side: reading, building and releasing Str,
+// List and Box. The struct layouts come from generated/roc_platform_abi.h
+// (`roc glue` with CGlue.roc); this file adds the refcount rules CGlue doesn't
+// emit helpers for yet (see roc/src/builtins/{str,list,utils}.zig).
+//
+// - Every heap value has an isize refcount just before its data pointer;
+//   0 means static data, never freed.
+// - A list whose elements are refcounted has one more word before that:
+//   the element count of the whole allocation (read when a seamless slice
+//   frees it).
+// - Str: a set high bit in `length` means a small string, stored inline with
+//   its length in the last byte. The low bit of `capacity_or_alloc_ptr` marks
+//   a seamless slice (Str and List), whose allocation pointer is the rest.
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <cstring>
+
+#include <QByteArray>
+#include <QString>
+
+#include "generated/roc_platform_abi.h"
+
+namespace roc {
+
+inline bool strIsSmall(const RocStr &s) { return static_cast<intptr_t>(s.length) < 0; }
+
+inline size_t strLen(const RocStr &s)
+{
+    if (strIsSmall(s))
+        return reinterpret_cast<const uint8_t *>(&s)[sizeof(RocStr) - 1] & 0x7Fu;
+    return s.length;
+}
+
+inline const char *strData(const RocStr &s)
+{
+    return strIsSmall(s) ? reinterpret_cast<const char *>(&s) : reinterpret_cast<const char *>(s.bytes);
+}
+
+inline QByteArray strToBytes(const RocStr &s) { return QByteArray(strData(s), static_cast<qsizetype>(strLen(s))); }
+inline QString strToQString(const RocStr &s) { return QString::fromUtf8(strData(s), static_cast<qsizetype>(strLen(s))); }
+
+inline intptr_t *refcountOf(void *data) { return reinterpret_cast<intptr_t *>(static_cast<uint8_t *>(data) - sizeof(intptr_t)); }
+
+inline void incref(void *data)
+{
+    if (!data)
+        return;
+    intptr_t *rc = refcountOf(data);
+    if (*rc != 0)
+        *rc += 1;
+}
+
+// Drops one reference; true if it was the last one and the caller must free.
+inline bool decrefIsLast(void *data)
+{
+    intptr_t *rc = refcountOf(data);
+    if (*rc == 0)
+        return false;
+    *rc -= 1;
+    return *rc == 0;
+}
+
+inline uint8_t *strAllocation(const RocStr &s)
+{
+    if (strIsSmall(s))
+        return nullptr;
+    if (s.capacity_or_alloc_ptr & 1u)
+        return reinterpret_cast<uint8_t *>(s.capacity_or_alloc_ptr & ~uintptr_t(1));
+    return s.bytes;
+}
+
+void strDecref(const RocStr &s);
+RocStr strFromUtf8(const char *bytes, size_t len);
+inline RocStr strFromBytes(const QByteArray &b) { return strFromUtf8(b.constData(), static_cast<size_t>(b.size())); }
+inline RocStr strFromQString(const QString &s) { return strFromBytes(s.toUtf8()); }
+
+inline uint8_t *listAllocation(const RocList &l)
+{
+    if (l.capacity_or_alloc_ptr & 1u)
+        return reinterpret_cast<uint8_t *>(l.capacity_or_alloc_ptr & ~uintptr_t(1));
+    return static_cast<uint8_t *>(l.elements);
+}
+
+inline size_t headerBytes(size_t elementAlign, bool elementsRefcounted)
+{
+    const size_t required = elementsRefcounted ? 2 * sizeof(size_t) : sizeof(size_t);
+    return required > elementAlign ? required : elementAlign;
+}
+
+// A fresh list with refcount 1 and room for `count` elements of `T`, length
+// set to `count`. The caller fills every element.
+template <typename T>
+RocList listAllocate(size_t count, bool elementsRefcounted)
+{
+    RocList list{nullptr, 0, 0};
+    if (count == 0)
+        return list;
+    const size_t extra = headerBytes(alignof(T), elementsRefcounted);
+    const size_t align = alignof(T) > sizeof(size_t) ? alignof(T) : sizeof(size_t);
+    auto *base = static_cast<uint8_t *>(roc_alloc(extra + count * sizeof(T), align));
+    uint8_t *data = base + extra;
+    *refcountOf(data) = 1;
+    if (elementsRefcounted)
+        reinterpret_cast<size_t *>(data)[-2] = count;
+    list.elements = data;
+    list.length = count;
+    list.capacity_or_alloc_ptr = count << 1;
+    return list;
+}
+
+// Release a list whose elements are refcounted; `release` drops one element.
+template <typename T, typename Release>
+void listDecref(const RocList &l, Release release)
+{
+    uint8_t *alloc = listAllocation(l);
+    if (!alloc || !decrefIsLast(alloc))
+        return;
+    const size_t count = (l.capacity_or_alloc_ptr & 1u) ? reinterpret_cast<size_t *>(alloc)[-2] : l.length;
+    T *elements = reinterpret_cast<T *>(alloc);
+    for (size_t i = 0; i < count; ++i)
+        release(elements[i]);
+    const size_t align = alignof(T) > sizeof(size_t) ? alignof(T) : sizeof(size_t);
+    roc_dealloc(alloc - headerBytes(alignof(T), true), align);
+}
+
+template <typename T>
+const T *listElements(const RocList &l) { return static_cast<const T *>(l.elements); }
+
+} // namespace roc

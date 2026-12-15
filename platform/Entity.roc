@@ -1,0 +1,47 @@
+import QtValue
+
+## What the host sees of a registered object: no type parameters, so objects
+## with different state, slot, signal and error types fit in one list.
+## Errors never reach the host; `QApp.handle_errors` consumed them.
+##
+## Props, messages and signals are `QtValue` nodes: raw values the host reads
+## and writes directly, never JSON text.
+Entity := {
+	object : Str,
+	uri : Str,
+
+	## Public props, one record; each top-level field is a Q_PROPERTY with
+	## NOTIFY, typed from its first value (bool, int, double, string, list
+	## model, or a JS value).
+	properties : List(QtValue.Node),
+
+	## The signals declared with `QtObject.with_signals`, in order; each is a
+	## QML signal with its payloads as parameters.
+	signals : List(Entity.SignalSpec),
+
+	## The props declared with `QtObject.with_writable`: QML may assign them,
+	## and each assignment is sent to the object as the slot `slot(value)`.
+	writes : List(Entity.WriteSpec),
+
+	## Handle one slot call; the argument is the message (`Update(Inc)`, or
+	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it).
+	invoke! : List(QtValue.Node) => Invoked,
+
+	## Hot reload: the whole state, and the same object with a state parsed
+	## from a snapshot another build of the app took.
+	snapshot : {} -> List(QtValue.Node),
+	restore : List(QtValue.Node) -> Try(Entity, [InvalidQtValue]),
+}.{
+	## A QML signal: the Roc tag name and its payload count.
+	SignalSpec : { name : Str, payloads : U64 }
+
+	## A writable prop and the one-payload slot tag a write is sent as.
+	WriteSpec : { prop : Str, slot : Str }
+
+	Invoked : {
+		entity : Entity,
+
+		## The signals, one value after another (`CounterAtZero`, `Saved({...})`).
+		signals : List(QtValue.Node),
+	}
+}

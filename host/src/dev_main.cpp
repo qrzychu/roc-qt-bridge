@@ -1,0 +1,321 @@
+// The hot-reload dev host (roc_qt_dev.exe), started by `roc-qt dev`. It owns
+// Qt and the QObjects; the app is a DLL (platform/dev.roc + shim.lib) that is
+// swapped for each new build:
+//
+// - A save in a watched .roc folder (or Ctrl+R) runs the build command, then
+//   loads the new DLL and calls Host::reload: the state survives if every
+//   object's snapshot parses into the new code's state types, else the whole
+//   app starts fresh. The QML is kept unless an object changed shape.
+// - A save of a QML file (or F5) reloads the QML only.
+// - Ctrl+Shift+R exits with 82; `roc-qt dev` then rebuilds everything, the
+//   C++ host included, and starts again with fresh state.
+//
+// Each build is loaded from its own copy (build/loaded/), so the next build can
+// overwrite the DLL. Old copies are never unloaded: values may still point into
+// them (static strings, closures in queued messages).
+
+#include <QCommandLineParser>
+#include <QDateTime>
+#include <QDir>
+#include <QElapsedTimer>
+#include <QFile>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
+#include <QGuiApplication>
+#include <QKeyEvent>
+#include <QProcess>
+#include <QQmlApplicationEngine>
+#include <QThread>
+#include <QTimer>
+#include <QWindow>
+
+#include <cstdio>
+#include <memory>
+#include <vector>
+
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+
+#include "Host.h"
+#include "dev_api.h"
+
+extern "C" {
+void *roc_alloc(size_t length, size_t alignment);
+void roc_dealloc(void *ptr, size_t alignment);
+void *roc_realloc(void *ptr, size_t new_length, size_t alignment);
+void roc_dbg(const uint8_t *bytes, size_t len);
+void roc_expect_failed(const uint8_t *bytes, size_t len);
+void roc_crashed(const uint8_t *bytes, size_t len);
+}
+
+namespace {
+
+constexpr int RestartExitCode = 82;
+
+// runtime.cpp's definitions, handed to every DLL generation.
+const RocQtHostApi g_hostApi = {
+    ROC_QT_DEV_API_VERSION,
+    roc_alloc,
+    roc_dealloc,
+    roc_realloc,
+    roc_dbg,
+    roc_expect_failed,
+    roc_crashed,
+    roc_qt_host_post,
+    roc_qt_host_wait,
+    roc_qt_log_error,
+    roc_qt_sqlite_execute,
+};
+
+struct Options
+{
+    QString dll;
+    QString buildCommand;
+    QStringList rocDirs;
+};
+
+class DevSession : public QObject
+{
+public:
+    DevSession(Host &host, Options options) : m_host(host), m_options(std::move(options)) {}
+
+    bool start()
+    {
+        const RocAppApi *api = load();
+        if (!api)
+            return false;
+        m_host.setDevMode(true);
+        if (!m_host.start(*api))
+            return false;
+
+        QGuiApplication::instance()->installEventFilter(this);
+        m_qmlDebounce.setSingleShot(true);
+        m_qmlDebounce.setInterval(100);
+        connect(&m_qmlDebounce, &QTimer::timeout, this, [this] { reloadQml(); });
+        m_rocDebounce.setSingleShot(true);
+        m_rocDebounce.setInterval(300);
+        connect(&m_rocDebounce, &QTimer::timeout, this, [this] {
+            // Directory events also fire for other files (the SQLite database
+            // lives next to the app): build only if a .roc file changed.
+            if (rocStamp() == m_builtStamp)
+                watchRoc();
+            else
+                rebuild();
+        });
+        connect(&m_qmlWatcher, &QFileSystemWatcher::fileChanged, &m_qmlDebounce, qOverload<>(&QTimer::start));
+        connect(&m_qmlWatcher, &QFileSystemWatcher::directoryChanged, &m_qmlDebounce, qOverload<>(&QTimer::start));
+        connect(&m_rocWatcher, &QFileSystemWatcher::fileChanged, &m_rocDebounce, qOverload<>(&QTimer::start));
+        connect(&m_rocWatcher, &QFileSystemWatcher::directoryChanged, &m_rocDebounce, qOverload<>(&QTimer::start));
+        watchQml();
+        watchRoc();
+        m_builtStamp = rocStamp();
+        qInfo("roc-qt dev: watching QML in %s and Roc in %s. Ctrl+R: rebuild Roc, F5: reload QML, "
+              "Ctrl+Shift+R: restart",
+              qPrintable(QDir::toNativeSeparators(qmlDir())), qPrintable(m_options.rocDirs.join(", ")));
+        return true;
+    }
+
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override
+    {
+        if (event->type() == QEvent::KeyPress && qobject_cast<QWindow *>(watched)) {
+            const auto *key = static_cast<QKeyEvent *>(event);
+            const auto mods = key->modifiers();
+            if (key->key() == Qt::Key_R && mods == (Qt::ControlModifier | Qt::ShiftModifier)) {
+                qInfo("roc-qt dev: Ctrl+Shift+R, restarting");
+                QCoreApplication::exit(RestartExitCode);
+                return true;
+            }
+            if (key->key() == Qt::Key_R && mods == Qt::ControlModifier && !key->isAutoRepeat()) {
+                rebuild();
+                return true;
+            }
+            if (key->key() == Qt::Key_F5 && mods == Qt::NoModifier) {
+                reloadQml();
+                return true;
+            }
+        }
+        return QObject::eventFilter(watched, event);
+    }
+
+private:
+    QString qmlDir() const { return QFileInfo(m_host.qmlFile()).absolutePath(); }
+
+    // Editors often save by replacing the file, which drops it from the
+    // watcher: add whatever isn't watched (any more) after each change.
+    // Re-adding paths still watched reports spurious changes on Windows.
+    static void watchAll(QFileSystemWatcher &watcher, const QStringList &dirs, const QStringList &patterns)
+    {
+        QStringList paths;
+        for (const QString &d : dirs) {
+            const QDir dir(d);
+            paths.append(dir.absolutePath());
+            for (const QFileInfo &file : dir.entryInfoList(patterns, QDir::Files))
+                paths.append(file.absoluteFilePath());
+        }
+        const QStringList watched = watcher.files() + watcher.directories();
+        paths.removeIf([&](const QString &path) { return watched.contains(path); });
+        if (!paths.isEmpty())
+            watcher.addPaths(paths);
+    }
+    void watchQml() { watchAll(m_qmlWatcher, {qmlDir()}, {"*.qml", "*.js"}); }
+    void watchRoc() { watchAll(m_rocWatcher, m_options.rocDirs, {"*.roc"}); }
+
+    QString rocStamp() const
+    {
+        QStringList parts;
+        for (const QString &d : m_options.rocDirs)
+            for (const QFileInfo &file : QDir(d).entryInfoList({"*.roc"}, QDir::Files, QDir::Name))
+                parts.append(QString("%1|%2|%3")
+                                 .arg(file.absoluteFilePath())
+                                 .arg(file.lastModified().toMSecsSinceEpoch())
+                                 .arg(file.size()));
+        return parts.join('\n');
+    }
+
+    void reloadQml()
+    {
+        QElapsedTimer timer;
+        timer.start();
+        m_host.reloadQml();
+        watchQml();
+        qInfo("roc-qt dev: QML reloaded in %lld ms", static_cast<long long>(timer.elapsed()));
+    }
+
+    // A copy of the DLL per generation, so the build can overwrite the original.
+    const RocAppApi *load()
+    {
+        const QFileInfo built(m_options.dll);
+        if (!built.exists()) {
+            qCritical("roc-qt dev: %s doesn't exist", qPrintable(m_options.dll));
+            return nullptr;
+        }
+        QDir loadedDir(built.absolutePath() + "/loaded");
+        loadedDir.mkpath(".");
+        if (m_generation == 0) {
+            // Copies from earlier sessions; any still loaded elsewhere stay.
+            for (const QString &stale : loadedDir.entryList({"*.dll"}, QDir::Files))
+                loadedDir.remove(stale);
+        }
+        const QString copy = loadedDir.filePath(QString("%1-%2-%3.dll")
+                                                    .arg(built.completeBaseName())
+                                                    .arg(QCoreApplication::applicationPid())
+                                                    .arg(++m_generation));
+        QFile::remove(copy);
+        if (!QFile::copy(built.absoluteFilePath(), copy)) {
+            qCritical("roc-qt dev: cannot copy %s to %s", qPrintable(built.absoluteFilePath()), qPrintable(copy));
+            return nullptr;
+        }
+        const std::wstring native = QDir::toNativeSeparators(copy).toStdWString();
+        HMODULE handle = LoadLibraryW(native.c_str());
+        if (!handle) {
+            qCritical("roc-qt dev: LoadLibrary(%s) failed: error %lu", qPrintable(copy), GetLastError());
+            return nullptr;
+        }
+        auto attach = reinterpret_cast<RocQtAttachFn>(GetProcAddress(handle, "roc_qt_dev_attach"));
+        const RocQtAppApi *api = attach ? attach(&g_hostApi) : nullptr;
+        if (!api) {
+            qCritical("roc-qt dev: %s has no roc_qt_dev_attach or another dev API version; restart with "
+                      "Ctrl+Shift+R to rebuild the dev host",
+                      qPrintable(copy));
+            FreeLibrary(handle);
+            return nullptr;
+        }
+        // Host keeps a pointer to the table: it must live as long as the DLL,
+        // i.e. forever.
+        m_apis.push_back(std::make_unique<RocAppApi>(api->app));
+        return m_apis.back().get();
+    }
+
+    void rebuild()
+    {
+        watchRoc();
+        if (m_options.buildCommand.trimmed().isEmpty()) {
+            reloadRoc();
+            return;
+        }
+        if (m_build) {
+            m_buildAgain = true; // saved during a build: build once more after it
+            return;
+        }
+        qInfo("roc-qt dev: building");
+        m_builtStamp = rocStamp();
+        m_build = new QProcess(this);
+        m_build->setProcessChannelMode(QProcess::ForwardedChannels);
+        m_buildTimer.start();
+        connect(m_build, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            const qint64 ms = m_buildTimer.elapsed();
+            m_build->deleteLater();
+            m_build = nullptr;
+            // roc exits with 2 when the build succeeded with warnings.
+            if (status != QProcess::NormalExit || (code != 0 && code != 2))
+                qWarning("roc-qt dev: build failed (exit %d) after %lld ms; the last good build keeps running", code,
+                         static_cast<long long>(ms));
+            else {
+                qInfo("roc-qt dev: built in %lld ms", static_cast<long long>(ms));
+                reloadRoc();
+            }
+            if (m_buildAgain) {
+                m_buildAgain = false;
+                rebuild();
+            }
+        });
+        QStringList command = QProcess::splitCommand(m_options.buildCommand);
+        m_build->setProgram(command.takeFirst());
+        m_build->setArguments(command);
+        m_build->start();
+    }
+
+    void reloadRoc()
+    {
+        QElapsedTimer timer;
+        timer.start();
+        const RocAppApi *api = load();
+        if (!api)
+            return;
+        const Host::ReloadResult result = m_host.reload(*api);
+        watchQml();
+        qInfo("roc-qt dev: Roc reloaded in %lld ms: %s%s", static_cast<long long>(timer.elapsed()),
+              result.stateKept ? "state kept"
+                               : "FRESH STATE (an object's state doesn't parse into its new state type)",
+              result.qmlReloaded ? ", objects changed shape so they and the QML were rebuilt" : "");
+    }
+
+    Host &m_host;
+    Options m_options;
+    std::vector<std::unique_ptr<RocAppApi>> m_apis;
+    quint64 m_generation = 0;
+    QFileSystemWatcher m_qmlWatcher, m_rocWatcher;
+    QTimer m_qmlDebounce, m_rocDebounce;
+    QProcess *m_build = nullptr;
+    bool m_buildAgain = false;
+    QElapsedTimer m_buildTimer;
+    QString m_builtStamp; // the .roc files as of the last build
+};
+
+} // namespace
+
+int main(int argc, char **argv)
+{
+    QGuiApplication app(argc, argv);
+    QCommandLineParser parser;
+    parser.setApplicationDescription("Roc + Qt Quick dev host with hot reload (run by `roc-qt dev`)");
+    parser.addHelpOption();
+    QCommandLineOption dllOption("app", "The app DLL the build command writes.", "dll");
+    QCommandLineOption buildOption("build", "Command line that rebuilds the app DLL (no shell).", "command");
+    QCommandLineOption watchOption("watch-roc", "Folder whose *.roc files trigger a rebuild (repeatable).", "dir");
+    parser.addOptions({dllOption, buildOption, watchOption});
+    parser.process(app);
+    if (!parser.isSet(dllOption)) {
+        std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
+        return 2;
+    }
+
+    QQmlApplicationEngine engine;
+    Host host(engine);
+    DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption)});
+    if (!session.start())
+        return 1;
+    return app.exec();
+}

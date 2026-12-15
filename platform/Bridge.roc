@@ -1,0 +1,97 @@
+import QtValue
+import Entity
+import Logger
+
+## The platform's entry points, shared by the two platform headers:
+## `main.roc` (a static exe for `roc-qt build/run`) and `dev.roc` (a DLL the
+## hot-reload dev host loads and swaps). The headers only differ in their
+## target, so everything they provide lives here.
+Bridge := [].{
+	App : { qml : Str, entities : List(Entity) }
+
+	## Static description the host turns into one QMetaObject per object: the
+	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
+	## values type them), the declared signals, the writable props, and
+	## `send(...)` invokables.
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec) }
+
+	Invoked : {
+		qapp : Box(Bridge.App),
+		changes : List(QtValue.Node),
+		signals : List(QtValue.Node),
+	}
+
+	Snapshot : { object : Str, state : List(QtValue.Node) }
+
+	describe : Box(Bridge.App) -> { qml : Str, objects : List(Bridge.ObjectInfo) }
+	describe = |boxed| {
+		qapp = Box.unbox(boxed)
+		{
+			qml: qapp.qml,
+			objects: qapp.entities.map(
+				|entity| {
+					object: entity.object,
+					uri: entity.uri,
+					properties: entity.properties,
+					signals: entity.signals,
+					writes: entity.writes,
+				},
+			),
+		}
+	}
+
+	## Run one `send(...)` call on object `index`. The message is `QtValue`
+	## nodes: built by the host from the QML arguments, or queued by `Host.post!`.
+	## Unhandled errors have already gone to the app's `QApp.handle_errors`.
+	##
+	## `changes` holds only the props that changed, as `Field` nodes whose `int`
+	## is the property index, each followed by the new value; the host writes
+	## them into its typed properties and emits their NOTIFY signals. `signals`
+	## are the emitted signal values, one after another, in order.
+	invoke! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
+	invoke! = |boxed, index, message| {
+		qapp = Box.unbox(boxed)
+		match qapp.entities.get(index) {
+			Ok(entity) => {
+				result = (entity.invoke!)(message)
+				{
+					qapp: Box.box({ ..qapp, entities: qapp.entities.set(index, result.entity) ?? qapp.entities }),
+					changes: QtValue.changed_fields(entity.properties, result.entity.properties),
+					signals: result.signals,
+				}
+			}
+			Err(OutOfBounds) => {
+				# A host bug, not an app error: the host only knows registered indices.
+				Logger.for_object("").log_error!("unknown object index ${index.to_str()}")
+				{
+					qapp: Box.box(qapp),
+					changes: [],
+					signals: [],
+				}
+			}
+		}
+	}
+
+	## Hot reload, step 1 (old build): every object's whole state.
+	snapshot : Box(Bridge.App) -> List(Bridge.Snapshot)
+	snapshot = |boxed| Box.unbox(boxed).entities.map(|entity| { object: entity.object, state: (entity.snapshot)({}) })
+
+	## Hot reload, step 2 (new build, freshly initialised): parse the old build's
+	## snapshots into the new state types. All or nothing: if every object has a
+	## snapshot and every snapshot parses, the state survives (`restored`);
+	## otherwise the fresh app is kept, as after a restart.
+	restore : Box(Bridge.App), List(Bridge.Snapshot) -> { qapp : Box(Bridge.App), restored : Bool }
+	restore = |boxed, snapshots| {
+		qapp = Box.unbox(boxed)
+		attempt = qapp.entities.map_try(
+			|entity| {
+				old = snapshots.find_first(|s| s.object == entity.object)?
+				(entity.restore)(old.state)
+			},
+		)
+		match attempt {
+			Ok(entities) => { qapp: Box.box({ ..qapp, entities }), restored: Bool.True }
+			Err(_) => { qapp: Box.box(qapp), restored: Bool.False }
+		}
+	}
+}

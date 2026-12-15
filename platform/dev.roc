@@ -1,0 +1,65 @@
+platform ""
+	requires {
+		main : {} -> { qml : Str, entities : List(Entity) }
+	}
+	exposes [Entity, Host, Logger, QApp, QtObject, QtValue, SQLite, Slots]
+	packages {}
+	provides {
+		"roc_qt_describe": describe_for_host,
+		"roc_qt_init": init_for_host,
+		"roc_qt_invoke": invoke_for_host!,
+		"roc_qt_snapshot": snapshot_for_host,
+		"roc_qt_restore": restore_for_host,
+	}
+	hosted {
+		"roc_qt_host_post": Host.post!,
+		"roc_qt_host_wait": Host.wait!,
+		"roc_qt_log_error": Logger.log_error!,
+		"roc_qt_sqlite_execute": SQLite.execute_host!,
+	}
+	## The hot-reload build (`roc-qt dev`): the app becomes a DLL that the dev
+	## host (`roc_qt_dev.exe`, which owns Qt) loads, and loads again after
+	## every rebuild. `shim.lib` forwards Roc's runtime symbols and the hosted
+	## functions to the exe and exports `roc_qt_dev_attach`
+	## (host/src/dev_api.h). No Qt in the DLL.
+	targets: {
+		inputs_dir: "targets-dev/",
+		x64win: {
+			inputs: [
+				"shim.lib",
+				app,
+				"msvcrt.lib",
+				"vcruntime.lib",
+				"ucrt.lib",
+				"oldnames.lib",
+				"kernel32.lib",
+			],
+			output: Shared,
+		},
+	}
+import QtObject
+import QtValue
+import QApp
+import Entity
+import Slots
+import Logger
+import Host
+import SQLite
+import Bridge
+
+# Everything provided lives in Bridge.roc, shared with the release header (main.roc).
+
+init_for_host : {} -> Box(Bridge.App)
+init_for_host = |{}| Box.box(main({}))
+
+describe_for_host : Box(Bridge.App) -> { qml : Str, objects : List(Bridge.ObjectInfo) }
+describe_for_host = |boxed| Bridge.describe(boxed)
+
+invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
+invoke_for_host! = |boxed, index, message| Bridge.invoke!(boxed, index, message)
+
+snapshot_for_host : Box(Bridge.App) -> List(Bridge.Snapshot)
+snapshot_for_host = |boxed| Bridge.snapshot(boxed)
+
+restore_for_host : Box(Bridge.App), List(Bridge.Snapshot) -> { qapp : Box(Bridge.App), restored : Bool }
+restore_for_host = |boxed, snapshots| Bridge.restore(boxed, snapshots)

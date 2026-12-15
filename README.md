@@ -1,0 +1,115 @@
+# roc-qt
+
+A Roc platform for Qt Quick apps. The app logic is Roc: each object is a pure
+state machine. Qt shows it through QML, and the C++ host connects the two.
+
+```roc
+qt_counter = QtObject.create(Counter, "/counter")
+	.with_public_props(|state| { count: state.count, dirty: state.unsaved > 0 })
+	.with_signals([CounterAtZero, Saved({ count: 0 })])
+	.with_slots(|{ state, .. }, slot| match slot { Update(Inc) => Ok((step(state, 1), [])) ... })
+```
+
+```qml
+Label { text: "Count: " + Counter.count + (Counter.dirty ? " (unsaved)" : "") }
+Button { text: "+"; onClicked: Counter.send("Update", "Inc") }
+Connections { target: Counter; function onSaved(payload) { console.log(payload.count) } }
+```
+
+Each Roc object becomes a real `QObject` (`Counter`) with:
+
+- typed `Q_PROPERTY`s with NOTIFY signals for the public props;
+- native list models for `List` props;
+- one Qt signal per signal declared with `with_signals`;
+- `send(tag, payload)` for slots;
+- writable props declared with `with_writable`, for two-way bindings.
+
+Roc diffs the props, and only changed fields cross into Qt. See
+[the native boundary](docs/native-boundary.md) for what crosses and why.
+
+## Layout
+
+| Path | What |
+| --- | --- |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `QtValue` (the value format), `Host`, `Slots`, `SQLite`, `Logger` |
+| `host/` | The C++/Qt host (`host.lib`): `RocObject` (dynamic QObject), `RocListModel`, `Host` (objects, invoke, hot reload) |
+| `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
+| `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
+| `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
+| `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md) |
+| `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
+| `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
+
+## Requirements
+
+- Roc 0.1.0 on `PATH`.
+- MSVC 2022 (VS 17.x C++ tools; CMake and Ninja ship with it). The CLI finds
+  it with `vswhere`.
+- Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql). Set `ROC_QT_PREFIX` to
+  the Qt prefix (the folder with `lib\cmake\Qt6`). The default is
+  `..\tools\qtenv\Library`, a conda-forge `qt6-main` environment.
+- For `glue` only: the Roc source at the same version as `roc` (tag `0.1.0`).
+  The default is `..\..\roc`; set `ROC_QT_GLUE_SPEC` to use another
+  `CGlue.roc`.
+
+## Usage
+
+Run the CLI from anywhere inside this folder (or set `ROC_QT_HOME`):
+
+```
+roc cli/roc-qt.roc -- run examples/counter     build host.lib if missing, build, run
+roc cli/roc-qt.roc -- dev examples/counter     run with hot reload
+roc cli/roc-qt.roc -- new examples/mine        scaffold an app
+roc cli/roc-qt.roc -- test examples/counter    roc test
+roc cli/roc-qt.roc -- host [--clean]           rebuild host.lib after C++ changes
+roc cli/roc-qt.roc -- glue                     regenerate the host's ABI header after platform type changes
+```
+
+`roc build cli/roc-qt.roc --output=roc-qt.exe` gives a standalone `roc-qt`.
+
+## Writing an app
+
+An object is a `QtObject(state, props, slots, objects, signals, errors)`:
+
+- **state**: any record (or nominal type) the object keeps. It must be
+  encodable and parseable. Nominal types opt in with `encoder_for : _`,
+  `parser_for : _` and `is_eq : _`.
+- **props** (`with_public_props`): what QML sees. By default this is the state
+  itself. Fields become properties, typed by their first value:
+
+  | Roc | Qt property |
+  | --- | --- |
+  | `Bool` | `bool` |
+  | integers | `qlonglong` |
+  | `F32`/`F64`/`Dec` | `double` |
+  | `Str` | `QString` |
+  | `List(_)` | a list model: `count`, `get(i)`, `toList()`, and a `ListView` model whose roles are the record fields (`modelData` for scalars) |
+  | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
+
+- **slots** (`with_slots`): a tag union of messages. QML calls
+  `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
+  `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
+  union; anything else is a `BadMessage` error.
+- **signals** (`with_signals([Example, ...])`): one example per signal tag
+  declares a QML signal with a lower-camel name and one `payload` parameter
+  (or `payload0`, `payload1`, ...). A slot returns the signals to emit. Tags
+  that weren't declared arrive as `rocSignal(name, payload)`. An object
+  without signals annotates its signal type as a tag it never sends, e.g.
+  `[NoSignals]`.
+- **writable props** (`with_writable([("draft", EditDraft(""))])`): QML may
+  assign these props (`Todos.draft = text`). Each write runs the given
+  one-payload slot with the value, synchronously, so validation on every
+  keystroke works: Roc can keep, change or reject the value. If the prop then
+  differs from what QML wrote, the host emits `<prop>Changed()` anyway, and a
+  binding such as `text: Todos.draft` shows Roc's value. List props can't be
+  writable. See `examples/todos`.
+- **effects**: slots run effects directly. `SQLite.execute!` runs against
+  `roc_qt.sqlite` next to the app, after running `schema.sql` if present.
+  `slots.trigger!` and `slots.trigger_other!` queue messages to objects.
+  `Host.wait!` and `logger.log_error!` are also available.
+- **errors** (`handle_errors`): per object, then app-wide. The app-wide
+  handler's `match` without a wildcard makes every new error a compile error
+  until it's handled.
+
+The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
+folder.

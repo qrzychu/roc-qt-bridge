@@ -34,6 +34,8 @@ set(HOST_SOURCES
     src/services.cpp
     src/Clipboard.cpp
     src/Clipboard.h
+    src/WindowFrame.cpp
+    src/WindowFrame.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/RocGroup.cpp

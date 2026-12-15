@@ -21,7 +21,7 @@ unchanged. They are under the Universal Permissive License, see
 | clipboard-history | | the clipboard, a tray icon |
 | tcp | | TCP connections, background work |
 | system-monitor | | system measurements, timers, charts |
-| fluent | | a gallery of their controls; mostly QML work here |
+| [fluent](fluent) | done; Mica is painted, and the window frame is untried on a real window | |
 | business-dashboard | | charts, a table model; large |
 | media-player | | audio |
 | graphics | | drawing from Roc |

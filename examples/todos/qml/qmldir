@@ -1,0 +1,2 @@
+# Lets the QML tools see the app's Roc objects (see roc-qt types).
+typeinfo ../build/roc.qmltypes

@@ -50,6 +50,10 @@ public:
     // Replace the running app with `api`'s, keeping the state if it parses.
     ReloadResult reload(const RocAppApi &api, bool reloadQml = false);
 
+    // Only describe `api`'s objects to the QML tools (see QmlTypes.h), without
+    // loading the QML. Needs ROC_QT_TYPES.
+    bool writeTypes(const RocAppApi &api);
+
     // Reload the QML only (QML files changed); Roc state is untouched.
     void reloadQml();
 
@@ -102,6 +106,8 @@ private:
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
     QString resolveQml(const QString &path, QDir &baseDir) const;
+    bool findQml(const QString &path);
+    bool writeTypes() const;
     void openDatabase();
 
     QQmlApplicationEngine &m_engine;
@@ -119,6 +125,9 @@ private:
     QPointer<QObject> m_root;
     QRect m_geometry; // of the last root window, kept across QML reloads
     bool m_dev = false;
+    // Set by `roc-qt run/dev/types` (ROC_QT_TYPES): the type file to keep up to
+    // date for the QML tools. Empty for a shipped app.
+    const QString m_typesFile = qEnvironmentVariable("ROC_QT_TYPES");
     // Dev: Qt shares compiled QML between engines by URL, and the old window
     // keeps its types alive during a swap, so each reload loads a fresh copy
     // of the QML directory (`<project>/build/dev/qml-reload/<n>`).

@@ -60,12 +60,28 @@ Run the CLI from anywhere inside this folder (or set `ROC_QT_HOME`):
 roc cli/roc-qt.roc -- run examples/counter     build host.lib if missing, build, run
 roc cli/roc-qt.roc -- dev examples/counter     run with hot reload
 roc cli/roc-qt.roc -- new examples/mine        scaffold an app
+roc cli/roc-qt.roc -- types examples/counter   describe the Roc objects to QML editors
 roc cli/roc-qt.roc -- test examples/counter    roc test
 roc cli/roc-qt.roc -- host [--clean]           rebuild host.lib after C++ changes
 roc cli/roc-qt.roc -- glue                     regenerate the host's ABI header after platform type changes
 ```
 
 `roc build cli/roc-qt.roc --output=roc-qt.exe` gives a standalone `roc-qt`.
+
+## Editor support
+
+`run`, `dev` and `types` write `<app>/build/roc.qmltypes`, which describes the
+app's Roc objects to the QML tools (`qmlls`, `qmllint`): props with their
+types, signals and `send`. Editors then complete `Todos.` and report
+`Todos.drafft`. `dev` updates the file when an object changes shape. After a
+fresh clone, run `types` once.
+
+The `qmldir` next to the app's main QML file points the tools at that file. The
+host creates it if it's missing; commit it. Only QML files in that folder see
+the types.
+
+The tools can't check slot names in `send("...")`, signal payloads, or the row
+fields behind `model.` in a delegate.
 
 ## Writing an app
 

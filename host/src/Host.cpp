@@ -16,6 +16,7 @@
 #include <QUrl>
 #include <QWindow>
 
+#include "QmlTypes.h"
 #include "QtValue.h"
 #include "roc_rt.h"
 
@@ -224,6 +225,16 @@ void Host::buildObjects(const Described &described)
         destroyRoot();
     m_objects = std::move(objects);
     m_indexByName = std::move(indexByName);
+    if (!m_typesFile.isEmpty())
+        writeTypes();
+}
+
+bool Host::writeTypes() const
+{
+    QList<const RocObject *> objects;
+    for (const auto &object : m_objects)
+        objects.append(object.get());
+    return writeQmlTypes(m_typesFile, QFileInfo(m_qmlFile).absolutePath(), objects);
 }
 
 void Host::destroyRoot()
@@ -389,17 +400,39 @@ bool Host::loadQml()
     return errors.isEmpty();
 }
 
+bool Host::findQml(const QString &path)
+{
+    m_qmlFile = resolveQml(path, m_projectDir);
+    if (m_qmlFile.isEmpty())
+        qCritical("roc-qt: QML file '%s' not found (looked in ROC_QT_PROJECT, the working directory and next to "
+                  "the executable)",
+                  qPrintable(path));
+    return !m_qmlFile.isEmpty();
+}
+
+bool Host::writeTypes(const RocAppApi &api)
+{
+    if (m_typesFile.isEmpty()) {
+        qCritical("roc-qt: ROC_QT_TYPES isn't set");
+        return false;
+    }
+    m_api = &api;
+    m_app = m_api->init();
+    Described described = describe();
+    const bool found = findQml(described.qml);
+    if (found)
+        buildObjects(described);
+    release(described);
+    return found && writeTypes();
+}
+
 bool Host::start(const RocAppApi &api)
 {
     m_api = &api;
     m_app = m_api->init();
     Described described = describe();
 
-    m_qmlFile = resolveQml(described.qml, m_projectDir);
-    if (m_qmlFile.isEmpty()) {
-        qCritical("roc-qt: QML file '%s' not found (looked in ROC_QT_PROJECT, the working directory and next to "
-                  "the executable)",
-                  qPrintable(described.qml));
+    if (!findQml(described.qml)) {
         release(described);
         return false;
     }

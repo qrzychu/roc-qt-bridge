@@ -24,6 +24,7 @@ usage =
 	\\                        Build <app>/build/<name>.exe (and host.lib if missing)
 	\\  run <app> [--opt=..]  Build and run
 	\\  dev <app> [--opt=dev] Run with hot reload (Roc and QML)
+	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
 	\\  test <app>            roc test the app
 	\\  host [--clean]        Build the C++ hosts into platform/targets*/x64win
 	\\  glue                  Regenerate host/src/generated/roc_platform_abi.h
@@ -78,6 +79,10 @@ run_command! = |args|
 		["dev", app_arg, .. as rest] => {
 			settings = settings!()?
 			dev!(settings, resolve_app!(app_arg)?, opt_of_or(rest, "dev"))
+		}
+		["types", app_arg] => {
+			settings = settings!()?
+			types!(settings, resolve_app!(app_arg)?)
 		}
 		["test", app_arg] => {
 			target = resolve_app!(app_arg)?
@@ -215,6 +220,7 @@ run_app! = |{ qt, .. }, target| {
 	ran = Cmd.new(OsStr.from_str(target.exe))
 		.env("PATH", OsStr.from_str("${qt}\\bin;${path}"))
 		.env("ROC_QT_PROJECT", OsStr.from_str(target.dir))
+		.env("ROC_QT_TYPES", OsStr.from_str(types_file(target)))
 		.env("QT_FORCE_STDERR_LOGGING", "1")
 		.cwd(Path.utf8(target.dir))
 		.inherit_stdio()
@@ -233,17 +239,40 @@ run_app! = |{ qt, .. }, target| {
 ## `restart_exit`: then the C++ host and the app are rebuilt and started again
 ## with fresh state. A failed rebuild restarts the last good one.
 dev! = |settings, target, opt| {
+	build_command = build_dev!(settings, target, opt)?
+	Stdout.line!("Save a .roc or .qml file to reload. Ctrl+R: rebuild Roc, F5: reload QML, Ctrl+Shift+R: rebuild everything and restart.")?
+	dev_loop!(settings, target, build_command)
+}
+
+## The dev host (if missing) and the app's DLL; returns the command that built
+## the DLL.
+build_dev! = |settings, target, opt| {
 	if !exists!(dev_exe(settings.root)) build_host!(settings, Bool.False)?
 	write_qt_conf!(settings, dev_dir(settings.root))?
 	build_command = dev_build_command(settings, target, opt, declared_platform(target.dir, Path.read_utf8!(Path.utf8(target.main))?))
 	Path.create_all!(Path.utf8("${target.dir}\\build\\dev"))?
 	run_build!(build_command)?
-	Stdout.line!("Save a .roc or .qml file to reload. Ctrl+R: rebuild Roc, F5: reload QML, Ctrl+Shift+R: rebuild everything and restart.")?
-	dev_loop!(settings, target, build_command)
+	Ok(build_command)
+}
+
+## What QML editors read to complete and check the app's Roc objects; the host
+## writes it (host/src/QmlTypes.h).
+types_file = |target| "${target.dir}\\build\\roc.qmltypes"
+
+types! = |settings, target| {
+	_ = build_dev!(settings, target, "dev")?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only"])?
+	check_exit(status, "writing the QML types")?
+	Stdout.line!("Wrote ${types_file(target)}")?
+	Ok({})
 }
 
 dev_loop! = |settings, target, build_command| {
-	status = launch_dev!(settings, target, build_command)?
+	status = launch_dev!(
+		settings,
+		target,
+		["--app", dev_dll(target), "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform"],
+	)?
 	if status != Exited(restart_exit) {
 		return match status {
 			Exited(0) => Ok({})
@@ -316,23 +345,13 @@ quoted_line = |command| Str.join_with(command.map(|arg| "\"${arg}\""), " ")
 
 expect quoted_line(["roc", "a b"]) == "\"roc\" \"a b\""
 
-launch_dev! = |{ root, qt }, target, build_command| {
+launch_dev! = |{ root, qt }, target, args| {
 	path = env_or!("PATH", "")
 	ran = Cmd.new(OsStr.from_str(dev_exe(root)))
-		.args(
-			[
-				"--app",
-				dev_dll(target),
-				"--build",
-				quoted_line(build_command),
-				"--watch-roc",
-				target.dir,
-				"--watch-roc",
-				"${root}\\platform",
-			].map(OsStr.from_str),
-		)
+		.args(args.map(OsStr.from_str))
 		.env("PATH", OsStr.from_str("${qt}\\bin;${path}"))
 		.env("ROC_QT_PROJECT", OsStr.from_str(target.dir))
+		.env("ROC_QT_TYPES", OsStr.from_str(types_file(target)))
 		.env("QT_FORCE_STDERR_LOGGING", "1")
 		.cwd(Path.utf8(target.dir))
 		.inherit_stdio()

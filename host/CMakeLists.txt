@@ -31,6 +31,8 @@ set(HOST_SOURCES
     src/RocObject.h
     src/RocListModel.cpp
     src/RocListModel.h
+    src/QmlTypes.cpp
+    src/QmlTypes.h
     src/QtValue.cpp
     src/QtValue.h
     src/roc_rt.h

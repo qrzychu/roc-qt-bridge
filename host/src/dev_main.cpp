@@ -80,6 +80,13 @@ class DevSession : public QObject
 public:
     DevSession(Host &host, Options options) : m_host(host), m_options(std::move(options)) {}
 
+    // `roc-qt types`: describe the app to the QML tools and stop.
+    bool writeTypes()
+    {
+        const RocAppApi *api = load();
+        return api && m_host.writeTypes(*api);
+    }
+
     bool start()
     {
         const RocAppApi *api = load();
@@ -305,7 +312,8 @@ int main(int argc, char **argv)
     QCommandLineOption dllOption("app", "The app DLL the build command writes.", "dll");
     QCommandLineOption buildOption("build", "Command line that rebuilds the app DLL (no shell).", "command");
     QCommandLineOption watchOption("watch-roc", "Folder whose *.roc files trigger a rebuild (repeatable).", "dir");
-    parser.addOptions({dllOption, buildOption, watchOption});
+    QCommandLineOption typesOption("types-only", "Write the QML type file (ROC_QT_TYPES) and exit.");
+    parser.addOptions({dllOption, buildOption, watchOption, typesOption});
     parser.process(app);
     if (!parser.isSet(dllOption)) {
         std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
@@ -315,6 +323,8 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     Host host(engine);
     DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption)});
+    if (parser.isSet(typesOption))
+        return session.writeTypes() ? 0 : 1;
     if (!session.start())
         return 1;
     return app.exec();

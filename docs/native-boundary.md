@@ -78,11 +78,11 @@ nothing on the Qt side.
 
 In order of payoff:
 
-1. **Typed signal payloads and slot helpers via codegen.** Signals declared
-   with examples give names and arity, but payloads are `QVariant`. A
-   `roc-qt gen` step could run the app's derived encoders on the examples
-   (already possible, see `with_signals`) and emit `qmltypes`. Then QML
-   tooling would know the payload shapes too.
+1. **Typed signal payloads and slot helpers via codegen.** `roc-qt types`
+   already writes `qmltypes` for props, signals and `send`. Signals declared
+   with examples give names and arity, but payloads are `QVariant`. It could
+   also use the encoded examples (see `with_signals`), so QML tooling would
+   know the payload shapes too.
 2. **Per-app glue for zero-copy props.** Glue output is per *platform*,
    which is the root of the limit above. A custom glue spec run against an
    *app* (each app's props record as a concrete type) could generate C++

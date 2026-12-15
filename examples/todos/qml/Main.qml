@@ -3,7 +3,7 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Todos.items is a native list model: one row per Roc record, one role per
-// field (`model.id`, `model.title`, `model.done`). Roc sends only changed
+// field (`todo_id`, `title`, `done`), shown by TodoRow.qml. Roc sends only changed
 // props; the model diffs the rows, so toggling one todo updates one row.
 ApplicationWindow {
     width: 400
@@ -24,14 +24,14 @@ ApplicationWindow {
             TextField {
                 id: input
                 Layout.fillWidth: true
-                placeholderText: "What needs doing?"
+                placeholderText: "Type a todo"
                 Accessible.name: "new todo"
                 text: Todos.draft
                 onTextEdited: Todos.draft = text
                 onAccepted: Todos.send("Add")
             }
             Button {
-                text: "Add todo"
+                text: "Add"
                 enabled: Todos.can_add
                 onClicked: Todos.send("Add")
             }
@@ -48,17 +48,7 @@ ApplicationWindow {
             Layout.fillHeight: true
             clip: true
             model: Todos.items
-            delegate: RowLayout {
-                width: ListView.view.width
-                CheckBox {
-                    checked: model.done
-                    text: model.title
-                    Accessible.name: model.title + (model.done ? " (done)" : "")
-                    onClicked: Todos.send("Toggle", model.id)
-                }
-                Item { Layout.fillWidth: true }
-                Button { text: "x"; Accessible.name: "remove " + model.title; onClicked: Todos.send("Remove", model.id) }
-            }
+            delegate: TodoRow { width: ListView.view.width }
         }
 
         RowLayout {

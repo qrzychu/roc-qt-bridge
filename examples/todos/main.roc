@@ -5,10 +5,10 @@ import pf.QApp
 import pf.QtValue
 
 ## A todo list: `items` reaches QML as a native list model whose rows have
-## `id`, `title` and `done` roles. Each change updates only the rows that
+## `todo_id`, `title` and `done` roles (QML reserves the name `id`). Each change updates only the rows that
 ## changed, so a ListView keeps its delegates, scroll position and
 ## animations.
-Todo : { id : U64, title : Str, done : Bool }
+Todo : { todo_id : U64, title : Str, done : Bool }
 
 ## `EditDraft` is what QML's `Todos.draft = text` turns into (see
 ## `with_writable`), so the draft is validated on every keystroke.
@@ -40,8 +40,8 @@ can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty
 initial : TodosModel
 initial = {
 	items: [
-		{ id: 1, title: "Write the Qt platform", done: Bool.True },
-		{ id: 2, title: "Hot reload", done: Bool.False },
+		{ todo_id: 1, title: "Write the Qt platform", done: Bool.True },
+		{ todo_id: 2, title: "Hot reload", done: Bool.False },
 	],
 	next_id: 3,
 	draft: "",
@@ -55,12 +55,12 @@ update = |model, slot|
 		EditDraft(text) => if text.to_utf8().len() > max_title { model } else { ..model, draft: text }
 		Add =>
 			if can_add(model) {
-				{ items: model.items.append({ id: model.next_id, title: model.draft.trim(), done: Bool.False }), next_id: model.next_id + 1, draft: "" }
+				{ items: model.items.append({ todo_id: model.next_id, title: model.draft.trim(), done: Bool.False }), next_id: model.next_id + 1, draft: "" }
 			} else {
 				model
 			}
-		Toggle(id) => { ..model, items: model.items.map(|todo| if todo.id == id { { ..todo, done: !todo.done } } else { todo }) }
-		Remove(id) => { ..model, items: model.items.drop_if(|todo| todo.id == id) }
+		Toggle(id) => { ..model, items: model.items.map(|todo| if todo.todo_id == id { { ..todo, done: !todo.done } } else { todo }) }
+		Remove(id) => { ..model, items: model.items.drop_if(|todo| todo.todo_id == id) }
 		ClearDone => { ..model, items: model.items.drop_if(|todo| todo.done) }
 	}
 
@@ -100,10 +100,10 @@ expect parse_slot([QtValue.str("ClearDone")]) == Ok(ClearDone)
 
 expect {
 	model = update(update(update(initial, EditDraft(" Docs ")), Add), Toggle(2))
-	model.items.map(|todo| (todo.id, todo.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
+	model.items.map(|todo| (todo.todo_id, todo.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
 }
 
-expect update(initial, ClearDone).items.map(|todo| todo.id) == [2]
+expect update(initial, ClearDone).items.map(|todo| todo.todo_id) == [2]
 expect update(initial, Add) == initial
 expect update(update(initial, EditDraft("Docs")), Add).draft == ""
 

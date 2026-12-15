@@ -320,7 +320,7 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         if (text.isEmpty())
             throw std::runtime_error("no type for " + builder.name.toStdString());
         const Type type = Parser(text).parse();
-        if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 6)
+        if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 5)
             throw std::runtime_error("unexpected type for " + builder.name.toStdString());
         const Type &propsArg = type.args[1];
         const Type props = propsArg.kind == Type::Apply ? declarations.value(propsArg.name) : propsArg;
@@ -329,84 +329,39 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
             propList.append(QJsonObject{{"name", prop.name}, {"type", toJson(prop.types[0], declarations)}});
         objects.append(QJsonObject{{"object", builder.object},
                                    {"slots", tagsOf(type.args[2], declarations)},
-                                   {"signals", tagsOf(type.args[4], declarations)},
-                                   {"props", propList},
-                                   {"sends", tagsOf(type.args[3], declarations)}});
+                                   {"signals", tagsOf(type.args[3], declarations)},
+                                   {"props", propList}});
     }
     return objects;
 }
 
 } // namespace
 
-QStringList checkTargets(const QByteArray &json, const QStringList &registered)
-{
-    const auto isNumber = [](const QString &kind) { return kind == "int" || kind == "float"; };
-    const QJsonArray objects = QJsonDocument::fromJson(json)["objects"].toArray();
-    QHash<QString, QHash<QString, QJsonArray>> slotsOf;
-    for (const QJsonValue &object : objects)
-        for (const QJsonValue &slot : object["slots"].toArray())
-            slotsOf[object["object"].toString()].insert(slot["name"].toString(), slot["payloads"].toArray());
-
-    // All objects share one type for their targets, so one is enough.
-    QStringList problems;
-    const auto check = [&](const QString &target, const QJsonValue &message) {
-        const QString name = message["name"].toString();
-        const auto known = slotsOf[target].constFind(name);
-        if (known == slotsOf[target].constEnd()) {
-            problems.append(QString("%1 has no slot %2").arg(target, name));
-            return;
-        }
-        const QJsonArray sent = message["payloads"].toArray();
-        if (sent.size() != known->size()) {
-            problems.append(QString("%1's slot %2 takes %3 value(s), not %4").arg(target, name).arg(known->size()).arg(sent.size()));
-            return;
-        }
-        for (qsizetype i = 0; i < sent.size(); ++i) {
-            const QJsonObject from = sent[i].toObject(), to = known->at(i).toObject();
-            const QString a = from["k"].toString(), b = to["k"].toString();
-            if (a == "other" || b == "other")
-                continue;
-            // A number literal nothing else fixes is a Dec; integral ones arrive.
-            if (a != b && !(isNumber(a) && isNumber(b))) {
-                problems.append(QString("%1's slot %2 takes a %3, not a %4").arg(target, name, b, a));
-                continue;
-            }
-            // Missing fields may have a default; unknown ones are mistakes.
-            QStringList fields;
-            for (const QJsonValue &field : to["fields"].toArray())
-                fields.append(field["name"].toString());
-            for (const QJsonValue &field : from["fields"].toArray())
-                if (!fields.contains(field["name"].toString()))
-                    problems.append(QString("%1's slot %2 has no field %3").arg(target, name, field["name"].toString()));
-        }
-    };
-    for (const QJsonValue &send : objects.isEmpty() ? QJsonArray{} : objects[0]["sends"].toArray()) {
-        const QString target = send["name"].toString();
-        const QJsonObject messages = send["payloads"][0].toObject();
-        if (!registered.contains(target))
-            problems.append(QString("there is no object %1 (registered: %2)").arg(target, registered.join(", ")));
-        else if (slotsOf.contains(target) && messages["k"].toString() == "tags")
-            for (const QJsonValue &message : messages["tags"].toArray())
-                check(target, message);
-    }
-    return problems;
-}
-
 ProbedTypes probeTypes(const QString &mainRoc)
 {
     const QFileInfo main(mainRoc);
     const QString source = readText(mainRoc);
-    static const QRegularExpression create("^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.create\\(\\s*([A-Z][A-Za-z0-9_]*)",
-                                           QRegularExpression::MultilineOption);
+    static const auto multiline = QRegularExpression::MultilineOption;
+    static const QRegularExpression address(
+        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.(?:address|group)\\(\\s*([A-Z][A-Za-z0-9_]*)", multiline);
+    static const QRegularExpression create(
+        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.create(?:_many)?\\(\\s*([a-z_][A-Za-z0-9_]*)", multiline);
+    QHash<QString, QString> tagOf; // todos -> Todos
+    for (auto it = address.globalMatch(source); it.hasNext();) {
+        const QRegularExpressionMatch match = it.next();
+        tagOf.insert(match.captured(1), match.captured(2));
+    }
     QList<Builder> builders;
     QString probeSource = source + '\n';
     for (auto it = create.globalMatch(source); it.hasNext();) {
         const QRegularExpressionMatch match = it.next();
-        builders.append({match.captured(1), match.captured(2)});
+        if (!tagOf.contains(match.captured(2)))
+            continue;
+        builders.append({match.captured(1), tagOf.value(match.captured(2))});
         probeSource += QString("\n%1%2 = %2\n").arg(ProbeFilePrefix, match.captured(1));
     }
     if (builders.isEmpty())
-        return {{}, "found no `name = QtObject.create(Tag, ...)` in " + main.fileName()};
+        return {{}, "found no objects made with QtObject.address and QtObject.create in " + main.fileName()};
 
     const QString module = ProbeFilePrefix + main.completeBaseName();
     QFile probe(main.absoluteDir().filePath(module + ".roc"));

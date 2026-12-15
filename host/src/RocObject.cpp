@@ -90,7 +90,8 @@ RocObject::PropType RocObject::typeOf(uint8_t kind)
 
 RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
                      const QList<SignalSpec> &signalSpecs,
-                     const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent)
+                     const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent,
+                     const RocObject *like)
     : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs),
       m_types(types)
 {
@@ -157,7 +158,8 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         taken << spec.qmlName;
     for (const SlotSpec &slot : types.slotSpecs) {
         if (taken.contains(slot.qmlName)) {
-            qWarning("roc-qt: %s already has a member %s: call that slot with send(\"%s\", ...)", qPrintable(name),
+            if (!like)
+                qWarning("roc-qt: %s already has a member %s: call that slot with send(\"%s\", ...)", qPrintable(name),
                      slot.qmlName.constData(), slot.tag.constData());
             continue;
         }
@@ -211,7 +213,10 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         property.setDesignable(false);
     }
 
-    m_meta = builder.toMetaObject();
+    m_meta = like ? like->m_meta
+                  : std::shared_ptr<const QMetaObject>(builder.toMetaObject(), [](const QMetaObject *meta) {
+                        std::free(const_cast<QMetaObject *>(meta));
+                    });
 
     for (qsizetype i = 0; i < fields.size(); ++i) {
         size_t pos = fields[i].value;
@@ -219,10 +224,7 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     }
 }
 
-RocObject::~RocObject()
-{
-    std::free(m_meta);
-}
+RocObject::~RocObject() = default;
 
 void *RocObject::qt_metacast(const char *className)
 {
@@ -272,7 +274,7 @@ void RocObject::store(int index, const qtvalue::Nodes &nodes, size_t &pos)
 
 void RocObject::notify(int localSignal, void **args)
 {
-    QMetaObject::activate(this, m_meta, localSignal, args);
+    QMetaObject::activate(this, m_meta.get(), localSignal, args);
 }
 
 void RocObject::applyChanges(const qtvalue::Nodes &changes)
@@ -290,6 +292,25 @@ void RocObject::applyChanges(const qtvalue::Nodes &changes)
         if (!m_propModels[index])
             changed.append(index);
     }
+    notifyProps(changed);
+}
+
+void RocObject::takeProps(const qtvalue::Nodes &props)
+{
+    QList<int> changed;
+    const QList<FieldSpan> fields = fieldsOf(props);
+    for (qsizetype i = 0; i < fields.size() && i < m_propNames.size(); ++i) {
+        const QVariant before = m_propValues[i];
+        size_t pos = fields[i].value;
+        store(static_cast<int>(i), props, pos);
+        if (!m_propModels[i] && m_propValues[i] != before)
+            changed.append(static_cast<int>(i));
+    }
+    notifyProps(changed);
+}
+
+void RocObject::notifyProps(QList<int> changed)
+{
     // A write Roc rejected or changed: QML still shows what it wrote, so tell
     // its bindings to read the prop again.
     if (m_writing >= 0 && !changed.contains(m_writing) && m_propValues[m_writing] != m_written)
@@ -314,6 +335,16 @@ void RocObject::resetProps(const qtvalue::Nodes &props)
             void *args[] = {nullptr};
             notify(static_cast<int>(i), args);
         }
+    }
+}
+
+void RocObject::emitRocSignals(const qtvalue::Nodes &nodes, size_t pos)
+{
+    while (pos < nodes.count) {
+        QByteArray tag;
+        QVariantList payloads;
+        if (qtvalue::readTag(nodes, pos, tag, payloads))
+            emitRocSignal(tag, payloads);
     }
 }
 

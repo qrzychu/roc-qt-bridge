@@ -39,6 +39,7 @@
 #include <QWindow>
 
 #include <cstdio>
+#include <cstring>
 #include <future>
 #include <memory>
 #include <vector>
@@ -49,6 +50,7 @@
 
 #include "DocsProbe.h"
 #include "Host.h"
+#include "UiScript.h"
 #include "dev_api.h"
 
 extern "C" {
@@ -115,8 +117,7 @@ public:
             qCritical("roc-qt: couldn't check the QML: %s", qPrintable(check.errorString()));
             return 1;
         }
-        const bool sendsFit = checkSends();
-        if (check.exitCode() != 0 || !sendsFit)
+        if (check.exitCode() != 0)
             return ProblemsExitCode;
         qInfo("roc-qt: no problems in %lld QML file(s)", static_cast<long long>(files));
         return 0;
@@ -155,7 +156,6 @@ public:
         watchRoc();
         m_builtStamp = rocStamp();
         checkQmlLater();
-        checkSends();
         qInfo("roc-qt dev: watching QML in %s and Roc in %s. Ctrl+R: rebuild Roc, F5: reload QML, "
               "Ctrl+Shift+R: restart",
               qPrintable(QDir::toNativeSeparators(qmlDir())), qPrintable(m_options.rocDirs.join(", ")));
@@ -192,15 +192,6 @@ private:
             m_probe = std::async(std::launch::async, probeTypes, m_options.mainRoc);
     }
 
-    // Whether the objects' messages to each other can arrive; warns if not.
-    bool checkSends() const
-    {
-        const QStringList problems = checkTargets(m_types, m_host.objectNames());
-        for (const QString &problem : problems)
-            qWarning("roc-qt: slots.trigger_other!: %s", qPrintable(problem));
-        return problems.isEmpty();
-    }
-
     // Waits for the probe and puts the types where the host looks for them.
     // Without them the app still works, only through `send`: better than
     // methods for slots that may be gone.
@@ -209,7 +200,6 @@ private:
         if (!m_probe.valid())
             return;
         const ProbedTypes types = m_probe.get();
-        m_types = types.json;
         const QDir build(QFileInfo(m_options.mainRoc).absoluteDir().filePath("build"));
         QFile file(build.filePath(Host::TypeInfoFile));
         if (types.json.isEmpty()) {
@@ -401,7 +391,6 @@ private:
               result.qmlReloaded ? ", objects changed shape so they and the QML were rebuilt" : "");
         if (result.qmlReloaded)
             checkQmlLater();
-        checkSends();
     }
 
     Host &m_host;
@@ -413,7 +402,6 @@ private:
     QProcess *m_build = nullptr;
     std::unique_ptr<QProcess> m_check;
     std::future<ProbedTypes> m_probe;
-    QByteArray m_types; // of the running build, as JSON
     bool m_buildAgain = false;
     QElapsedTimer m_buildTimer;
     QString m_builtStamp; // the .roc files as of the last build
@@ -423,6 +411,11 @@ private:
 
 int main(int argc, char **argv)
 {
+    // A UI test runs without a window, so it doesn't get in anyone's way.
+    // Qt reads this when the application is created.
+    for (int i = 1; i < argc; ++i)
+        if (std::strcmp(argv[i], "--test") == 0)
+            UiScript::prepare();
     QGuiApplication app(argc, argv);
     QCommandLineParser parser;
     parser.setApplicationDescription("Roc + Qt Quick dev host with hot reload (run by `roc-qt dev`)");
@@ -433,12 +426,17 @@ int main(int argc, char **argv)
     QCommandLineOption typesOption("types-only", "Write the QML type file (ROC_QT_TYPES) and exit.");
     QCommandLineOption checkOption("check", "Command line that checks the QML files appended to it.", "command");
     QCommandLineOption docsOption("docs", "The app's main.roc, to read its types with roc docs.", "file");
-    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption, docsOption});
+    QCommandLineOption testsOption("tests", "Run the UI tests (.scm) in this file or folder, then exit.", "path");
+    QCommandLineOption testOption("test", "Run one of them in this process.", "file#n");
+    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption, docsOption, testsOption, testOption});
     parser.process(app);
     if (!parser.isSet(dllOption)) {
         std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
         return 2;
     }
+
+    if (parser.isSet(testsOption) && !parser.isSet(testOption))
+        return UiScript::runAll(parser.value(testsOption), app.arguments().mid(1));
 
     QQmlApplicationEngine engine;
     Host host(engine);
@@ -447,6 +445,9 @@ int main(int argc, char **argv)
     if (parser.isSet(typesOption))
         return session.writeTypes() ? session.checkQml() : 1;
     if (!session.start())
+        return 1;
+    UiScript test(parser.value(testOption), host.projectDir());
+    if (parser.isSet(testOption) && !test.start())
         return 1;
     return app.exec();
 }

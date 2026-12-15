@@ -27,6 +27,7 @@ usage =
 	\\  dev <app> [--opt=dev] Run with hot reload (Roc and QML)
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
 	\\  test <app>            roc test the app
+	\\  ui-test <app> [tests] Run its UI tests (<app>/tests/*.scm) without a window
 	\\  host [--clean]        Build the C++ hosts into platform/targets*/x64win
 	\\  glue                  Regenerate host/src/generated/roc_platform_abi.h
 	\\
@@ -93,6 +94,11 @@ run_command! = |args|
 			settings = settings!()?
 			types!(settings, resolve_app!(app_arg)?)
 		}
+		["ui-test", app_arg] => {
+			target = resolve_app!(app_arg)?
+			ui_test!(settings!()?, target, "${target.dir}\\tests")
+		}
+		["ui-test", app_arg, tests] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display())
 		["test", app_arg] => {
 			target = resolve_app!(app_arg)?
 			ran = Cmd.new("roc").args(["test", OsStr.from_str(target.main)]).inherit_stdio().run!()?
@@ -293,12 +299,18 @@ problems_exit = 3
 check_command = |{ qt, .. }|
 	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml"])
 
+dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)]
+
+## Run UI tests (host/src/UiScript.h) in the dev host, which then shows no
+## window. Hot reload works in it, so a test can cover that too.
+ui_test! = |settings, target, tests| {
+	build_command = build_dev!(settings, target, "dev")?
+	status = launch_dev!(settings, target, dev_args(settings, target, build_command).concat(["--tests", tests]))?
+	check_exit(status, "ui-test")
+}
+
 dev_loop! = |settings, target, build_command| {
-	status = launch_dev!(
-		settings,
-		target,
-		["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)],
-	)?
+	status = launch_dev!(settings, target, dev_args(settings, target, build_command))?
 	if status != Exited(restart_exit) {
 		return match status {
 			Exited(0) => Ok({})
@@ -469,6 +481,10 @@ app_template = |platform_file|
 	\\import pf.QtObject
 	\\import pf.QApp
 	\\
+	\\## Where `Counter` gets its messages: `slots.send!(counter, Reset)` from any
+	\\## other object.
+	\\counter = QtObject.address(Counter)
+	\\
 	\\## The state; the record a QML `Counter` sees (count) unless
 	\\## `with_public_props` projects it.
 	\\Model : { count : I64 }
@@ -478,7 +494,7 @@ app_template = |platform_file|
 	\\
 	\\## Each tag in the `match` is a method in QML (`Counter.add(1)`), and each
 	\\## tag in a returned list is a signal.
-	\\qt_counter = QtObject.create(Counter, "/counter")
+	\\qt_counter = QtObject.create(counter, "/counter")
 	\\	.with_slots(
 	\\		|{ state, .. }, slot|
 	\\			match slot {

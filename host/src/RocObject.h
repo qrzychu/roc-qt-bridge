@@ -31,6 +31,7 @@
 #include <QVariant>
 
 #include <functional>
+#include <memory>
 
 #include "QtValue.h"
 #include "TypeInfo.h"
@@ -47,12 +48,16 @@ public:
 
     // `example`: props to take the row types of empty lists from; may be empty.
     // `types`: more about the Roc types; may be empty.
+    // `like`: an object made from the same arguments, to share the class with:
+    // all objects of a group have one metaobject, and so one QML type.
     RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
               const QList<SignalSpec> &signalSpecs,
-              const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent = nullptr);
+              const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent = nullptr,
+              const RocObject *like = nullptr);
     ~RocObject() override;
 
-    const QMetaObject *metaObject() const override { return m_meta; }
+    const QMetaObject *metaObject() const override { return m_meta.get(); }
+    std::shared_ptr<const QMetaObject> sharedMetaObject() const { return m_meta; }
     void *qt_metacast(const char *className) override;
     int qt_metacall(QMetaObject::Call call, int id, void **argv) override;
 
@@ -73,22 +78,28 @@ public:
     // value. Emits `<field>Changed()` for each, after storing all.
     void applyChanges(const qtvalue::Nodes &changes);
 
+    // Take over the props that differ from these (an object of a group).
+    void takeProps(const qtvalue::Nodes &props);
+
     // Replace every prop (hot reload with the same shape).
     void resetProps(const qtvalue::Nodes &props);
 
     // Emit a Roc signal by tag (`CounterAtZero`, `Saved` + payload).
     void emitRocSignal(const QByteArray &tag, const QVariantList &payloads);
+    // All the signals in `nodes` from `pos` on.
+    void emitRocSignals(const qtvalue::Nodes &nodes, size_t pos);
 
 private:
     enum class PropType { Bool, Int, Float, String, Model, Variant };
     static PropType typeOf(uint8_t kind);
     void store(int index, const qtvalue::Nodes &nodes, size_t &pos);
     void notify(int localSignal, void **args);
+    void notifyProps(QList<int> changed);
     void write(int index, void *value);
 
     QString m_name;
     SendFn m_send;
-    QMetaObject *m_meta = nullptr;
+    std::shared_ptr<const QMetaObject> m_meta;
 
     QStringList m_propNames;
     QList<PropType> m_propTypes;

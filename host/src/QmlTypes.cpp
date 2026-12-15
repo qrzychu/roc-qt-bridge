@@ -7,6 +7,7 @@
 #include <QMetaProperty>
 #include <QSet>
 
+#include "RocGroup.h"
 #include "RocListModel.h"
 #include "RocObject.h"
 #include "RowType.h"
@@ -116,7 +117,7 @@ QByteArray describeRows(const RowType &row, const QByteArray &model)
           "    }\n";
 }
 
-QByteArray describe(const QList<const RocObject *> &objects)
+QByteArray describe(const QList<const RocObject *> &objects, const QList<const RocGroup *> &groups)
 {
     QByteArray out = "import QtQuick.tooling 1.2\n"
                      "\n"
@@ -128,22 +129,41 @@ QByteArray describe(const QList<const RocObject *> &objects)
                      "        prototype: \"QAbstractListModel\"\n"
                      + members(RocListModel::staticMetaObject) + "    }\n";
     QSet<QByteArray> described;
-    for (const RocObject *object : objects) {
-        for (const QString &prop : object->propNames())
-            if (const RocListModel *model = object->model(prop))
+    const auto describeObject = [&](const RocObject &object, bool single) {
+        for (const QString &prop : object.propNames())
+            if (const RocListModel *model = object.model(prop))
                 if (const RowType *row = rowTypeOf(*model); row && !described.contains(row->name())) {
                     described.insert(row->name());
-                    out += describeRows(*row, modelType(*object, prop));
+                    out += describeRows(*row, modelType(object, prop));
                 }
         out += "    Component {\n"
-               "        name: " + quoted(object->metaObject()->className()) + "\n"
+               "        name: " + quoted(object.metaObject()->className()) + "\n"
                "        accessSemantics: \"reference\"\n"
                "        prototype: \"QObject\"\n"
-               "        exports: [" + quoted("Roc/" + object->name().toUtf8() + " 1.0") + "]\n"
+               "        exports: [" + quoted("Roc/" + object.name().toUtf8() + " 1.0") + "]\n"
+               "        exportMetaObjectRevisions: [256]\n"
+               "        isCreatable: false\n"
+             + (single ? "        isSingleton: true\n" : "") + members(*object.metaObject(), &object) + "    }\n";
+    };
+    for (const RocObject *object : objects)
+        describeObject(*object, true);
+    for (const RocGroup *group : groups) {
+        if (!group->shape())
+            continue;
+        describeObject(*group->shape(), false);
+        out += "    Component {\n"
+               "        name: " + quoted("Roc" + group->modelName().toUtf8()) + "\n"
+               "        accessSemantics: \"reference\"\n"
+               "        prototype: \"QAbstractListModel\"\n"
+               "        exports: [" + quoted("Roc/" + group->modelName().toUtf8() + " 1.0") + "]\n"
                "        exportMetaObjectRevisions: [256]\n"
                "        isCreatable: false\n"
                "        isSingleton: true\n"
-               + members(*object->metaObject(), object) + "    }\n";
+               "        Property { name: \"count\"; type: \"int\"; isReadonly: true; notify: \"countChanged\"; index: 0 }\n"
+               "        Signal { name: \"countChanged\" }\n"
+               "        Method { name: \"get\"; type: " + quoted(group->shape()->metaObject()->className())
+             + "; isPointer: true; Parameter { name: \"row\"; type: \"int\" } }\n"
+               "    }\n";
     }
     return out + "}\n";
 }
@@ -166,9 +186,10 @@ QByteArray read(const QString &path)
 
 } // namespace
 
-bool writeQmlTypes(const QString &typesFile, const QString &qmlDir, const QList<const RocObject *> &objects)
+bool writeQmlTypes(const QString &typesFile, const QString &qmlDir, const QList<const RocObject *> &objects,
+                   const QList<const RocGroup *> &groups)
 {
-    const QByteArray types = describe(objects);
+    const QByteArray types = describe(objects, groups);
     if (read(typesFile) != types && !write(typesFile, types))
         return false;
 

@@ -1,0 +1,28 @@
+# The roc-native-windows examples, on Qt
+
+The example apps of [roc-native-windows](https://github.com/lukewilliamboswell/roc-native-windows)
+rebuilt on roc-qt, to compare two ways of writing a desktop app in Roc: there,
+the interface is Roc code; here, the state is Roc and the interface is QML.
+
+Where possible, an app passes the original's UI tests (`tests/*.scm`), copied
+unchanged. They are under the Universal Permissive License, see
+`LICENSE-roc-native-windows.txt`; the apps here are written from scratch.
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/counter
+
+| App | Here | What roc-qt would need first |
+| --- | --- | --- |
+| counter | done | |
+| database-browser | | opening a chosen SQLite file, a table model |
+| http | | HTTP requests that can be cancelled |
+| files | | file dialogs, reading and writing files |
+| clipboard-history | | the clipboard, a tray icon |
+| tcp | | TCP connections, background work |
+| system-monitor | | system measurements, timers, charts |
+| fluent | | a gallery of their controls; mostly QML work here |
+| business-dashboard | | charts, a table model; large |
+| media-player | | audio |
+| graphics | | drawing from Roc |
+| shaders | | shaders in QML; little Roc in it |
+| device-configurator | | serial ports and USB devices |
+| terminal-workspace | | a terminal (Windows pseudoconsole) |

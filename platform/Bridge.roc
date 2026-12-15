@@ -13,7 +13,7 @@ Bridge := [].{
 	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
 	## values type them), the declared signals, the writable props, and
 	## `send(...)` invokables.
-	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec), example : List(QtValue.Node) }
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec), many : Bool, example : List(QtValue.Node) }
 
 	Invoked : {
 		qapp : Box(Bridge.App),
@@ -35,6 +35,7 @@ Bridge := [].{
 					properties: entity.properties,
 					signals: entity.signals,
 					writes: entity.writes,
+					many: entity.many,
 					example: (entity.example)({}),
 				},
 			),
@@ -57,7 +58,14 @@ Bridge := [].{
 				result = (entity.invoke!)(message)
 				{
 					qapp: Box.box({ ..qapp, entities: qapp.entities.set(index, result.entity) ?? qapp.entities }),
-					changes: QtValue.changed_fields(entity.properties, result.entity.properties),
+					changes: if !entity.many {
+						QtValue.changed_fields(entity.properties, result.entity.properties)
+					} else if entity.properties == result.entity.properties {
+						[]
+					} else {
+						# All of the group: the host compares it object by object.
+						result.entity.properties
+					},
 					signals: result.signals,
 				}
 			}

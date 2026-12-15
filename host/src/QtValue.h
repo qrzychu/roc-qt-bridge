@@ -39,7 +39,17 @@ struct Nodes
     const QtNode *data = nullptr;
     size_t count = 0;
 
+    Nodes() = default;
     explicit Nodes(const RocList &list) : data(roc::listElements<QtNode>(list)), count(list.length) {}
+
+    // The nodes in [begin, end).
+    Nodes slice(size_t begin, size_t end) const
+    {
+        Nodes part;
+        part.data = data + begin;
+        part.count = end - begin;
+        return part;
+    }
 
     const QtNode &operator[](size_t i) const { return data[i]; }
 };

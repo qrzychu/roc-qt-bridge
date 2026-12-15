@@ -1,0 +1,59 @@
+; roc cli/roc-qt.roc -- ui-test examples/todos
+
+(test "a new todo is a new object, and tells the list when it is ticked"
+  (steps
+    (expect-visible (text "1 remaining"))
+    (expect-disabled (button "Add"))
+    (fill (text-field "new todo") "Docs")
+    (click (button "Add"))
+    (expect-text (text-field "new todo") "")
+    (expect-visible (text "2 remaining"))
+    (click (checkbox "Docs"))
+    (expect-checked (checkbox "Docs (done)"))
+    (expect-visible (text "1 remaining"))))
+
+(test "a duplicate can't be added, and a long title is cut off"
+  (steps
+    (fill (text-field "new todo") "Hot reload")
+    (expect-visible (text "draft error: Already on the"))
+    (expect-disabled (button "Add"))
+    (fill (text-field "new todo") "12345678901234567890123456789012345678901234567890")
+    (expect-text (text-field "new todo") "1234567890123456789012345678901234567890")))
+
+(test "opening one todo's details closes the others"
+  (steps
+    (click (button "details of Write the Qt platform"))
+    (expect-text (text-area "details text") "C++ host, Roc platform, QML")
+    (click (button "details of Hot reload"))
+    (expect-text (text-area "details text") "")
+    (fill (text-area "details text") "for later")
+    (click (button "details of Write the Qt platform"))
+    (expect-text (text-area "details text") "C++ host, Roc platform, QML")
+    (click (button "details of Hot reload"))
+    (expect-text (text-area "details text") "for later")))
+
+(test "the list talks to all todos at once, and deletes the done ones"
+  (steps
+    (click (button "Mark all done"))
+    (expect-checked (checkbox "Hot reload (done)"))
+    (expect-visible (text "0 remaining"))
+    (click (button "remove Write the Qt platform"))
+    (expect-absent (checkbox "Write the Qt platform (done)"))
+    (click (button "Clear done"))
+    (expect-absent (checkbox "Hot reload (done)"))
+    (fill (text-field "new todo") "Again")
+    (key-press "Return")
+    (expect-visible (checkbox "Again"))))
+
+(test "hot reload keeps every object and its state"
+  (steps
+    (click (checkbox "Hot reload"))
+    (click (button "details of Hot reload"))
+    (fill (text-area "details text") "kept")
+    (edit-file "main.roc" "done: Bool.False }\n\n# `id`" "done: Bool.False, stars: 3.U64 }\n\n# `id`")
+    (wait 4000)
+    (edit-file "qml/TodoRow.qml" "text: \"Details\"" "text: \"Details\"; ToolTip.text: row.modelData.stars")
+    (wait 1500)
+    (expect-checked (checkbox "Write the Qt platform (done)"))
+    (click (button "Mark all done"))
+    (expect-visible (text "0 remaining"))))

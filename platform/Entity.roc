@@ -23,6 +23,11 @@ Entity := {
 	## and each assignment is sent to the object as the slot `slot(value)`.
 	writes : List(Entity.WriteSpec),
 
+	## A group of objects (`QtObject.create_many`) instead of one. `properties`
+	## and the messages then say which object they are about; see
+	## `QtObject.registration_many`.
+	many : Bool,
+
 	## The public props of an example state (`QtObject.with_example`), for the
 	## row types of lists that are empty; `[]` without one.
 	example : {} -> List(QtValue.Node),

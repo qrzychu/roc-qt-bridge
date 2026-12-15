@@ -12,49 +12,76 @@ import Slots
 ## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used
 ## - `msg`    : the object's slots, one tag per slot carrying its message
 ##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_slots`
-## - `objs`   : the objects and messages sent with `slots.trigger_other!`. When
-##              it is inferred, the compiler can't tell a misspelled object from
-##              a real one; `roc-qt` checks it on every build.
 ## - `signal` : every signal the handler emits, and `NoSignals`, which is never
 ##              sent: it gives the type a tag when there are no signals
 ## - `err`    : every error the handler returns, plus `BadMessage`
-QtObject(state, props, msg, objs, signal, err) := {
+QtObject(state, props, msg, signal, err) := {
 	object : Str,
 	uri : Str,
 	public : state -> props,
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
 	examples : List(state),
-	run! : { state : state, logger : Logger, slots : Slots(msg, objs) }, List(QtValue.Node) => Try((state, List(signal)), err),
-	on_error! : { state : state, logger : Logger, slots : Slots(msg, objs) }, err => Try({}, err),
+	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), err),
+	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
 }.{
 
 	## A registered object with its state captured in closures. `err` is shared
 	## by every object in the app, so it accumulates all their unhandled errors
 	## for `QApp.handle_errors`. `QApp.run` erases it into an `Entity`.
-	Registration(objs, err) := {
+	Registration(err) := {
 		object : Str,
 		uri : Str,
 		properties : List(QtValue.Node),
 		signals : List(Entity.SignalSpec),
 		writes : List(Entity.WriteSpec),
 
+		## Whether this is a group of objects; see `registration_many`.
+		many : Bool,
+
 		## The public props of the `with_example` state; `[]` without one.
 		example : {} -> List(QtValue.Node),
-		invoke! : List(QtValue.Node) => { registration : Registration(objs, err), signals : List(QtValue.Node), unhandled : List(err) },
+		invoke! : List(QtValue.Node) => { registration : Registration(err), signals : List(QtValue.Node), unhandled : List(err) },
 
 		## The whole state (not just the public props), for hot reload.
 		snapshot : {} -> List(QtValue.Node),
 
 		## The same object with a state parsed from another build's snapshot.
-		restore : List(QtValue.Node) -> Try(Registration(objs, err), [InvalidQtValue]),
+		restore : List(QtValue.Node) -> Try(Registration(err), [InvalidQtValue]),
 	}
 
-	create : self, Str -> QtObject(state, state, msg, objs, [NoSignals, ..signal], [BadMessage(Str), ..err])
-		where [self.QtValue.Encodable([])]
-	create = |object, uri| {
-		object: Slots.tag_name(object),
-		uri: uri,
+	## Where the object named `tag` gets its messages. Create the object from it,
+	## and Roc knows which messages it takes:
+	##
+	##     todos = QtObject.address(Todos)
+	##     qt_todos = QtObject.create(todos, "/todos")
+	##     slots.send!(todos, ClearDone)
+	address : tag -> Slots.Address(msg)
+		where [tag.QtValue.Encodable([])]
+	address = |tag| { object: Slots.tag_name(tag), path: [] }
+
+	## The same for any number of objects of one kind, which can come and go:
+	##
+	##     todo_items = QtObject.group(TodoItem)
+	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+	##     slots.create!(todo_items, 3, new_todo("Docs"))
+	##     slots.send!(todo_items.at(3), Toggle)
+	##
+	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
+	group : tag -> Slots.Group(state, msg)
+		where [tag.QtValue.Encodable([])]
+	group = |tag| { object: Slots.tag_name(tag) }
+
+	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+	create = |target, uri| QtObject.named(target.object, uri)
+
+	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+	create_many = |target, uri| QtObject.named(target.object, uri)
+
+	named : Str, Str -> QtObject(state, state, msg, signal, [BadMessage(Str), ..err])
+	named = |object, uri| {
+		object,
+		uri,
 		public: |state| state,
 		signal_specs: [],
 		write_specs: [],
@@ -65,7 +92,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
-	with_public_props : QtObject(state, _old, msg, objs, signal, err), (state -> props) -> QtObject(state, props, msg, objs, signal, err)
+	with_public_props : QtObject(state, _old, msg, signal, err), (state -> props) -> QtObject(state, props, msg, signal, err)
 	with_public_props = |builder, project| {
 		object: builder.object,
 		uri: builder.uri,
@@ -82,7 +109,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## QML delegates get a type made from a row's fields (`todosItemsRow`), and
 	## an empty list has no row to take them from. The example never reaches
 	## QML as data.
-	with_example : QtObject(state, props, msg, objs, signal, err), state -> QtObject(state, props, msg, objs, signal, err)
+	with_example : QtObject(state, props, msg, signal, err), state -> QtObject(state, props, msg, signal, err)
 	with_example = |builder, state| { ..builder, examples: [state] }
 
 	## Declare the object's QML signals with one example value per tag:
@@ -92,7 +119,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## `saved(payload)`). They also fix the signal type: the handler can only
 	## emit these tags. Without this, every signal is emitted through the
 	## generic `rocSignal(name, payload)`.
-	with_signals : QtObject(state, props, msg, objs, signal, err), List(signal) -> QtObject(state, props, msg, objs, signal, err)
+	with_signals : QtObject(state, props, msg, signal, err), List(signal) -> QtObject(state, props, msg, signal, err)
 		where [signal.QtValue.Encodable([])]
 	with_signals = |builder, examples| {
 		..builder,
@@ -117,7 +144,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## (trim, clamp) or reject it by leaving the state alone. When the prop
 	## then differs from what QML wrote, the host emits `<prop>Changed()`
 	## anyway, so bindings like `text: Todos.draft` show Roc's value.
-	with_writable : QtObject(state, props, msg, objs, signal, err), List((Str, msg)) -> QtObject(state, props, msg, objs, signal, err)
+	with_writable : QtObject(state, props, msg, signal, err), List((Str, msg)) -> QtObject(state, props, msg, signal, err)
 		where [msg.QtValue.Encodable([])]
 	with_writable = |builder, pairs| {
 		..builder,
@@ -136,7 +163,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## A message QML sends that doesn't parse into `msg` is `BadMessage(text)`,
 	## with the message rendered as JSON-like text.
 	with_slots :
-		QtObject(state, props, msg, objs, signal, [BadMessage(Str), ..err]), ({ state : state, logger : Logger, slots : Slots(msg, objs) }, msg => Try((state, List(signal)), [BadMessage(Str), ..err])) -> QtObject(state, props, msg, objs, signal, [BadMessage(Str), ..err])
+		QtObject(state, props, msg, signal, [BadMessage(Str), ..err]), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, msg => Try((state, List(signal)), [BadMessage(Str), ..err])) -> QtObject(state, props, msg, signal, [BadMessage(Str), ..err])
 			where [msg.QtValue.Parseable]
 	with_slots = |builder, handler| {
 		run! = |ctx, nodes| {
@@ -154,25 +181,32 @@ QtObject(state, props, msg, objs, signal, err) := {
 	## Runs when the handler returns `Err`. Return `Err(e)` for errors you don't
 	## handle; the app's `QApp.handle_errors` gets them.
 	handle_errors :
-		QtObject(state, props, msg, objs, signal, err), ({ state : state, logger : Logger, slots : Slots(msg, objs) }, err => Try({}, err)) -> QtObject(state, props, msg, objs, signal, err)
+		QtObject(state, props, msg, signal, err), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err)) -> QtObject(state, props, msg, signal, err)
 	handle_errors = |builder, handler| { ..builder, on_error!: handler }
 
 	## The state must derive `encoder_for` and `parser_for`: records and tag
 	## unions do; a nominal type opts in with `encoder_for : _` and
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
-	init : QtObject(state, props, msg, objs, signal, err), [QtSingleton(state)] -> Registration(objs, err)
+	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
+
+	## The objects a group (`create_many`) starts with. Like a list that can be
+	## empty, a group that starts empty needs `with_example` for QML to know the
+	## type of its objects.
+	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	init_many = |builder, initial| QtObject.registration_many(builder, initial)
 
 	## What the host sees of `state`: the public projection only, as raw
 	## values. The platform diffs it per top-level field after each call and
 	## sends the host only the fields that changed.
-	properties : QtObject(state, props, msg, objs, signal, err), state -> List(QtValue.Node)
+	properties : QtObject(state, props, msg, signal, err), state -> List(QtValue.Node)
 		where [props.QtValue.Encodable([])]
 	properties = |builder, state| QtValue.encode((builder.public)(state))
 
-	registration : QtObject(state, props, msg, objs, signal, err), state -> Registration(objs, err)
+	registration : QtObject(state, props, msg, signal, err), state -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration = |builder, state| {
 		object: builder.object,
@@ -180,11 +214,8 @@ QtObject(state, props, msg, objs, signal, err) := {
 		properties: builder.properties(state),
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
-		example: |{}|
-			match builder.examples.first() {
-				Ok(example) => builder.properties(example)
-				Err(_) => []
-			},
+		many: Bool.False,
+		example: |{}| builder.example_properties(),
 		snapshot: |{}| QtValue.encode(state),
 		restore: |nodes| {
 			parsed : Try(state, [InvalidQtValue])
@@ -192,25 +223,107 @@ QtObject(state, props, msg, objs, signal, err) := {
 			parsed.map_ok(|restored| QtObject.registration(builder, restored))
 		},
 		invoke!: |message| {
-			ctx = {
-				state: state,
-				logger: Logger.for_object(builder.object),
-				slots: Slots.for_object(builder.object),
+			result = builder.call!({ object: builder.object, path: [] }, 0, state, message)
+			{ registration: QtObject.registration(builder, result.state), signals: result.signals, unhandled: result.unhandled }
+		},
+	}
+
+	example_properties : QtObject(state, props, msg, signal, err) -> List(QtValue.Node)
+		where [props.QtValue.Encodable([])]
+	example_properties = |builder|
+		match builder.examples.first() {
+			Ok(example) => builder.properties(example)
+			Err(_) => []
+		}
+
+	## Run the handlers of one object for one message.
+	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(err) }
+		where [signal.QtValue.Encodable([])]
+	call! = |builder, target, id, state, message| {
+		ctx = { state, id, logger: Logger.for_object(builder.object), slots: Slots.for_address(target) }
+		match (builder.run!)(ctx, message) {
+			Ok((new_state, signals)) => {
+				state: new_state,
+				signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
+				unhandled: [],
 			}
-			match (builder.run!)(ctx, message) {
-				Ok((new_state, signals)) => {
-					registration: QtObject.registration(builder, new_state),
-					signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
-					unhandled: [],
+			Err(e) =>
+				match (builder.on_error!)(ctx, e) {
+					Ok({}) => { state, signals: [], unhandled: [] }
+					Err(rest) => { state, signals: [], unhandled: [rest] }
 				}
-				Err(e) => {
-					unchanged = QtObject.registration(builder, state)
-					match (builder.on_error!)(ctx, e) {
-						Ok({}) => { registration: unchanged, signals: [], unhandled: [] }
-						Err(rest) => { registration: unchanged, signals: [], unhandled: [rest] }
+		}
+	}
+
+	## A group: one registration that holds the states of all its objects.
+	##
+	## - `properties` is `List (Int id, Record props)... End`
+	## - messages are `At id message`, `Create id state` or `Remove id`
+	## - the signals of a call come after the id of the object that sent them
+	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	registration_many = |builder, members| {
+		object: builder.object,
+		uri: builder.uri,
+		properties: QtObject.by_id(members, |state| builder.properties(state)),
+		signals: builder.signal_specs,
+		writes: builder.write_specs,
+		many: Bool.True,
+		example: |{}| builder.example_properties(),
+		snapshot: |{}| QtObject.by_id(members, |state| QtValue.encode(state)),
+		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
+		invoke!: |message| {
+			same = { registration: QtObject.registration_many(builder, members), signals: [], unhandled: [] }
+			head = message.first() ?? QtValue.null
+			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()
+			body = message.drop_first(2)
+			match members.find_first(|member| member.id == id) {
+				Ok(member) =>
+					if head.text == "At" {
+						result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, member.state, body)
+						{
+							registration: QtObject.registration_many(builder, members.map(|m| if m.id == id { { id, state: result.state } } else { m })),
+							signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
+							unhandled: result.unhandled,
+						}
+					} else if head.text == "Remove" {
+						{ ..same, registration: QtObject.registration_many(builder, members.drop_if(|m| m.id == id)) }
+					} else {
+						same
 					}
-				}
+				Err(_) =>
+					if head.text == "Create" {
+						parsed : Try(state, [InvalidQtValue])
+						parsed = QtValue.parse(body)
+						match parsed {
+							Ok(state) => { ..same, registration: QtObject.registration_many(builder, members.append({ id, state })) }
+							Err(_) => same
+						}
+					} else {
+						same
+					}
 			}
 		},
+	}
+
+	by_id : List({ id : U64, state : state }), (state -> List(QtValue.Node)) -> List(QtValue.Node)
+	by_id = |members, encode|
+		members.fold([QtValue.list_start], |nodes, member| nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(member.state))).append(QtValue.end)
+
+	## The states in a group's snapshot, from `pos` on.
+	parse_members : List(QtValue.Node), U64, List({ id : U64, state : state }) -> Try(List({ id : U64, state : state }), [InvalidQtValue])
+		where [state.QtValue.Parseable]
+	parse_members = |nodes, pos, members| {
+		n = nodes.get(pos) ?? QtValue.null
+		if n.kind == QtValue.kind_end {
+			Ok(members)
+		} else if n.kind == QtValue.kind_int {
+			after = QtValue.skip_value(nodes, pos + 1)
+			parsed : Try(state, [InvalidQtValue])
+			parsed = QtValue.parse(nodes.sublist({ start: pos + 1, len: after - pos - 1 }))
+			QtObject.parse_members(nodes, after, members.append({ id: n.int.to_u64_wrap(), state: parsed? }))
+		} else {
+			Err(InvalidQtValue)
+		}
 	}
 }

@@ -17,7 +17,7 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 set(CMAKE_AUTOMOC ON)
 
-find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Sql)
+find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick Sql)
 
 set(TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets/x64win")
 
@@ -29,6 +29,8 @@ set(HOST_SOURCES
     src/RocApp.h
     src/RocObject.cpp
     src/RocObject.h
+    src/RocGroup.cpp
+    src/RocGroup.h
     src/RocListModel.cpp
     src/RocListModel.h
     src/QmlTypes.cpp
@@ -104,9 +106,9 @@ foreach(lib IN ITEMS msvcrt.lib vcruntime.lib ucrt.lib oldnames.lib kernel32.lib
 endforeach()
 add_custom_command(TARGET shim POST_BUILD ${DEV_COPY_COMMANDS} VERBATIM)
 
-add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/DocsProbe.h ${HOST_SOURCES})
+add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/DocsProbe.h src/UiScript.cpp src/UiScript.h ${HOST_SOURCES})
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
 target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
-target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Qml Qt6::Sql)
+target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Qml Qt6::Quick Qt6::Sql)
 set_target_properties(roc_qt_dev PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${DEV_TARGET_DIR}")

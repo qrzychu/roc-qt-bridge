@@ -27,6 +27,7 @@
 #include <vector>
 
 #include "RocApp.h"
+#include "RocGroup.h"
 #include "RocObject.h"
 
 class QQmlApplicationEngine;
@@ -67,7 +68,6 @@ public:
     QSqlDatabase &db() { return m_db; }
     // Where `roc-qt` leaves the app's type information (TypeInfo.h).
     static constexpr const char *TypeInfoFile = "roc.types.json";
-    QStringList objectNames() const { return m_indexByName.keys(); }
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 
@@ -75,11 +75,18 @@ private:
     struct ObjectInfo
     {
         QString name, uri;
+        bool many = false; // a group of objects (RocGroup)
         RocList props; // owned, released after the objects are built
         RocList example; // likewise
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
         ObjectTypes types;
+    };
+    // What QML sees of one Roc registration: an object or a group.
+    struct Exposed
+    {
+        std::unique_ptr<RocObject> object;
+        std::unique_ptr<RocGroup> group;
     };
     struct Described
     {
@@ -99,7 +106,7 @@ private:
     // has drawn its first frame underneath it, so the swap doesn't blink.
     struct Retiring
     {
-        std::vector<std::unique_ptr<RocObject>> objects;
+        std::vector<Exposed> objects;
         std::unique_ptr<QQmlApplicationEngine> engine; // destroyed before `objects`
         QPointer<QObject> root;
         bool wasActive = false;
@@ -121,7 +128,7 @@ private:
     std::unique_ptr<Retiring> m_retiring;
     const RocAppApi *m_api = nullptr;
     AppBox m_app = nullptr;
-    std::vector<std::unique_ptr<RocObject>> m_objects;
+    std::vector<Exposed> m_objects;
     QHash<QString, quint64> m_indexByName;
     bool m_inRoc = false;
     quint64 m_generation = 0; // bumped on reload; stale queued posts are dropped

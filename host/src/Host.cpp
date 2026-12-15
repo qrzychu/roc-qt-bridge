@@ -78,6 +78,16 @@ bool copyDir(const QString &from, const QString &to, const QString &skip)
     return true;
 }
 
+// `At(id, message)`: for one object of a group. Takes ownership of `message`.
+RocList addressed(quint64 id, RocList message)
+{
+    const std::vector<qtvalue::OwnedNode> body = qtvalue::copy(qtvalue::Nodes(message));
+    qtvalue::release(message);
+    std::vector<qtvalue::OwnedNode> nodes{{qtvalue::Tag, 2, "At"}, {qtvalue::Int, static_cast<int64_t>(id), {}}};
+    nodes.insert(nodes.end(), body.begin(), body.end());
+    return qtvalue::toRoc(nodes);
+}
+
 } // namespace
 
 Host *Host::instance() { return g_host; }
@@ -161,7 +171,7 @@ Host::Described Host::describe()
     const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.properties, o.example, {}, {}};
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, o.example, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
         roc::incref(roc::listAllocation(o.example));
         const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
@@ -201,14 +211,28 @@ void Host::release(Described &described)
 
 void Host::buildObjects(const Described &described)
 {
-    std::vector<std::unique_ptr<RocObject>> objects;
+    std::vector<Exposed> objects;
     QHash<QString, quint64> indexByName;
     for (qsizetype i = 0; i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
         const quint64 index = static_cast<quint64>(i);
-        auto object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
-                                                  qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs, info.types,
-                                                  [this, index](RocList message) { invoke(index, message); });
+        Exposed exposed;
+        const RocObject *object = nullptr; // the object, or what those of a group look like
+        if (info.many) {
+            exposed.group = std::make_unique<RocGroup>(
+                info.name, qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
+                info.types, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); });
+            object = exposed.group->shape();
+            if (m_dev && !object)
+                qInfo("roc-qt: there is no %s, so QML can't use the type; declare one with QtObject.with_example",
+                      qPrintable(info.name));
+        } else {
+            exposed.object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
+                                                         qtvalue::Nodes(info.example), info.signalSpecs,
+                                                         info.writeSpecs, info.types,
+                                                         [this, index](RocList message) { invoke(index, message); });
+            object = exposed.object.get();
+        }
         indexByName.insert(info.name, index);
         QStringList signalNames;
         for (const SignalSpec &spec : info.signalSpecs)
@@ -216,17 +240,17 @@ void Host::buildObjects(const Described &described)
         QStringList writable;
         for (const WriteSpec &spec : info.writeSpecs)
             writable.append(spec.prop + " -> " + spec.slot);
-        qInfo("roc-qt: %s (%s): props [%s] signals [%s]%s", qPrintable(info.name), qPrintable(info.uri),
-              qPrintable(object->propNames().join(", ")), qPrintable(signalNames.join(", ")),
+        qInfo("roc-qt: %s%s (%s): props [%s] signals [%s]%s", qPrintable(info.name), info.many ? " (many)" : "",
+              qPrintable(info.uri), qPrintable(object ? object->propNames().join(", ") : QString()), qPrintable(signalNames.join(", ")),
               writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
-        for (const QString &prop : object->propNames()) {
+        for (const QString &prop : object ? object->propNames() : QStringList()) {
             const RocListModel *model = object->model(prop);
             if (m_dev && model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
                 qInfo("roc-qt: %s.%s is empty, so QML can't use its row type %s; declare a row with "
                       "QtObject.with_example",
                       qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
         }
-        objects.push_back(std::move(object));
+        objects.push_back(std::move(exposed));
     }
     // The QML still binds to the old objects: they must outlive it. In dev the
     // old window stays up until the new one has drawn (see loadQml); otherwise
@@ -244,9 +268,14 @@ void Host::buildObjects(const Described &described)
 bool Host::writeTypes() const
 {
     QList<const RocObject *> objects;
-    for (const auto &object : m_objects)
-        objects.append(object.get());
-    return writeQmlTypes(m_typesFile, QFileInfo(m_qmlFile).absolutePath(), objects);
+    QList<const RocGroup *> groups;
+    for (const Exposed &exposed : m_objects) {
+        if (exposed.group)
+            groups.append(exposed.group.get());
+        else
+            objects.append(exposed.object.get());
+    }
+    return writeQmlTypes(m_typesFile, QFileInfo(m_qmlFile).absolutePath(), objects, groups);
 }
 
 void Host::destroyRoot()
@@ -347,8 +376,12 @@ bool Host::loadQml()
         engine->clearComponentCache();
     }
     ++m_qmlLoads;
-    for (const auto &object : m_objects)
-        engine->rootContext()->setContextProperty(object->name(), object.get());
+    for (const Exposed &exposed : m_objects) {
+        if (exposed.group)
+            engine->rootContext()->setContextProperty(exposed.group->modelName(), exposed.group.get());
+        else
+            engine->rootContext()->setContextProperty(exposed.object->name(), exposed.object.get());
+    }
 
     QQmlComponent main(engine, QUrl::fromLocalFile(file));
     QQmlComponent errorWindow(engine);
@@ -530,13 +563,21 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     bool sameShape = !reloadQml && described.objects.size() == static_cast<qsizetype>(m_objects.size());
     for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
-        sameShape = m_objects[i]->name() == info.name &&
-                    m_objects[i]->sameShape(qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs,
-                                               info.writeSpecs, info.types);
+        const Exposed &exposed = m_objects[i];
+        const qtvalue::Nodes props(info.props), example(info.example);
+        if (info.many)
+            sameShape = exposed.group && exposed.group->name() == info.name
+                && exposed.group->sameShape(props, example, info.signalSpecs, info.writeSpecs, info.types);
+        else
+            sameShape = exposed.object && exposed.object->name() == info.name
+                && exposed.object->sameShape(props, example, info.signalSpecs, info.writeSpecs, info.types);
     }
     if (sameShape) {
         for (qsizetype i = 0; i < described.objects.size(); ++i)
-            m_objects[i]->resetProps(qtvalue::Nodes(described.objects[i].props));
+            if (m_objects[i].group)
+                m_objects[i].group->update(qtvalue::Nodes(described.objects[i].props));
+            else
+                m_objects[i].object->resetProps(qtvalue::Nodes(described.objects[i].props));
     } else {
         buildObjects(described);
         loadQml();
@@ -583,15 +624,14 @@ void Host::invoke(quint64 index, RocList message)
     m_app = result.qapp;
 
     if (index < m_objects.size()) {
-        RocObject *object = m_objects[index].get();
-        object->applyChanges(qtvalue::Nodes(result.changes));
-        const qtvalue::Nodes signalNodes(result.signals);
-        size_t pos = 0;
-        while (pos < signalNodes.count) {
-            QByteArray tag;
-            QVariantList payloads;
-            if (qtvalue::readTag(signalNodes, pos, tag, payloads))
-                object->emitRocSignal(tag, payloads);
+        const qtvalue::Nodes changes(result.changes), signalNodes(result.signals);
+        if (RocGroup *group = m_objects[index].group.get()) {
+            if (changes.count > 0)
+                group->update(changes);
+            group->emitSignals(signalNodes);
+        } else {
+            m_objects[index].object->applyChanges(changes);
+            m_objects[index].object->emitRocSignals(signalNodes, 0);
         }
     }
     qtvalue::release(result.changes);

@@ -4,7 +4,9 @@ A Roc platform for Qt Quick apps. The app logic is Roc: each object is a pure
 state machine. Qt shows it through QML, and the C++ host connects the two.
 
 ```roc
-qt_counter = QtObject.create(Counter, "/counter")
+counter = QtObject.address(Counter)
+
+qt_counter = QtObject.create(counter, "/counter")
 	.with_public_props(|state| { count: state.count, dirty: state.unsaved > 0 })
 	.with_signals([CounterAtZero, Saved({ count: 0 })])
 	.with_slots(|{ state, .. }, slot| match slot { Update(Inc) => Ok((step(state, 1), [])) ... })
@@ -91,13 +93,27 @@ a delegate (use `modelData`, see below).
 
 The slot methods and row types come from the app's Roc types, which roc-qt reads
 with `roc docs` on every build and saves in `build/roc.types.json`. Ship that file
-next to the exe. Objects have to be written as `name = QtObject.create(Tag, ...)`
-at the top level of `main.roc` for this; others only have `send`. Plain
+next to the exe. Objects have to be written as `qt_todos = QtObject.create(todos, ...)`,
+with `todos = QtObject.address(Todos)`, at the top level of `main.roc` for this; others only have `send`. Plain
 `roc build` doesn't update the file.
+
+## UI tests
+
+`roc-qt ui-test <app>` runs the tests in `<app>/tests/*.scm`. The app really runs, but
+without a window, and without using the mouse or keyboard. `host/src/UiScript.h`
+lists the steps; the format is that of roc-native-windows.
+
+```scheme
+(test "adding a todo"
+  (steps
+    (fill (text-field "new todo") "Docs")
+    (click (button "Add"))
+    (expect-visible (checkbox "Docs"))))
+```
 
 ## Writing an app
 
-An object is a `QtObject(state, props, slots, objects, signals, errors)`. They
+An object is a `QtObject(state, props, slots, signals, errors)`. They
 are inferred, so the object needs no annotation: the slots are the tags `with_slots`
 matches on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
@@ -108,7 +124,7 @@ objects. QML only gets a `double`, so do the arithmetic in Roc, and for long
 results give QML a text prop: `display: state.value.to_str()`.
 
 To lock the types in, annotate them. The signals then include `NoSignals`:
-`QtObject(Model, _, Slots, _, [NoSignals, Saved(U64)], _)`.
+`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _)`.
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,
@@ -157,10 +173,15 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `with_writable([("draft", EditDraft(""))])`. See `examples/todos`.
 - **effects**: slots run effects directly. `SQLite.execute!` runs against
   `roc_qt.sqlite` next to the app, after running `schema.sql` if present.
-  `slots.trigger!` and `slots.trigger_other!` queue messages to objects.
-  Roc infers the target objects from these calls, so it accepts a misspelled one;
-  `roc-qt build` reports it.
   `Host.wait!` and `logger.log_error!` are also available.
+- **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
+  made from that address, and Roc checks that it has the slot. `slots.trigger!`
+  sends to the object itself. Messages are queued.
+- **many objects of a kind**: `todo_items = QtObject.group(TodoItem)` with
+  `QtObject.create_many(todo_items, ...)`. Objects come and go with
+  `slots.create!(todo_items, 3, state)` and `slots.remove!(todo_items, 3)`, and
+  `todo_items.at(3)` is the address of one. Each is a QObject: in QML, `TodoItem`
+  is their type and `TodoItemModel` a list model of all. See `examples/todos`.
 - **errors** (`handle_errors`): per object, then app-wide. The app-wide
   handler's `match` without a wildcard makes every new error a compile error
   until it's handled.

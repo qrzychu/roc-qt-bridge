@@ -76,6 +76,10 @@ types, signals and `send`. Editors then complete `Todos.` and report
 `Todos.drafft`. `dev` updates the file when an object changes shape. After a
 fresh clone, run `types` once.
 
+`build`, `run` and `dev` also check the QML with `qmllint` against the current
+Roc types. Problems fail `build`; `run` and `dev` only print them (`dev` after
+every reload). Plain `roc build` compiles the Roc code only.
+
 The `qmldir` next to the app's main QML file points the tools at that file, and
 its `import Roc` line gives the QML the row types, also at runtime. The host
 creates it if it's missing; commit it. Only QML files in that folder see the

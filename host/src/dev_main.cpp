@@ -10,6 +10,11 @@
 // - Ctrl+Shift+R exits with 82; `roc-qt dev` then rebuilds everything, the
 //   C++ host included, and starts again with fresh state.
 //
+// With --check, the app's QML files are also run through qmllint after every
+// reload, so mistakes the engine only notices when a binding runs are printed
+// right away. `roc-qt build` uses the same check (--types-only --check) to fail
+// the build.
+//
 // Each build is loaded from its own copy (build/loaded/), so the next build can
 // overwrite the DLL. Old copies are never unloaded: values may still point into
 // them (static strings, closures in queued messages).
@@ -17,6 +22,7 @@
 #include <QCommandLineParser>
 #include <QDateTime>
 #include <QDir>
+#include <QDirIterator>
 #include <QElapsedTimer>
 #include <QFile>
 #include <QFileInfo>
@@ -52,6 +58,7 @@ void roc_crashed(const uint8_t *bytes, size_t len);
 namespace {
 
 constexpr int RestartExitCode = 82;
+constexpr int QmlProblemsExitCode = 3; // --types-only --check
 
 // runtime.cpp's definitions, handed to every DLL generation.
 const RocQtHostApi g_hostApi = {
@@ -73,6 +80,7 @@ struct Options
     QString dll;
     QString buildCommand;
     QStringList rocDirs;
+    QString checkCommand;
 };
 
 class DevSession : public QObject
@@ -85,6 +93,24 @@ public:
     {
         const RocAppApi *api = load();
         return api && m_host.writeTypes(*api);
+    }
+
+    // Check the QML against the types just written; the problems go to stderr.
+    int checkQml()
+    {
+        if (m_options.checkCommand.isEmpty())
+            return 0;
+        QProcess check;
+        const qsizetype files = prepareCheck(check);
+        check.start();
+        if (!check.waitForStarted() || !check.waitForFinished(-1) || check.exitStatus() != QProcess::NormalExit) {
+            qCritical("roc-qt: couldn't check the QML: %s", qPrintable(check.errorString()));
+            return 1;
+        }
+        if (check.exitCode() != 0)
+            return QmlProblemsExitCode;
+        qInfo("roc-qt: no problems in %lld QML file(s)", static_cast<long long>(files));
+        return 0;
     }
 
     bool start()
@@ -117,6 +143,7 @@ public:
         watchQml();
         watchRoc();
         m_builtStamp = rocStamp();
+        checkQmlLater();
         qInfo("roc-qt dev: watching QML in %s and Roc in %s. Ctrl+R: rebuild Roc, F5: reload QML, "
               "Ctrl+Shift+R: restart",
               qPrintable(QDir::toNativeSeparators(qmlDir())), qPrintable(m_options.rocDirs.join(", ")));
@@ -147,6 +174,40 @@ protected:
     }
 
 private:
+    // `check` set up for every QML file of the app; returns how many.
+    qsizetype prepareCheck(QProcess &check) const
+    {
+        QStringList command = QProcess::splitCommand(m_options.checkCommand);
+        check.setProgram(command.takeFirst());
+        // Also the copies of the QML in here, if the main file is in the app folder.
+        const QString build = QDir::cleanPath(m_host.projectDir().absoluteFilePath("build")) + '/';
+        QStringList files;
+        QDirIterator it(qmlDir(), {"*.qml"}, QDir::Files, QDirIterator::Subdirectories);
+        while (it.hasNext()) {
+            const QString file = it.next();
+            if (!file.startsWith(build))
+                files.append(file);
+        }
+        files.sort();
+        check.setArguments(command + files);
+        check.setProcessChannelMode(QProcess::ForwardedChannels);
+        return files.size();
+    }
+
+    // The same without waiting; a newer reload replaces a check still running.
+    void checkQmlLater()
+    {
+        if (m_options.checkCommand.isEmpty())
+            return;
+        m_check = std::make_unique<QProcess>();
+        prepareCheck(*m_check);
+        connect(m_check.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart)
+                qWarning("roc-qt dev: couldn't check the QML: %s", qPrintable(m_check->errorString()));
+        });
+        m_check->start();
+    }
+
     QString qmlDir() const { return QFileInfo(m_host.qmlFile()).absolutePath(); }
 
     // Editors often save by replacing the file, which drops it from the
@@ -188,6 +249,7 @@ private:
         m_host.reloadQml();
         watchQml();
         qInfo("roc-qt dev: QML reloaded in %lld ms", static_cast<long long>(timer.elapsed()));
+        checkQmlLater();
     }
 
     // A copy of the DLL per generation, so the build can overwrite the original.
@@ -287,6 +349,8 @@ private:
               result.stateKept ? "state kept"
                                : "FRESH STATE (an object's state doesn't parse into its new state type)",
               result.qmlReloaded ? ", objects changed shape so they and the QML were rebuilt" : "");
+        if (result.qmlReloaded)
+            checkQmlLater();
     }
 
     Host &m_host;
@@ -296,6 +360,7 @@ private:
     QFileSystemWatcher m_qmlWatcher, m_rocWatcher;
     QTimer m_qmlDebounce, m_rocDebounce;
     QProcess *m_build = nullptr;
+    std::unique_ptr<QProcess> m_check;
     bool m_buildAgain = false;
     QElapsedTimer m_buildTimer;
     QString m_builtStamp; // the .roc files as of the last build
@@ -313,7 +378,8 @@ int main(int argc, char **argv)
     QCommandLineOption buildOption("build", "Command line that rebuilds the app DLL (no shell).", "command");
     QCommandLineOption watchOption("watch-roc", "Folder whose *.roc files trigger a rebuild (repeatable).", "dir");
     QCommandLineOption typesOption("types-only", "Write the QML type file (ROC_QT_TYPES) and exit.");
-    parser.addOptions({dllOption, buildOption, watchOption, typesOption});
+    QCommandLineOption checkOption("check", "Command line that checks the QML files appended to it.", "command");
+    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption});
     parser.process(app);
     if (!parser.isSet(dllOption)) {
         std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
@@ -322,9 +388,10 @@ int main(int argc, char **argv)
 
     QQmlApplicationEngine engine;
     Host host(engine);
-    DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption)});
+    DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption),
+                              parser.value(checkOption)});
     if (parser.isSet(typesOption))
-        return session.writeTypes() ? 0 : 1;
+        return session.writeTypes() ? session.checkQml() : 1;
     if (!session.start())
         return 1;
     return app.exec();

@@ -21,7 +21,8 @@ usage =
 	\\
 	\\  new <dir>             Create an app: <dir>/main.roc and <dir>/qml/Main.qml
 	\\  build <app> [--opt=dev|speed|size]
-	\\                        Build <app>/build/<name>.exe (and host.lib if missing)
+	\\                        Check the QML, then build <app>/build/<name>.exe
+	\\                        (and host.lib if missing)
 	\\  run <app> [--opt=..]  Build and run
 	\\  dev <app> [--opt=dev] Run with hot reload (Roc and QML)
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
@@ -56,6 +57,7 @@ describe = |problem|
 		NotInBridge => "run inside the roc-qt-bridge folder, or set ROC_QT_HOME"
 		QtNotFound(path) => "Qt 6 not found at ${path}; set ROC_QT_PREFIX to a Qt 6 prefix (with lib\\cmake\\Qt6)"
 		Msvc2022NotFound => "MSVC 2022 (VS 17.x with the C++ tools) not found"
+		QmlProblems => "the QML has problems (see above)"
 		GlueSpecNotFound(path) => "no glue spec at ${path}; clone roc-lang/roc at the tag of your `roc version` there, or set ROC_QT_GLUE_SPEC to its src\\glue\\src\\CGlue.roc"
 		AppNotFound(path) => "no Roc app at ${path}"
 		AlreadyExists(path) => "${path} already exists"
@@ -68,11 +70,17 @@ run_command! = |args|
 		["new", dir] => new_app!(dir)
 		["build", app_arg, .. as rest] => {
 			settings = settings!()?
-			build!(settings, resolve_app!(app_arg)?, opt_of(rest))
+			target = resolve_app!(app_arg)?
+			check_qml!(settings, target)?
+			build!(settings, target, opt_of(rest))
 		}
 		["run", app_arg, .. as rest] => {
 			settings = settings!()?
 			target = resolve_app!(app_arg)?
+			match check_qml!(settings, target) {
+				Err(QmlProblems) => Stderr.line!("roc-qt: the QML has problems (see above); running anyway")?
+				other => other?
+			}
 			build!(settings, target, opt_of(rest))?
 			run_app!(settings, target)
 		}
@@ -267,11 +275,27 @@ types! = |settings, target| {
 	Ok({})
 }
 
+## Check the QML against the app's current Roc types. The dev host does it: it
+## can describe the Roc objects and knows which QML the app loads.
+check_qml! = |settings, target| {
+	_ = build_dev!(settings, target, "dev")?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only", "--check", check_command(settings)])?
+	if status == Exited(qml_problems_exit) Err(QmlProblems) else check_exit(status, "checking the QML")
+}
+
+qml_problems_exit : I32
+qml_problems_exit = 3
+
+## `--unqualified disable`: `model` in a delegate always counts as unqualified.
+## `-W 0`: any warning is a failure.
+check_command = |{ qt, .. }|
+	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml"])
+
 dev_loop! = |settings, target, build_command| {
 	status = launch_dev!(
 		settings,
 		target,
-		["--app", dev_dll(target), "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform"],
+		["--app", dev_dll(target), "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)],
 	)?
 	if status != Exited(restart_exit) {
 		return match status {

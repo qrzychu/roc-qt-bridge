@@ -17,8 +17,8 @@ unchanged. They are under the Universal Permissive License, see
 | [counter](counter) | done | |
 | [database-browser](database-browser) | done | |
 | http | | HTTP requests that can be cancelled |
-| files | | file dialogs, reading and writing files |
-| clipboard-history | | the clipboard, a tray icon |
+| [files](files) | done, without printing and command line files | |
+| [clipboard-history](clipboard-history) | done; the tray icon and the real clipboard are not tested | |
 | tcp | | TCP connections, background work |
 | system-monitor | | system measurements, timers, charts |
 | fluent | | a gallery of their controls; mostly QML work here |

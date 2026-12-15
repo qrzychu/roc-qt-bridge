@@ -23,6 +23,19 @@ objects got addresses and groups.
 The compiler is built: `..\..\spike-reify\toolchain\roc-reify\bin\roc.exe`. Put that
 folder first on `PATH` for the commands above. Keep `spike-reify` until this is done.
 
+## Report to Roc: the compiler crashes instead of showing an error
+
+Roc 0.1.0 on Windows. In `examples/native-windows-apps-comparison/database-browser/main.roc`, rename
+the slot in `QueryDone({ id, answer }) =>` to `QueryDon` and run `roc check --no-cache`:
+
+    Access violation in the Roc compiler.
+    Fault address: 0x98
+
+The same mistake in a small app gives the right error ("This match expression doesn't cover all
+possible cases", missing `QueryDone(_)`).
+
+- [ ] Make it smaller, check whether it is known, and report it
+
 ## Linux
 
 The apps have nothing Windows-specific in them; the platform does. Not tried yet.

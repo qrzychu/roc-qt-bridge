@@ -21,8 +21,8 @@ Cancel => { SQLite.cancel!(rows_query) ... }
 QueryDone({ id, answer }) => ...
 ```
 
-`SQLite.start!` takes the address of the object, and only compiles if that object has a `QueryDone`
-slot.
+`SQLite.start!` takes the address of the object, so Roc knows that the object gets a `QueryDone`, and
+leaving that slot out is an error.
 
 The original declares the work as a worker task (`read_page`) and watches a cell: setting
 `pending` to `Running(request)` starts it, and setting it to `Idle` cancels it. That keeps effects

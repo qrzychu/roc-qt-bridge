@@ -4,17 +4,17 @@ import pf.QtObject
 import pf.QApp
 
 ## A todo list: `items` reaches QML as a native list model whose rows have
-## `todo_id`, `title` and `done` roles (QML reserves the name `id`). Each
+## `todo_id`, `title`, `details` and `done` roles (QML reserves the name `id`). Each
 ## change updates only the rows that changed, so a ListView keeps its
 ## delegates, scroll position and animations.
-Todo := { todo_id : U64, title : Str, done : Bool }.{
+Todo := { todo_id : U64, title : Str, details : Str, done : Bool }.{
 	# Rows go to QML and through hot reload, and tests compare them.
 	encoder_for : _
 	parser_for : _
 	is_eq : _
 
 	new : U64, Str -> Todo
-	new = |todo_id, title| { todo_id, title, done: Bool.False }
+	new = |todo_id, title| { todo_id, title, details: "", done: Bool.False }
 
 	toggle : Todo -> Todo
 	toggle = |todo| { ..todo, done: !todo.done }
@@ -44,8 +44,8 @@ can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty
 initial : TodosModel
 initial = {
 	items: [
-		{ todo_id: 1, title: "Write the Qt platform", done: Bool.True },
-		{ todo_id: 2, title: "Hot reload", done: Bool.False },
+		{ todo_id: 1, title: "Write the Qt platform", details: "C++ host, Roc platform, QML", done: Bool.True },
+		{ todo_id: 2, title: "Hot reload", details: "", done: Bool.False },
 	],
 	next_id: 3,
 	draft: "",
@@ -68,7 +68,14 @@ update = |model, slot|
 		Toggle(id) => { ..model, items: model.items.map(|todo| if todo.todo_id == id { todo.toggle() } else { todo }) }
 		Remove(id) => { ..model, items: model.items.drop_if(|todo| todo.todo_id == id) }
 		ClearDone => { ..model, items: model.items.drop_if(|todo| todo.done) }
+		# Sent by `TodoDetails`, not by QML.
+		UpdateDetails({ todo_id, details }) => { ..model, items: model.items.map(|todo| if todo.todo_id == todo_id { { ..todo, details } } else { todo }) }
 	}
+
+## The todos that are in the first model but no longer in the second.
+removed : TodosModel, TodosModel -> List(U64)
+removed = |before, after|
+	before.items.map(|todo| todo.todo_id).drop_if(|id| after.items.any(|todo| todo.todo_id == id))
 
 qt_todos = QtObject.create(Todos, "/todos")
 	.with_public_props(
@@ -80,11 +87,47 @@ qt_todos = QtObject.create(Todos, "/todos")
 			can_add: can_add(model),
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_slots(
+		|{ state, slots, .. }, slot| {
+			next = update(state, slot)
+			gone = removed(state, next)
+			if !gone.is_empty() {
+				slots.trigger_other!(TodoDetails(Forget(gone)))
+			}
+			Ok((next, []))
+		},
+	)
+
+## The todo whose details are being edited; `todo_id` is 0 when none is. This is
+## a copy for the editor: `Todos` owns the todos, and gets every edit.
+DetailsModel : { todo_id : U64, title : Str, text : Str }
+
+nothing_open : DetailsModel
+nothing_open = { todo_id: 0, title: "", text: "" }
+
+# `text` is writable through `Edit`. A slot called `SetText` would be found by
+# its name; any other name has to be mapped with `with_writable`.
+qt_details = QtObject.create(TodoDetails, "/todos/details")
+	.with_public_props(|model| { open: model.todo_id != 0, title: model.title, text: model.text })
+	.with_writable([("text", Edit(""))])
+	.with_slots(
+		|{ state, slots, .. }, slot|
+			match slot {
+				Show(todo) => Ok(({ todo_id: todo.todo_id, title: todo.title, text: todo.details }, []))
+				Edit(text) => {
+					slots.trigger_other!(Todos(UpdateDetails({ todo_id: state.todo_id, details: text })))
+					Ok(({ ..state, text }, []))
+				}
+				# `List.contains`, so Roc knows `ids` is a list without an annotation.
+				Forget(ids) => Ok((if List.contains(ids, state.todo_id) { nothing_open } else { state }, []))
+				Close => Ok((nothing_open, []))
+			},
+	)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_todos.init(QtSingleton(initial)))
+		.register(qt_details.init(QtSingleton(nothing_open)))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ object, message, logger, .. }, err|
@@ -114,3 +157,11 @@ expect {
 
 # Too long: rejected, the draft stays as it was.
 expect update(update(initial, SetDraft("ok")), SetDraft(Str.repeat("x", 41))).draft == "ok"
+
+# Details change one todo only.
+expect {
+	model = update(initial, UpdateDetails({ todo_id: 2, details: "Roc and QML" }))
+	model.items.map(|todo| todo.details) == ["C++ host, Roc platform, QML", "Roc and QML"]
+}
+
+expect removed(initial, update(initial, ClearDone)) == [1]

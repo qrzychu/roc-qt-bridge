@@ -17,6 +17,11 @@ RowLayout {
     }
     Item { Layout.fillWidth: true }
     Button {
+        text: "Details"
+        Accessible.name: "details of " + row.modelData.title
+        onClicked: TodoDetails.show(row.modelData)
+    }
+    Button {
         text: "x"
         Accessible.name: "remove " + row.modelData.title
         onClicked: Todos.remove(row.modelData.todo_id)

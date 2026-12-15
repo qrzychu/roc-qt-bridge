@@ -51,6 +51,24 @@ ApplicationWindow {
             delegate: TodoRow { width: ListView.view.width }
         }
 
+        // Another Roc object: the todo whose details are open. Its `text` is
+        // writable like Todos.draft, and each edit also ends up in Todos.items.
+        ColumnLayout {
+            visible: TodoDetails.open
+            RowLayout {
+                Label { text: "Details: " + TodoDetails.title; Accessible.name: text }
+                Item { Layout.fillWidth: true }
+                Button { text: "Close"; onClicked: TodoDetails.close() }
+            }
+            TextArea {
+                Layout.fillWidth: true
+                placeholderText: "Anything to add?"
+                Accessible.name: "details text"
+                text: TodoDetails.text
+                onTextChanged: if (text !== TodoDetails.text) TodoDetails.text = text
+            }
+        }
+
         RowLayout {
             Label { text: Todos.remaining + " remaining"; Accessible.name: text }
             Item { Layout.fillWidth: true }

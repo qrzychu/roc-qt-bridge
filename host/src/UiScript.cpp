@@ -13,6 +13,10 @@
 #include <QQuickWindow>
 #include <QTemporaryDir>
 
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformtheme.h>
+#include <qpa/qwindowsysteminterface.h>
+
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
@@ -22,6 +26,29 @@ namespace {
 constexpr int StepMs = 40;
 constexpr int PatienceMs = 10000;
 constexpr int HoldMs = 1000; // longer than Qt's 800 ms for a press and hold
+
+// Without a window Qt ignores `Application.styleHints.colorScheme = Qt.Dark`, so
+// an app couldn't be tested in light and in dark.
+class TestTheme : public QPlatformTheme
+{
+public:
+    explicit TestTheme(QPlatformTheme *original) : m_original(original) {}
+    Qt::ColorScheme colorScheme() const override { return m_scheme; }
+    void requestColorScheme(Qt::ColorScheme scheme) override
+    {
+        m_scheme = scheme;
+        QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
+    }
+    const QFont *font(Font type) const override { return m_original ? m_original->font(type) : nullptr; }
+    QVariant themeHint(ThemeHint hint) const override
+    {
+        return m_original ? m_original->themeHint(hint) : QPlatformTheme::themeHint(hint);
+    }
+
+private:
+    QPlatformTheme *m_original;
+    Qt::ColorScheme m_scheme = Qt::ColorScheme::Unknown; // until the app chooses
+};
 
 void print(const QString &line)
 {
@@ -121,6 +148,8 @@ struct Control
     QString role, name, value;
     bool checked = false, enabled = true;
     QQuickItem *item = nullptr;
+    bool mixed = false;     // a checkbox that is neither checked nor unchecked
+    bool container = false; // has controls of its own, which are in the list too
 };
 
 bool isA(const QObject *object, const char *className)
@@ -138,6 +167,7 @@ QString roleOf(const QQuickItem *item)
         {"QQuickCheckBox", "checkbox"},     {"QQuickCheckDelegate", "checkbox"}, {"QQuickSwitch", "toggle-switch"},
         {"QQuickRadioButton", "radio-button"}, {"QQuickAbstractButton", "button"}, {"QQuickComboBox", "combo-box"},
         {"QQuickSpinBox", "spin-box"},
+        {"QQuickRangeSlider", "range-slider"},
         {"QQuickSlider", "slider"},         {"QQuickProgressBar", "progress-bar"}, {"QQuickTextField", "text-field"},
         {"QQuickTextArea", "text-area"},    {"QQuickTextInput", "text-field"},   {"QQuickTextEdit", "text-area"},
         {"QQuickText", "text"}};
@@ -145,6 +175,20 @@ QString roleOf(const QQuickItem *item)
         if (isA(item, className))
             return QString::fromLatin1(role);
     return {};
+}
+
+// The role of something with a name that has controls inside.
+QString containerRole(const QQuickItem *item, QAccessible::Role role)
+{
+    if (role == QAccessible::Dialog)
+        return "dialog";
+    if (role == QAccessible::Grouping)
+        return "radio-group";
+    if (role == QAccessible::PageTabList || isA(item, "QQuickTabBar"))
+        return "tabs";
+    if (role == QAccessible::List || isA(item, "QQuickListView"))
+        return "list-box";
+    return "item";
 }
 
 void collect(QQuickItem *item, QList<Control> &out)
@@ -163,6 +207,13 @@ void collect(QQuickItem *item, QList<Control> &out)
             control.name = item->property(field ? "placeholderText" : role == "combo-box" ? "displayText" : "text").toString();
         control.value = item->property(role == "combo-box" ? "displayText"
                                            : role == "slider" || role == "progress-bar" || role == "spin-box" ? "value" : "text").toString();
+        control.mixed = item->property("checkState").toInt() == Qt::PartiallyChecked;
+        if (item->property("indeterminate").toBool())
+            control.value = "indeterminate";
+        if (role == "range-slider")
+            for (const char *handle : {"first", "second"})
+                if (const auto *node = item->property(handle).value<QObject *>())
+                    control.value += (control.value.isEmpty() ? "" : " ") + node->property("value").toString();
         // Its text is edited in an item of its own.
         if (role == "spin-box")
             if (auto *editor = item->property("contentItem").value<QQuickItem *>())
@@ -173,7 +224,7 @@ void collect(QQuickItem *item, QList<Control> &out)
     }
     if (QAccessibleInterface *accessible = QAccessible::queryAccessibleInterface(item))
         if (const QString name = accessible->text(QAccessible::Name); !name.isEmpty())
-            out.append({"item", name, {}, false, item->isEnabled(), item});
+            out.append({containerRole(item, accessible->role()), name, {}, false, item->isEnabled(), item, false, true});
     for (QQuickItem *child : item->childItems())
         collect(child, out);
 }
@@ -194,12 +245,60 @@ QList<Control> screen()
     return controls;
 }
 
+// The choice called `name` in a list, tabs or radio buttons: by its `key`, if
+// the app gives its items one, or by its text.
+const Control *choiceIn(const QList<Control> &controls, const QString &name)
+{
+    for (const Control &c : controls)
+        if (c.item->property("key").toString() == name)
+            return &c;
+    for (const Control &c : controls)
+        if (c.name == name)
+            return &c;
+    return nullptr;
+}
+
+// The index of a choice in a combo box, by its value or its text; or -1.
+int choiceIn(QObject *comboBox, const QString &name)
+{
+    const int count = comboBox->property("count").toInt();
+    for (int i = 0; i < count; ++i) {
+        QVariant value;
+        QString text;
+        QMetaObject::invokeMethod(comboBox, "valueAt", Q_RETURN_ARG(QVariant, value), Q_ARG(int, i));
+        QMetaObject::invokeMethod(comboBox, "textAt", Q_RETURN_ARG(QString, text), Q_ARG(int, i));
+        if (value.toString() == name || text == name)
+            return i;
+    }
+    return -1;
+}
+
+// Puts `item` in the middle of the first scrollable thing around it.
+void scrollTo(QQuickItem *item)
+{
+    for (QQuickItem *outer = item->parentItem(); outer; outer = outer->parentItem()) {
+        const double room = outer->property("contentHeight").toDouble() - outer->height();
+        if (!isA(outer, "QQuickFlickable") || room <= 0)
+            continue;
+        const double y = item->mapToItem(outer, QPointF(0, item->height() / 2)).y();
+        outer->setProperty("contentY", qBound(0.0, outer->property("contentY").toDouble() + y - outer->height() / 2, room));
+        return;
+    }
+}
+
+void mouse(QQuickWindow *window, QEvent::Type type, const QPointF &at)
+{
+    QMouseEvent event(type, at, window->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                      type == QEvent::MouseButtonRelease ? Qt::NoButton : Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &event);
+}
+
 void show()
 {
     for (const Control &c : screen()) {
         QString line = QString("    (%1 \"%2\")").arg(c.role, c.name);
         if (c.role == "checkbox" || c.role == "toggle-switch" || c.role == "radio-button")
-            line += c.checked ? " checked" : "";
+            line += c.mixed ? " mixed" : c.checked ? " checked" : "";
         else if (c.role != "button" && c.role != "text")
             line += " = \"" + c.value + '"';
         print(line + (c.enabled ? "" : " disabled"));
@@ -275,6 +374,12 @@ void UiScript::prepare()
     // The native Windows style can't draw without a window.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+}
+
+void UiScript::allowColorSchemes()
+{
+    QPlatformTheme *&theme = QGuiApplicationPrivate::platform_theme;
+    theme = new TestTheme(theme);
 }
 
 UiScript::UiScript(const QString &test, const QDir &project)
@@ -380,27 +485,70 @@ QString UiScript::run(const Spec &step, bool &retry)
         return {};
     }
 
+    if (verb == "resize-window") {
+        window->resize(argument(1).text.toInt(), argument(2).text.toInt());
+        return {};
+    }
+    if (verb == "expect-status") {
+        retry = true;
+        const QList<Control> controls = screen();
+        for (const Spec &text : step.items.mid(1))
+            if (std::none_of(controls.begin(), controls.end(), [&](const Control &c) { return c.role == "text" && c.name == text.text; }))
+                return "there is no (text \"" + text.text + "\")";
+        return {};
+    }
+
     static const QStringList verbs{"click", "hold", "set-slider", "toggle", "fill", "type", "expect-visible", "expect-absent",
-                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text"};
-    const Spec which = argument(1);
+                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text",
+                                   "select", "expect-selection", "set-range", "scroll-to", "drag"};
+    const bool inside = argument(1).head() == "within" && argument(1).items.size() == 3;
+    const Spec which = inside ? argument(1).items[2] : argument(1);
     if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
         return "don't know the step (" + verb + " ...)";
     const QString role = which.head(), name = which.items[1].text;
     const QString label = QString("(%1 \"%2\")").arg(role, name);
-    const QList<Control> controls = screen();
-    const auto found = std::find_if(controls.begin(), controls.end(),
-                                    [&](const Control &c) { return c.role == role && c.name == name; });
+    QList<Control> controls = screen();
+    const auto find = [&](const QString &r, const QString &n) {
+        return std::find_if(controls.begin(), controls.end(), [&](const Control &c) {
+            return c.name == n && (c.role == r || (c.container && r == "item"));
+        });
+    };
     retry = true;
+    if (inside) {
+        const Spec outer = argument(1).items[1];
+        const auto place = find(outer.head(), outer.items.value(1).text);
+        if (place == controls.end())
+            return QString("there is no (%1 \"%2\")").arg(outer.head(), outer.items.value(1).text);
+        QList<Control> there;
+        for (QQuickItem *child : place->item->childItems())
+            collect(child, there);
+        controls = there;
+    }
+    const auto found = find(role, name);
     if (verb == "expect-absent")
         return found == controls.end() ? QString() : label + " is still there";
     if (found == controls.end())
         return "there is no " + label;
     if (verb == "expect-visible")
         return {};
-    if (verb == "expect-checked" || verb == "expect-unchecked")
-        return found->checked == (verb == "expect-checked") ? QString() : label + (found->checked ? " is checked" : " isn't checked");
+    if (verb == "expect-checked" || verb == "expect-unchecked") {
+        const QString is = found->mixed ? "mixed" : found->checked ? "true" : "false";
+        const QString expected = verb == "expect-unchecked" ? "false" : argument(2).text.isEmpty() ? "true" : argument(2).text;
+        return is == expected ? QString() : label + (found->mixed ? " is mixed" : found->checked ? " is checked" : " isn't checked");
+    }
     if (verb == "expect-enabled" || verb == "expect-disabled")
-        return found->enabled == (verb == "expect-enabled") ? QString() : label + (found->enabled ? " is enabled" : " is disabled");
+        return found->enabled == ((verb == "expect-enabled") != (argument(2).text == "false")) ? QString() : label + (found->enabled ? " is enabled" : " is disabled");
+    if (verb == "expect-selection") {
+        const QString expected = argument(2).text;
+        if (role == "combo-box")
+            return choiceIn(found->item, expected) == found->item->property("currentIndex").toInt() ? QString() : label + " is \"" + found->value + '"';
+        QList<Control> choices;
+        for (QQuickItem *child : found->item->childItems())
+            collect(child, choices);
+        const Control *choice = choiceIn(choices, expected);
+        const bool selected = choice && (choice->checked || choice->item->property("highlighted").toBool());
+        return selected ? QString() : QString("\"%1\" isn't selected in %2").arg(expected, label);
+    }
     if (verb == "expect-text")
         return found->value == argument(2).text ? QString() : QString("%1 is \"%2\"").arg(label, found->value);
 
@@ -413,17 +561,59 @@ QString UiScript::run(const Spec &step, bool &retry)
         QMetaObject::invokeMethod(found->item, "moved");
         return {};
     }
-    if (verb == "click" || verb == "toggle" || verb == "hold") {
+    if (verb == "set-range") {
+        retry = false;
+        for (const auto &[handle, i] : {std::pair{"first", 2}, std::pair{"second", 3}}) {
+            auto *node = found->item->property(handle).value<QObject *>();
+            node->setProperty("value", argument(i).text.toDouble());
+            QMetaObject::invokeMethod(node, "moved");
+        }
+        return {};
+    }
+    if (verb == "scroll-to") {
+        scrollTo(found->item);
+        return {};
+    }
+    if (verb == "select" && role == "combo-box") {
+        const int index = choiceIn(found->item, argument(2).text);
+        if (index < 0)
+            return QString("there is no \"%1\" in %2").arg(argument(2).text, label);
+        // As if chosen in the list that opens.
+        found->item->setProperty("currentIndex", index);
+        QMetaObject::invokeMethod(found->item, "activated", Q_ARG(int, index));
+        return {};
+    }
+    const auto centerOf = [](const QQuickItem *item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+    if (verb == "drag") {
+        const Spec target = argument(2);
+        const auto to = find(target.head(), target.items.value(1).text);
+        if (to == controls.end())
+            return QString("there is no (%1 \"%2\")").arg(target.head(), target.items.value(1).text);
+        const QPointF start = centerOf(found->item), end = centerOf(to->item);
+        mouse(window, QEvent::MouseButtonPress, start);
+        // In steps: a drag starts only after some way.
+        for (int i = 1; i <= 10; ++i)
+            mouse(window, QEvent::MouseMove, start + (end - start) * i / 10);
+        mouse(window, QEvent::MouseButtonRelease, end);
+        return {};
+    }
+    if (verb == "click" || verb == "toggle" || verb == "hold" || verb == "select") {
+        const QQuickItem *item = found->item;
+        if (verb == "select") {
+            QList<Control> choices;
+            for (QQuickItem *child : found->item->childItems())
+                collect(child, choices);
+            const Control *choice = choiceIn(choices, argument(2).text);
+            if (!choice)
+                return QString("there is no \"%1\" in %2").arg(argument(2).text, label);
+            item = choice->item;
+        }
         // Real mouse events, so something on top of the control gets them
         // instead, as it would for a user.
-        const QPointF center = found->item->mapToScene(QPointF(found->item->width() / 2, found->item->height() / 2));
+        const QPointF center = centerOf(item);
         if (!QRectF(QPointF(), window->size()).contains(center))
             return label + " is outside the window";
-        const auto send = [&](QEvent::Type type) {
-            QMouseEvent event(type, center, window->mapToGlobal(center), Qt::LeftButton,
-                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(window, &event);
-        };
+        const auto send = [&](QEvent::Type type) { mouse(window, type, center); };
         if (!m_holding) {
             send(QEvent::MouseButtonPress);
             m_holding = true;

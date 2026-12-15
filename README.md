@@ -176,6 +176,10 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   used, after running `schema.sql` if present) or read-only on any other file. `SQLite.start!` does
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.
+  The rest of `Files` works in the background and answers with messages: look files up, list a
+  folder, read text or bytes, SHA-256, and watch for changes (`.../files`). `Clipboard` reads, writes
+  and watches text; `Clipboard.watch_all!` also gives images and the app they come from
+  (`.../clipboard-history`). Files are picked with QML's `FileDialog` and dropped on a `DropArea`.
   `Host.wait!` and `logger.log_error!` are also available.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`

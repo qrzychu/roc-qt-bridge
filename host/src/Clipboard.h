@@ -1,4 +1,4 @@
-// The text on the clipboard (platform/Clipboard.roc).
+// What is on the clipboard (platform/Clipboard.roc).
 #pragma once
 
 #include "Service.h"

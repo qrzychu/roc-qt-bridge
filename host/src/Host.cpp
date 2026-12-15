@@ -18,6 +18,8 @@
 
 #include "QmlTypes.h"
 #include "QtValue.h"
+#include "RocListModel.h"
+#include "RowType.h"
 #include "roc_rt.h"
 
 #ifdef Q_OS_WIN
@@ -85,6 +87,7 @@ Host *Host::instance() { return g_host; }
 Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
 {
     qRegisterMetaType<QJSValue>();
+    RowType::registerModule();
     g_host = this;
 }
 
@@ -160,8 +163,9 @@ Host::Described Host::describe()
     const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.properties, {}};
-        roc::incref(roc::listAllocation(o.properties)); // outlives `described`
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.properties, o.example, {}, {}};
+        roc::incref(roc::listAllocation(o.properties)); // outlive `described`
+        roc::incref(roc::listAllocation(o.example));
         const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
         for (size_t s = 0; s < o.signals.length; ++s) {
             const QByteArray tag = roc::strToBytes(signalSpecs[s].name);
@@ -176,6 +180,7 @@ Host::Described Host::describe()
     roc::listDecref<DescribeForHostObjects>(described.objects, [](const DescribeForHostObjects &o) {
         roc::strDecref(o.object);
         qtvalue::release(o.properties);
+        qtvalue::release(o.example);
         roc::listDecref<DescribeForHostObjectsSignals>(
             o.signals, [](const DescribeForHostObjectsSignals &s) { roc::strDecref(s.name); });
         roc::listDecref<DescribeForHostObjectsWrites>(o.writes, [](const DescribeForHostObjectsWrites &w) {
@@ -189,8 +194,10 @@ Host::Described Host::describe()
 
 void Host::release(Described &described)
 {
-    for (ObjectInfo &info : described.objects)
+    for (ObjectInfo &info : described.objects) {
         qtvalue::release(info.props);
+        qtvalue::release(info.example);
+    }
     described.objects.clear();
 }
 
@@ -201,8 +208,8 @@ void Host::buildObjects(const Described &described)
     for (qsizetype i = 0; i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
         const quint64 index = static_cast<quint64>(i);
-        auto object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props), info.signalSpecs,
-                                                  info.writeSpecs,
+        auto object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
+                                                  qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
                                                   [this, index](RocList message) { invoke(index, message); });
         indexByName.insert(info.name, index);
         QStringList signalNames;
@@ -214,6 +221,13 @@ void Host::buildObjects(const Described &described)
         qInfo("roc-qt: %s (%s): props [%s] signals [%s]%s", qPrintable(info.name), qPrintable(info.uri),
               qPrintable(object->propNames().join(", ")), qPrintable(signalNames.join(", ")),
               writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
+        for (const QString &prop : object->propNames()) {
+            const RocListModel *model = object->model(prop);
+            if (m_dev && model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
+                qInfo("roc-qt: %s.%s is empty, so QML can't use its row type %s; declare a row with "
+                      "QtObject.with_example",
+                      qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
+        }
         objects.push_back(std::move(object));
     }
     // The QML still binds to the old objects: they must outlive it. In dev the
@@ -487,7 +501,8 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
         sameShape = m_objects[i]->name() == info.name &&
-                    m_objects[i]->sameShape(qtvalue::Nodes(info.props), info.signalSpecs, info.writeSpecs);
+                    m_objects[i]->sameShape(qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs,
+                                               info.writeSpecs);
     }
     if (sameShape) {
         for (qsizetype i = 0; i < described.objects.size(); ++i)

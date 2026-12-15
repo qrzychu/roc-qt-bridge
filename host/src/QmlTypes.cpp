@@ -8,6 +8,7 @@
 
 #include "RocListModel.h"
 #include "RocObject.h"
+#include "RowType.h"
 
 namespace {
 
@@ -16,22 +17,36 @@ QByteArray quoted(const QByteArray &text) { return '"' + text + '"'; }
 // `type: "..."`, plus `isPointer` for pointers.
 QByteArray typeOf(QByteArray type)
 {
-    // List props are declared as QObject* but always hold a RocListModel.
-    if (type == "QObject*")
-        type = "RocListModel*";
     const bool pointer = type.endsWith('*');
     if (pointer)
         type.chop(1);
     return "type: " + quoted(type) + (pointer ? "; isPointer: true" : "");
 }
 
-// The members `meta` adds to its base class.
-QByteArray members(const QMetaObject &meta)
+// The row type of a list prop, if it is known.
+const RowType *rowTypeOf(const RocListModel &model)
+{
+    return model.rowType() ? model.rowType() : RowType::latest(model.rowTypeName());
+}
+
+// The type of a list prop: its own one if `get` can return a typed row.
+QByteArray modelType(const RocObject &object, const QString &prop)
+{
+    const RocListModel *model = object.model(prop);
+    return model && rowTypeOf(*model) ? "RocListModel_" + model->rowTypeName() : QByteArray("RocListModel");
+}
+
+// The members `meta` adds to its base class (`object` is its object, if any).
+QByteArray members(const QMetaObject &meta, const RocObject *object = nullptr)
 {
     QByteArray out;
     for (int i = meta.propertyOffset(); i < meta.propertyCount(); ++i) {
         const QMetaProperty property = meta.property(i);
-        out += "        Property { name: " + quoted(property.name()) + "; " + typeOf(property.typeName());
+        // List props are declared as QObject* but always hold a RocListModel.
+        const QByteArray type = object && object->model(property.name())
+            ? modelType(*object, property.name()) + '*'
+            : QByteArray(property.typeName());
+        out += "        Property { name: " + quoted(property.name()) + "; " + typeOf(type);
         if (!property.isWritable())
             out += "; isReadonly: true";
         if (property.hasNotifySignal())
@@ -52,6 +67,45 @@ QByteArray members(const QMetaObject &meta)
     return out;
 }
 
+QByteArray typeName(RowField::Type type)
+{
+    switch (type) {
+    case RowField::Bool:
+        return "bool";
+    case RowField::Int:
+        return "qlonglong";
+    case RowField::Float:
+        return "double";
+    case RowField::String:
+        return "QString";
+    case RowField::Variant:
+        break;
+    }
+    return "QVariant";
+}
+
+// A row type, and the list model whose `get` returns it.
+QByteArray describeRows(const RowType &row, const QByteArray &model)
+{
+    QByteArray out = "    Component {\n"
+                     "        name: " + quoted(row.name()) + "\n"
+                     "        accessSemantics: \"value\"\n"
+                     "        exports: [" + quoted("Roc/" + row.name() + " 1.0") + "]\n"
+                     "        exportMetaObjectRevisions: [256]\n"
+                     "        isCreatable: false\n";
+    for (const RowField &field : row.fields())
+        out += "        Property { name: " + quoted(field.name) + "; type: " + quoted(typeName(field.type))
+            + "; isReadonly: true }\n";
+    return out + "    }\n"
+                 "    Component {\n"
+                 "        name: " + quoted(model) + "\n"
+                 "        accessSemantics: \"reference\"\n"
+                 "        prototype: \"RocListModel\"\n"
+                 "        Method { name: \"get\"; type: " + quoted(row.name())
+        + "; Parameter { name: \"row\"; type: \"int\" } }\n"
+          "    }\n";
+}
+
 QByteArray describe(const QList<const RocObject *> &objects)
 {
     QByteArray out = "import QtQuick.tooling 1.2\n"
@@ -64,6 +118,10 @@ QByteArray describe(const QList<const RocObject *> &objects)
                      "        prototype: \"QAbstractListModel\"\n"
                      + members(RocListModel::staticMetaObject) + "    }\n";
     for (const RocObject *object : objects) {
+        for (const QString &prop : object->propNames())
+            if (const RocListModel *model = object->model(prop))
+                if (const RowType *row = rowTypeOf(*model))
+                    out += describeRows(*row, modelType(*object, prop));
         out += "    Component {\n"
                "        name: " + quoted(object->metaObject()->className()) + "\n"
                "        accessSemantics: \"reference\"\n"
@@ -72,7 +130,7 @@ QByteArray describe(const QList<const RocObject *> &objects)
                "        exportMetaObjectRevisions: [256]\n"
                "        isCreatable: false\n"
                "        isSingleton: true\n"
-               + members(*object->metaObject()) + "    }\n";
+               + members(*object->metaObject(), object) + "    }\n";
     }
     return out + "}\n";
 }
@@ -101,12 +159,15 @@ bool writeQmlTypes(const QString &typesFile, const QString &qmlDir, const QList<
     if (read(typesFile) != types && !write(typesFile, types))
         return false;
 
-    const QByteArray typeinfo = "typeinfo " + QDir(qmlDir).relativeFilePath(typesFile).toUtf8();
+    const QList<QByteArray> lines{"typeinfo " + QDir(qmlDir).relativeFilePath(typesFile).toUtf8(), "import Roc"};
     const QString qmldir = QDir(qmlDir).filePath("qmldir");
     if (!QFile::exists(qmldir))
-        return write(qmldir, "# Lets the QML tools see the app's Roc objects (see roc-qt types).\n" + typeinfo + "\n");
-    if (!read(qmldir).contains(typeinfo))
-        qWarning("roc-qt: add the line '%s' to %s so the QML tools see the Roc objects", typeinfo.constData(),
-                 qPrintable(QDir::toNativeSeparators(qmldir)));
+        return write(qmldir, "# The app's Roc objects for the QML tools, and the row types of its lists\n"
+                             "# (see roc-qt types).\n" + lines.join('\n') + "\n");
+    const QByteArray content = read(qmldir);
+    for (const QByteArray &line : lines)
+        if (!content.contains(line))
+            qWarning("roc-qt: add the line '%s' to %s so QML sees the Roc types", line.constData(),
+                     qPrintable(QDir::toNativeSeparators(qmldir)));
     return true;
 }

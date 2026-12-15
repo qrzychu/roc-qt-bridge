@@ -1,7 +1,5 @@
 #include "RocListModel.h"
 
-#include <QVariantMap>
-
 #include <vector>
 
 namespace {
@@ -9,7 +7,10 @@ constexpr int ModelDataRole = Qt::UserRole;
 constexpr int FirstFieldRole = Qt::UserRole + 1;
 } // namespace
 
-RocListModel::RocListModel(QObject *parent) : QAbstractListModel(parent) {}
+RocListModel::RocListModel(const QByteArray &rowTypeName, QObject *parent)
+    : QAbstractListModel(parent), m_rowTypeName(rowTypeName)
+{
+}
 
 int RocListModel::rowCount(const QModelIndex &parent) const
 {
@@ -32,8 +33,8 @@ QVariant RocListModel::data(const QModelIndex &index, int role) const
 QHash<int, QByteArray> RocListModel::roleNames() const
 {
     QHash<int, QByteArray> names{{ModelDataRole, "modelData"}};
-    for (qsizetype i = 0; i < m_roles.size(); ++i)
-        names.insert(FirstFieldRole + static_cast<int>(i), m_roles[i]);
+    for (qsizetype i = 0; m_rowType && i < m_rowType->fields().size(); ++i)
+        names.insert(FirstFieldRole + static_cast<int>(i), m_rowType->fields()[i].name);
     return names;
 }
 
@@ -51,39 +52,9 @@ QVariantList RocListModel::toList() const
     return out;
 }
 
-// Roles are the fields of the first record row seen. Roc records always
-// encode every field in the same order, so one row describes them all.
-bool RocListModel::learnRoles(const qtvalue::Nodes &nodes, size_t rowStart)
+void RocListModel::learn(const RowFields &fields)
 {
-    if (m_rolesKnown)
-        return false;
-    m_rolesKnown = true;
-    if (nodes[rowStart].kind != qtvalue::Record)
-        return false;
-    size_t pos = rowStart + 1;
-    while (pos < nodes.count && nodes[pos].kind == qtvalue::Field) {
-        m_roles.append(roc::strToBytes(nodes[pos].text));
-        pos = qtvalue::skip(nodes, pos + 1);
-    }
-    return !m_roles.isEmpty();
-}
-
-bool RocListModel::rolesMatch(const qtvalue::Nodes &nodes, size_t pos) const
-{
-    if (!m_rolesKnown || pos + 1 >= nodes.count || nodes[pos].kind != qtvalue::List ||
-        nodes[pos + 1].kind == qtvalue::End)
-        return true;
-    size_t p = pos + 1;
-    if (nodes[p].kind != qtvalue::Record)
-        return m_roles.isEmpty();
-    ++p;
-    qsizetype i = 0;
-    for (; p < nodes.count && nodes[p].kind == qtvalue::Field; ++i) {
-        if (i >= m_roles.size() || roc::strToBytes(nodes[p].text) != m_roles[i])
-            return false;
-        p = qtvalue::skip(nodes, p + 1);
-    }
-    return i == m_roles.size();
+    m_rowType = RowType::get(m_rowTypeName, fields);
 }
 
 RocListModel::Row RocListModel::makeRow(const qtvalue::Nodes &nodes, size_t begin, size_t, quint64 hash) const
@@ -91,19 +62,15 @@ RocListModel::Row RocListModel::makeRow(const qtvalue::Nodes &nodes, size_t begi
     Row row;
     row.hash = hash;
     size_t pos = begin;
-    if (!m_roles.isEmpty() && nodes[begin].kind == qtvalue::Record) {
-        // One pass: each field value is read once, into both the role list
-        // and the JS object.
-        QVariantMap object;
-        row.fields.reserve(m_roles.size());
+    if (m_rowType && nodes[begin].kind == qtvalue::Record) {
+        // Roc records always encode every field in the same order, so the row
+        // type's fields name these values.
+        row.fields.reserve(m_rowType->fields().size());
         ++pos;
         while (pos < nodes.count && nodes[pos].kind == qtvalue::Field) {
-            const QString name = roc::strToQString(nodes[pos].text);
-            QVariant value = qtvalue::read(nodes, ++pos);
-            row.fields.append(value);
-            object.insert(name, std::move(value));
+            row.fields.append(qtvalue::read(nodes, ++pos));
         }
-        row.value = object;
+        row.value = m_rowType->make(row.fields);
     } else {
         row.value = qtvalue::read(nodes, pos);
     }
@@ -118,6 +85,7 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
         return;
     }
 
+    const size_t listStart = pos;
     struct Span
     {
         size_t begin, end;
@@ -135,7 +103,8 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
     const int oldCount = count();
     const int newCount = static_cast<int>(spans.size());
 
-    if (!m_rolesKnown && newCount > 0 && learnRoles(nodes, spans[0].begin)) {
+    if (const auto fields = m_rowType ? std::nullopt : RowType::fieldsAt(nodes, listStart)) {
+        learn(*fields);
         // The roles change: views must re-read roleNames, which a reset makes
         // them do.
         beginResetModel();

@@ -56,7 +56,9 @@ public:
 
     using Props = QList<QPair<QString, QVariant>>;
 
-    RocObject(const QString &name, const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+    // `example`: props to take the row types of empty lists from; may be empty.
+    RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
+              const QList<SignalSpec> &signalSpecs,
               const QList<WriteSpec> &writeSpecs, SendFn send, QObject *parent = nullptr);
     ~RocObject() override;
 
@@ -66,10 +68,12 @@ public:
 
     const QString &name() const { return m_name; }
     QStringList propNames() const { return m_propNames; }
+    // The model of a list prop, else null.
+    const RocListModel *model(const QString &prop) const { return m_propModels.value(m_propNames.indexOf(prop)); }
 
     // Same props (names and types), signals and writable props: the object can
     // stay as is across a hot reload.
-    bool sameShape(const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+    bool sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &example, const QList<SignalSpec> &signalSpecs,
                    const QList<WriteSpec> &writeSpecs) const;
 
     // Apply Roc's changes: `Field(index)` nodes, each followed by the new

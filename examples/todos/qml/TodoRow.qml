@@ -2,25 +2,23 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// One todo in the list. The ListView fills each required property from the
-// Roc record field with the same name (`Todo` in main.roc).
+// One todo in the list. roc-qt makes the type `todosItemsRow` from the Roc
+// records in `Todos.items`, so `modelData` has every field of `Todo` in main.roc.
 RowLayout {
     id: row
 
-    required property int todo_id
-    required property string title
-    required property bool done
+    required property todosItemsRow modelData
 
     CheckBox {
-        checked: row.done
-        text: row.title
-        Accessible.name: row.title + (row.done ? " (done)" : "")
-        onClicked: Todos.send("Toggle", row.todo_id)
+        checked: row.modelData.done
+        text: row.modelData.title
+        Accessible.name: row.modelData.title + (row.modelData.done ? " (done)" : "")
+        onClicked: Todos.send("Toggle", row.modelData.todo_id)
     }
     Item { Layout.fillWidth: true }
     Button {
         text: "x"
-        Accessible.name: "remove " + row.title
-        onClicked: Todos.send("Remove", row.todo_id)
+        Accessible.name: "remove " + row.modelData.title
+        onClicked: Todos.send("Remove", row.modelData.todo_id)
     }
 }

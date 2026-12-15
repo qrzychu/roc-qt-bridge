@@ -56,6 +56,7 @@ QApp(objs, err, _handler) := {
 		properties: registration.properties,
 		signals: registration.signals,
 		writes: registration.writes,
+		example: registration.example,
 		snapshot: registration.snapshot,
 		restore: |nodes| (registration.restore)(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
 		invoke!: |message| {

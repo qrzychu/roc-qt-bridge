@@ -73,6 +73,7 @@ private:
     {
         QString name, uri;
         RocList props; // owned, released after the objects are built
+        RocList example; // likewise
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
     };

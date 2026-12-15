@@ -9,6 +9,8 @@
 #include <cstring>
 #include <limits>
 
+#include "RowType.h"
+
 namespace qtvalue {
 
 namespace {
@@ -210,6 +212,10 @@ void Builder::value(const QVariant &input)
 {
     if (input.metaType() == QMetaType::fromType<QJSValue>()) {
         value(input.value<QJSValue>());
+        return;
+    }
+    if (const auto row = RowType::toMap(input)) {
+        value(QVariant(*row));
         return;
     }
     const QVariant &v = input;

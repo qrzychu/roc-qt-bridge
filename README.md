@@ -76,12 +76,13 @@ types, signals and `send`. Editors then complete `Todos.` and report
 `Todos.drafft`. `dev` updates the file when an object changes shape. After a
 fresh clone, run `types` once.
 
-The `qmldir` next to the app's main QML file points the tools at that file. The
-host creates it if it's missing; commit it. Only QML files in that folder see
-the types.
+The `qmldir` next to the app's main QML file points the tools at that file, and
+its `import Roc` line gives the QML the row types, also at runtime. The host
+creates it if it's missing; commit it. Only QML files in that folder see the
+types.
 
 The tools can't check slot names in `send("...")`, signal payloads, or the row
-fields behind `model.` in a delegate.
+fields behind `model.` in a delegate (use `modelData`, see below).
 
 ## Writing an app
 
@@ -99,9 +100,20 @@ An object is a `QtObject(state, props, slots, objects, signals, errors)`:
   | integers | `qlonglong` |
   | `F32`/`F64`/`Dec` | `double` |
   | `Str` | `QString` |
-  | `List(_)` | a list model: `count`, `get(i)`, `toList()`, and a `ListView` model whose roles are the record fields (`modelData` for scalars) |
+  | `List(_)` | a list model: `count`, `get(i)`, and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
+- **list rows**: the records of a list prop get a QML type named after the
+  object and the prop, so `Todos.items` has rows of type `todosItemsRow`. A
+  delegate declares one property and has every Roc field, typed:
+
+  ```qml
+  required property todosItemsRow modelData   // modelData.title, modelData.done
+  ```
+
+  The fields come from the first row. If a list can start empty, give the
+  object an example state, or QML using the type won't load:
+  `.with_example({ ..initial, items: [Todo.new(0, "")] })`.
 - **slots** (`with_slots`): a tag union of messages. QML calls
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the

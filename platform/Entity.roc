@@ -23,6 +23,10 @@ Entity := {
 	## and each assignment is sent to the object as the slot `slot(value)`.
 	writes : List(Entity.WriteSpec),
 
+	## The public props of an example state (`QtObject.with_example`), for the
+	## row types of lists that are empty; `[]` without one.
+	example : {} -> List(QtValue.Node),
+
 	## Handle one slot call; the argument is the message (`Update(Inc)`, or
 	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it).
 	invoke! : List(QtValue.Node) => Invoked,

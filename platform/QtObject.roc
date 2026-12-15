@@ -19,6 +19,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 	public : state -> props,
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
+	examples : List(state),
 	run! : { state : state, logger : Logger, slots : Slots(msg, objs) }, List(QtValue.Node) => Try((state, List(signal)), err),
 	on_error! : { state : state, logger : Logger, slots : Slots(msg, objs) }, err => Try({}, err),
 }.{
@@ -32,6 +33,9 @@ QtObject(state, props, msg, objs, signal, err) := {
 		properties : List(QtValue.Node),
 		signals : List(Entity.SignalSpec),
 		writes : List(Entity.WriteSpec),
+
+		## The public props of the `with_example` state; `[]` without one.
+		example : {} -> List(QtValue.Node),
 		invoke! : List(QtValue.Node) => { registration : Registration(objs, err), signals : List(QtValue.Node), unhandled : List(err) },
 
 		## The whole state (not just the public props), for hot reload.
@@ -49,6 +53,7 @@ QtObject(state, props, msg, objs, signal, err) := {
 		public: |state| state,
 		signal_specs: [],
 		write_specs: [],
+		examples: [],
 		run!: |_, message| Err(BadMessage(QtValue.render(message))),
 		on_error!: |_, e| Err(e),
 	}
@@ -62,9 +67,18 @@ QtObject(state, props, msg, objs, signal, err) := {
 		public: project,
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
+		examples: builder.examples,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
+
+	## A state whose lists have at least one row, for objects whose lists can
+	## start empty: `.with_example({ items: [Todo.new(0, "")], ..initial })`.
+	## QML delegates get a type made from a row's fields (`todosItemsRow`), and
+	## an empty list has no row to take them from. The example never reaches
+	## QML as data.
+	with_example : QtObject(state, props, msg, objs, signal, err), state -> QtObject(state, props, msg, objs, signal, err)
+	with_example = |builder, state| { ..builder, examples: [state] }
 
 	## Declare the object's QML signals with one example value per tag:
 	## `.with_signals([CounterAtZero, Saved({ count: 0 })])`. Roc can't list a
@@ -163,6 +177,11 @@ QtObject(state, props, msg, objs, signal, err) := {
 		properties: builder.properties(state),
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
+		example: |{}|
+			match builder.examples.first() {
+				Ok(example) => builder.properties(example)
+				Err(_) => []
+			},
 		snapshot: |{}| QtValue.encode(state),
 		restore: |nodes| {
 			parsed : Try(state, [InvalidQtValue])

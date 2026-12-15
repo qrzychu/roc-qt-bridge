@@ -4,10 +4,12 @@
 //
 // Two files:
 // - the type file (`<app>/build/roc.qmltypes`): one singleton per object,
-//   written from the same metaobjects QML uses at runtime
+//   written from the same metaobjects QML uses at runtime, and the row type of
+//   each list prop (RowType.h)
 // - `qmldir` next to the app's main QML file, which points the tools at the
 //   type file. QML files in that folder see it without an import. Qt ignores
-//   the type file at runtime.
+//   the type file at runtime, but needs the `import Roc` line: that is where
+//   the row types are.
 #pragma once
 
 #include <QList>

@@ -46,6 +46,17 @@ QList<FieldSpan> fieldsOf(const qtvalue::Nodes &nodes)
     return fields;
 }
 
+// The fields of a list prop's rows: from its own rows, else from the example.
+std::optional<RowFields> rowFieldsOf(const qtvalue::Nodes &props, const FieldSpan &field, const qtvalue::Nodes &example)
+{
+    if (auto fields = RowType::fieldsAt(props, field.value))
+        return fields;
+    for (const FieldSpan &other : fieldsOf(example))
+        if (other.name == field.name)
+            return RowType::fieldsAt(example, other.value);
+    return std::nullopt;
+}
+
 } // namespace
 
 RocObject::PropType RocObject::typeOf(uint8_t kind)
@@ -66,7 +77,8 @@ RocObject::PropType RocObject::typeOf(uint8_t kind)
     }
 }
 
-RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
+                     const QList<SignalSpec> &signalSpecs,
                      const QList<WriteSpec> &writeSpecs, SendFn send, QObject *parent)
     : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs)
 {
@@ -147,7 +159,9 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const QLi
         case PropType::Model:
             type = "QObject*";
             metaType = QMetaType::fromType<QObject *>();
-            m_propModels[i] = new RocListModel(this);
+            m_propModels[i] = new RocListModel(RowType::nameFor(name, m_propNames[i]), this);
+            if (const auto rowFields = rowFieldsOf(props, fields[i], example))
+                m_propModels[i]->learn(*rowFields);
             break;
         case PropType::Variant:
             type = "QVariant";
@@ -182,7 +196,8 @@ void *RocObject::qt_metacast(const char *className)
     return QObject::qt_metacast(className);
 }
 
-bool RocObject::sameShape(const qtvalue::Nodes &props, const QList<SignalSpec> &signalSpecs,
+bool RocObject::sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &example,
+                          const QList<SignalSpec> &signalSpecs,
                           const QList<WriteSpec> &writeSpecs) const
 {
     const QList<FieldSpan> fields = fieldsOf(props);
@@ -196,10 +211,13 @@ bool RocObject::sameShape(const qtvalue::Nodes &props, const QList<SignalSpec> &
     for (qsizetype i = 0; i < fields.size(); ++i) {
         if (fields[i].name != m_propNames[i] || typeOf(props[fields[i].value].kind) != m_propTypes[i])
             return false;
-        // A list model's roles are fixed once learned: renamed row fields
-        // need a new model.
-        if (m_propModels[i] && !m_propModels[i]->rolesMatch(props, fields[i].value))
-            return false;
+        // A list's row type is fixed once learned: changed row fields need a
+        // new model, and the QML using the type must load again.
+        if (const RocListModel *model = m_propModels[i]) {
+            const auto rowFields = rowFieldsOf(props, fields[i], example);
+            if (rowFields && (!model->rowType() || model->rowType()->fields() != *rowFields))
+                return false;
+        }
     }
     for (qsizetype i = 0; i < signalSpecs.size(); ++i) {
         if (signalSpecs[i].tag != m_signalSpecs[i].tag || signalSpecs[i].payloads != m_signalSpecs[i].payloads)

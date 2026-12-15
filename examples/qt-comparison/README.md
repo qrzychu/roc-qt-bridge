@@ -21,6 +21,15 @@ their C++ is written for this comparison, in current C++. If it can be better, p
 Roc:
 
     roc cli/roc-qt.roc -- dev examples/qt-comparison/calculator
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/subscription
     roc cli/roc-qt.roc -- ui-test examples/qt-comparison/calculator
+
+As a folder that runs on a Windows computer without Qt (`<app>\build\package\<name>\`, see
+[the main README](../../README.md#giving-an-app-to-someone-package)):
+
+    roc cli/roc-qt.roc -- package examples/qt-comparison/calculator
+    roc cli/roc-qt.roc -- package examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- package examples/qt-comparison/subscription
 
 C++ (calculator and subscription): see `CMakeLists.txt`. The C++ versions run the same UI tests.

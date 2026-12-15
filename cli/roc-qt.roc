@@ -10,6 +10,7 @@ app [main!] { cli: platform "https://github.com/roc-lang/basic-cli/releases/down
 ## default: ..\tools\qtenv\Library next to the bridge) and `roc` on PATH.
 
 import cli.Cmd
+import cli.Duration
 import cli.Env
 import cli.OsStr
 import cli.Path
@@ -23,8 +24,15 @@ usage =
 	\\  build <app> [--opt=dev|speed|size]
 	\\                        Check the QML, then build <app>/build/<name>.exe
 	\\                        (and host.lib if missing)
+	\\                        with the Qt DLLs it needs next to it, so the exe also
+	\\                        starts from Explorer on this computer
 	\\  run <app> [--opt=..]  Build and run
 	\\  dev <app> [--opt=dev] Run with hot reload (Roc and QML)
+	\\  package <app> [--console] [--no-ffmpeg]
+	\\                        Make <app>/build/package/<name>: the app with the part of Qt
+	\\                        it needs, to zip and run on another Windows x64 computer.
+	\\                        --console keeps the console window (to see the log),
+	\\                        --no-ffmpeg leaves out Qt Multimedia's ffmpeg (GPL)
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
 	\\  test <app>            roc test the app
 	\\  ui-test <app> [tests] Run its UI tests (<app>/tests/*.scm) without a window
@@ -64,6 +72,11 @@ describe = |problem|
 		AppNotFound(path) => "no Roc app at ${path}"
 		AlreadyExists(path) => "${path} already exists"
 		ChildFailed(step, status) => "${step} failed (${status})"
+		NotFound(what, folder) => "${what} not found in ${folder}"
+		DllsNotFound(names, folders) => "these DLLs are not in Windows (System32) and not in ${Str.join_with(folders, ", ")}:\n  ${Str.join_with(names, "\n  ")}"
+		QmlNotInFolder(main) => "${main}: the QML file of `load_qml` has to be in a folder, like qml/Main.qml, to be packaged"
+		PathsOfThisComputer(files) => "these files of the package name folders of this computer: ${Str.join_with(files, ", ")}"
+		PackageCheckFailed(status) => "the package does not pass its check (see PROBLEM above; ${status}). It is left in place to look at."
 		other => Str.inspect(other)
 	}
 
@@ -104,6 +117,7 @@ run_command! = |args|
 			ran = Cmd.new("roc").args(["test", OsStr.from_str(target.main)]).inherit_stdio().run!()?
 			check_exit(ran.status, "roc test")
 		}
+		["package", app_arg, .. as flags] => package!(settings!()?, resolve_app!(app_arg)?, flags)
 		["host"] => build_host!(settings!()?, Bool.False)
 		["host", "--clean"] => build_host!(settings!()?, Bool.True)
 		["glue"] => glue!(settings!()?)
@@ -160,14 +174,18 @@ resolve_app! = |arg| {
 
 ## The environment of a VS 2022 developer prompt: `vcvars64.bat` then `set`.
 ## (VS 18's vcvars doesn't work here, so the lookup is pinned to 17.x.)
-msvc_env! = || {
+vs_path! = || {
 	program_files = Env.var_str!("ProgramFiles(x86)")?
 	vswhere = "${program_files}\\Microsoft Visual Studio\\Installer\\vswhere.exe"
 	found = Cmd.new(OsStr.from_str(vswhere))
 		.args(["-latest", "-version", "[17.0,18.0)", "-products", "*", "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64", "-property", "installationPath"])
 		.capture!()?
 	vs = found.trim()
-	if vs.is_empty() return Err(Msvc2022NotFound)
+	if vs.is_empty() Err(Msvc2022NotFound) else Ok(vs)
+}
+
+msvc_env! = || {
+	vs = vs_path!()?
 	vcvars = "${vs}\\VC\\Auxiliary\\Build\\vcvars64.bat"
 	dump = Cmd.new("cmd").args(["/d", "/c", "call", OsStr.from_str(vcvars), ">nul", "&&", "set"]).capture!()?
 	Ok(
@@ -217,7 +235,8 @@ build! = |settings, target, opt| {
 		.run!()?
 	# roc exits with 2 when the build succeeded with warnings.
 	if built.status != Exited(2) check_exit(built.status, "roc build")?
-	write_qt_conf!(settings, "${target.dir}\\build")
+	write_qt_conf!(settings, "${target.dir}\\build")?
+	place_dlls!(settings, target)
 }
 
 ## Qt finds its plugins and QML modules through qt.conf next to the exe.
@@ -549,3 +568,614 @@ qml_template = |name|
 
 check_exit = |status, step|
 	if status == Exited(0) Ok({}) else Err(ChildFailed(step, Str.inspect(status)))
+
+# ---- What an app needs from Qt: for `build` (DLLs next to the exe) and `package` ----
+
+## Where things are in a Qt prefix, as conda-forge lays it out.
+qt_bin = |qt| "${qt}\\bin"
+
+qt_plugins = |qt| "${qt}\\lib\\qt6\\plugins"
+
+qt_qml = |qt| "${qt}\\lib\\qt6\\qml"
+
+file_name = |path| {
+	windows = path.replace_each("/", "\\")
+	(windows.split_last("\\") ?? { before: "", after: windows }).after
+}
+
+expect file_name("C:\\a/b\\c.dll") == "c.dll"
+
+lower = |text| text.with_ascii_lowercased()
+
+is_dll = |name| lower(name).ends_with(".dll")
+
+## The names in a folder.
+names_in! = |dir| Ok(Path.list!(Path.utf8(dir))?.map(|entry| file_name(entry.display())))
+
+## Every file under `dir`, as paths from `dir` on.
+files_under! = |dir, prefix| {
+	var $files = []
+	for name in names_in!(dir)? {
+		if Path.is_dir!(Path.utf8("${dir}\\${name}"))? {
+			$files = $files.concat(files_under!("${dir}\\${name}", "${prefix}${name}\\")?)
+		} else {
+			$files = $files.append("${prefix}${name}")
+		}
+	}
+	Ok($files)
+}
+
+## dumpbin and editbin, and where the MSVC runtime DLLs are. No vcvars: this
+## has to be quick.
+msvc_tools! = |qt| {
+	vs = vs_path!()?
+	aux = "${vs}\\VC\\Auxiliary\\Build"
+	tools_version = (Path.read_utf8!(Path.utf8("${aux}\\Microsoft.VCToolsVersion.default.txt")) ?? "").trim()
+	redist_version = (Path.read_utf8!(Path.utf8("${aux}\\Microsoft.VCRedistVersion.default.txt")) ?? "").trim()
+	bin = "${vs}\\VC\\Tools\\MSVC\\${tools_version}\\bin\\Hostx64\\x64"
+	if !exists!("${bin}\\dumpbin.exe") return Err(NotFound("dumpbin.exe", bin))
+	redist = "${vs}\\VC\\Redist\\MSVC\\${redist_version}\\x64"
+	from_vs = ["${redist}\\Microsoft.VC143.CRT", "${redist}\\Microsoft.VC143.OpenMP"]
+	# The app's C++ was built with this MSVC and Qt with another: the newer
+	# runtime serves both.
+	in_qt = "${qt_bin(qt)}\\vcruntime140.dll"
+	qt_version = if exists!(in_qt) file_version!(in_qt) else "0"
+	runtime_dirs = if version_at_least(version_of(qt_version), version_of(redist_version)) [qt_bin(qt)].concat(from_vs) else from_vs.append(qt_bin(qt))
+	Ok({ dumpbin: "${bin}\\dumpbin.exe", editbin: "${bin}\\editbin.exe", runtime_dirs })
+}
+
+file_version! = |path|
+	Cmd.new("powershell")
+		.args(["-NoProfile", "-Command", OsStr.from_str("(Get-Item -LiteralPath '${path}').VersionInfo.FileVersionRaw.ToString()")])
+		.capture!() ?? "0"
+
+version_of = |text| text.trim().split_on(".").map(|part| U64.from_str(part) ?? 0)
+
+version_at_least = |a, b|
+	match (a, b) {
+		([x, .. as xs], [y, .. as ys]) => if x == y version_at_least(xs, ys) else x > y
+		(_, []) => Bool.True
+		([], _) => Bool.False
+	}
+
+expect version_at_least(version_of("14.52.37029.0\r\n"), version_of("14.44.35112"))
+expect !version_at_least(version_of("14.44"), version_of("14.44.35112"))
+
+## The DLLs each file imports, from its import tables.
+dependents! = |tools, files| {
+	var $all = []
+	for chunk in files.chunks_of(30) {
+		ran = Cmd.new(OsStr.from_str(tools.dumpbin)).args(["/nologo", "/dependents"].concat(chunk.map(OsStr.from_str))).run!()?
+		parsed = parse_dependents(ran.stdout_utf8_lossy())
+		if ran.status != Exited(0) or parsed.len() != chunk.len() return Err(ChildFailed("dumpbin /dependents ${Str.join_with(chunk, " ")}", Str.inspect(ran.status)))
+		$all = $all.concat(parsed)
+	}
+	Ok($all)
+}
+
+parse_dependents = |text|
+	text.split_on("Dump of file ").drop_first(1).map(
+		|section|
+			section.split_on("\n").drop_first(1).map(|line| line.trim()).keep_if(|line| is_dll(line) and !line.contains(" ")),
+	)
+
+expect parse_dependents("\nDump of file a.exe\n\nFile Type: EXECUTABLE IMAGE\n\n  Image has the following dependencies:\n\n    Qt6Core.dll\r\n    KERNEL32.dll\n\nDump of file b.dll\n\n  Summary\n") == [["Qt6Core.dll", "KERNEL32.dll"], []]
+
+## Part of every Windows 10 and 11.
+is_system_dll = |name| name.starts_with("api-ms-win-") or name.starts_with("ext-ms-") or name == "ucrtbase.dll"
+
+## Not part of Windows, though often installed.
+is_vc_runtime = |name| ["vcruntime140", "msvcp140", "concrt140", "vcomp140", "vccorlib140"].any(|start| name.starts_with(start))
+
+first_existing! = |dirs, name| {
+	for dir in dirs {
+		if exists!("${dir}\\${name}") return Ok("${dir}\\${name}")
+	}
+	Err(NotThere)
+}
+
+## Every DLL the `roots` need that Windows doesn't have, and what those need.
+## A DLL counts as part of Windows if it isn't in Qt's folder and is in System32.
+dll_closure! = |qt, tools, roots| {
+	system32 = "${env_or!("SystemRoot", "C:\\Windows")}\\System32"
+	var $found = []
+	var $seen = []
+	var $missing = []
+	var $todo = roots
+	while !$todo.is_empty() {
+		needs = dependents!(tools, $todo)?
+		var $next = []
+		for (file, names) in List.map2($todo, needs, |file, names| (file, names)) {
+			for name in names {
+				key = lower(name)
+				if !is_system_dll(key) and !List.contains($seen, key) {
+					$seen = $seen.append(key)
+					dirs = if is_vc_runtime(key) tools.runtime_dirs else [qt_bin(qt)]
+					match first_existing!(dirs, name) {
+						Ok(path) => {
+							$found = $found.append({ name, path })
+							$next = $next.append(path)
+						}
+						Err(NotThere) => {
+							if is_vc_runtime(key) or !exists!("${system32}\\${name}") {
+								$missing = $missing.append("${name} (needed by ${file})")
+							}
+						}
+					}
+				}
+			}
+		}
+		$todo = $next
+	}
+	if $missing.is_empty() Ok($found) else Err(DllsNotFound($missing, [qt_bin(qt)].concat(tools.runtime_dirs)))
+}
+
+## Qt loads plugins by name while it runs, so no file says which ones an app
+## needs. This says it, by the Qt library that loads them. Left out on purpose:
+## the SQL drivers for other databases, the OpenSSL TLS backend (Windows' own,
+## schannel, is there), and what only tools use (qmltooling, designer).
+## qoffscreen is for the package check, which shows no window.
+plugins_for! = |qt, dll_names, options| {
+	uses = |dll| dll_names.any(|name| lower(name) == dll)
+	var $plugins = []
+	if uses("qt6gui.dll") {
+		$plugins = $plugins.concat(["platforms\\qwindows.dll", "platforms\\qoffscreen.dll"])
+		for kind in ["imageformats", "iconengines"] {
+			$plugins = $plugins.concat(names_in!("${qt_plugins(qt)}\\${kind}")?.keep_if(is_dll).map(|name| "${kind}\\${name}"))
+		}
+	}
+	if uses("qt6sql.dll") {
+		$plugins = $plugins.append("sqldrivers\\qsqlite.dll")
+	}
+	if uses("qt6network.dll") {
+		$plugins = $plugins.concat(["tls\\qschannelbackend.dll", "tls\\qcertonlybackend.dll", "networkinformation\\qnetworklistmanager.dll"])
+	}
+	if uses("qt6multimedia.dll") {
+		$plugins = $plugins.append("multimedia\\windowsmediaplugin.dll")
+		if !options.no_ffmpeg {
+			$plugins = $plugins.append("multimedia\\ffmpegmediaplugin.dll")
+		}
+	}
+	if uses("qt6widgets.dll") {
+		$plugins = $plugins.append("styles\\qmodernwindowsstyle.dll")
+	}
+	for plugin in $plugins {
+		if !exists!("${qt_plugins(qt)}\\${plugin}") return Err(NotFound(plugin, qt_plugins(qt)))
+	}
+	Ok($plugins)
+}
+
+json_str = |chunk, key|
+	match chunk.split_first("\"${key}\": \"") {
+		Ok({ after, .. }) => (after.split_first("\"") ?? { before: "", after: "" }).before
+		Err(_) => ""
+	}
+
+## qmlimportscanner's answer: the modules, with their folder ("" if it found none).
+scanned_modules = |json|
+	json.split_on("{").keep_if(|chunk| json_str(chunk, "type") == "module").map(
+		|chunk| { name: json_str(chunk, "name"), dir: json_str(chunk, "path").replace_each("/", "\\"), relative: json_str(chunk, "relativePath").replace_each("/", "\\") },
+	)
+
+expect scanned_modules("[ {\n \"name\": \"QtQuick\",\n \"path\": \"C:/q/qml/QtQuick\",\n \"relativePath\": \"QtQuick\",\n \"type\": \"module\"\n }, { \"name\": \"Roc\", \"type\": \"module\" }, { \"name\": \"x.js\", \"type\": \"javascript\" } ]") == [{ name: "QtQuick", dir: "C:\\q\\qml\\QtQuick", relative: "QtQuick" }, { name: "Roc", dir: "", relative: "" }]
+
+## What follows `start` on the lines of a qmldir or a QML file: with
+## "import ", the modules it imports.
+imports_of = |text, start|
+	text.split_on("\n").map(|line| line.trim()).keep_if(|line| line.starts_with(start)).map(
+		|line| {
+			rest = line.drop_prefix(start).trim()
+			(rest.split_first(" ") ?? { before: rest, after: "" }).before
+		},
+	)
+
+expect imports_of("qml_module A\noptional import A.Fusion auto\n  import QtQuick 2.15\r\nimport A.B\n", "import ") == ["QtQuick", "A.B"]
+expect imports_of("optional import A.Fusion auto\n", "optional import ") == ["A.Fusion"]
+
+## What a plain `import QtQuick.Controls` uses: Qt picks by the Windows
+## version (11, 10), unless the app names a style.
+default_styles = ["QtQuick.Controls.FluentWinUI3", "QtQuick.Controls.Windows"]
+
+## `import QtQuick.Controls` makes every style a possible import. An app uses
+## the ones it names and the default ones, and each falls back on others (its
+## qmldir imports them).
+styles_to_keep! = |qt, styles, named| {
+	var $keep = styles.keep_if(|style| List.contains(named, style) or List.contains(default_styles, style))
+	var $todo = $keep
+	while !$todo.is_empty() {
+		var $next = []
+		for style in $todo {
+			qmldir = Path.read_utf8!(Path.utf8("${qt_qml(qt)}\\${style.replace_each(".", "\\")}\\qmldir")) ?? ""
+			for fallback in imports_of(qmldir, "import ") {
+				if List.contains(styles, fallback) and !List.contains($keep, fallback) and !List.contains($next, fallback) {
+					$next = $next.append(fallback)
+				}
+			}
+		}
+		$keep = $keep.concat($next)
+		$todo = $next
+	}
+	Ok($keep)
+}
+
+## The files of a QML module: not the modules in its subfolders (the scanner
+## lists those it needs), and not what only tools read.
+module_files! = |dir, prefix| {
+	var $files = []
+	for name in names_in!(dir)? {
+		path = "${dir}\\${name}"
+		if Path.is_dir!(Path.utf8(path))? {
+			if name != "designer" and !exists!("${path}\\qmldir") {
+				$files = $files.concat(module_files!(path, "${prefix}${name}\\")?)
+			}
+		} else if !name.ends_with(".qmltypes") and !name.ends_with(".pdb") {
+			$files = $files.append("${prefix}${name}")
+		}
+	}
+	Ok($files)
+}
+
+## The folder of the app's QML, from `.load_qml("qml/Main.qml")`.
+qml_folder = |source|
+	match source.split_first("load_qml(\"") {
+		Ok({ after, .. }) => {
+			file = (after.split_first("\"") ?? { before: "", after: "" }).before
+			(file.split_first("/") ?? { before: "", after: "" }).before
+		}
+		Err(_) => "qml"
+	}
+
+expect qml_folder("\t.load_qml(\"ui/Main.qml\")\n") == "ui"
+expect qml_folder("\t.load_qml(\"Main.qml\")\n") == ""
+
+app_qml_dir! = |target| {
+	folder = qml_folder(Path.read_utf8!(Path.utf8(target.main))?)
+	if folder.is_empty() return Err(QmlNotInFolder(target.main))
+	dir = "${target.dir}\\${folder}"
+	if !exists!(dir) return Err(NotFound(folder, target.dir))
+	Ok({ folder, dir })
+}
+
+## The modules the app's own QML files import by name.
+app_imports! = |qml_dir| {
+	var $imports = []
+	for file in files_under!(qml_dir, "")?.keep_if(|name| name.ends_with(".qml")) {
+		$imports = $imports.concat(imports_of(Path.read_utf8!(Path.utf8("${qml_dir}\\${file}"))?, "import "))
+	}
+	Ok($imports)
+}
+
+## The QML modules of Qt the app uses, with their files: qmlimportscanner reads
+## the app's QML and follows the imports of each qml_module it finds.
+qml_modules! = |{ qt, .. }, qml_dir| {
+	scanner = "${qt}\\lib\\qt6\\qmlimportscanner.exe"
+	if !exists!(scanner) return Err(NotFound("qmlimportscanner.exe", "${qt}\\lib\\qt6"))
+	path = env_or!("PATH", "")
+	ran = Cmd.new(OsStr.from_str(scanner))
+		.args(["-rootPath", OsStr.from_str(qml_dir), "-importPath", OsStr.from_str(qt_qml(qt))])
+		.env("PATH", OsStr.from_str("${qt_bin(qt)};${path}"))
+		.run!()?
+	if ran.status != Exited(0) return Err(ChildFailed("qmlimportscanner: ${ran.stderr_utf8_lossy()}", Str.inspect(ran.status)))
+	scanned = scanned_modules(ran.stdout_utf8_lossy())
+	styles = imports_of(Path.read_utf8!(Path.utf8("${qt_qml(qt)}\\QtQuick\\Controls\\qmldir")) ?? "", "optional import ")
+	kept = styles_to_keep!(qt, styles, app_imports!(qml_dir)?)?
+	unused = styles.keep_if(|style| !List.contains(kept, style))
+	wanted = scanned.keep_if(|qml_module| !unused.any(|style| qml_module.name == style or qml_module.name.starts_with("${style}.")))
+	var $modules = []
+	for qml_module in wanted.keep_if(|qml_module| !qml_module.dir.is_empty()) {
+		$modules = $modules.append({ name: qml_module.name, dir: qml_module.dir, relative: qml_module.relative, files: module_files!(qml_module.dir, "")? })
+	}
+	Ok({ modules: $modules, not_in_qt: wanted.keep_if(|qml_module| qml_module.dir.is_empty()).map(|qml_module| qml_module.name) })
+}
+
+## Everything of Qt the app needs. `dlls` go next to the exe: Windows looks
+## there for what the exe, the plugins and the QML modules import.
+needs! = |settings, target, options| {
+	qt = settings.qt
+	tools = msvc_tools!(qt)?
+	qml = app_qml_dir!(target)?
+	{ modules, not_in_qt } = qml_modules!(settings, qml.dir)?
+	module_dlls = modules.join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| "${qml_module.dir}\\${file}"))
+	var $plugins = []
+	var $dlls = []
+	var $settled = Bool.False
+	while !$settled {
+		$dlls = dll_closure!(qt, tools, [target.exe].concat(module_dlls).concat($plugins.map(|plugin| "${qt_plugins(qt)}\\${plugin}")))?
+		plugins = plugins_for!(qt, $dlls.map(|dll| dll.name), options)?
+		$settled = plugins.len() == $plugins.len()
+		$plugins = plugins
+	}
+	Ok({ tools, qml, modules, not_in_qt, plugins: $plugins, dlls: $dlls })
+}
+
+no_options = { no_ffmpeg: Bool.False, console: Bool.False }
+
+# ---- build: the exe in <app>\build starts by itself on this computer ----
+
+same_file! = |a, b|
+	exists!(b)
+	and Path.size_in_bytes!(Path.utf8(a)) == Path.size_in_bytes!(Path.utf8(b))
+	and Path.time_modified!(Path.utf8(a)).map_ok(|time| time.to_nanos_since_epoch()) == Path.time_modified!(Path.utf8(b)).map_ok(|time| time.to_nanos_since_epoch())
+
+## A hard link to `source`, or a copy where a link can't be (another drive).
+## What is there is deleted first, never written to: it may be a link to Qt's
+## own file.
+link_or_copy! = |source, destination| {
+	if same_file!(source, destination) return Ok({})
+	if exists!(destination) Path.delete!(Path.utf8(destination))?
+	match Path.hard_link!(Path.utf8(source), Path.utf8(destination)) {
+		Ok({}) => Ok({})
+		Err(_) => Path.copy!(Path.utf8(source), Path.utf8(destination))
+	}
+}
+
+dll_list = |dir| "${dir}\\qt-dlls.txt"
+
+## Puts the DLLs the exe needs next to it, so it starts without `roc-qt run`:
+## from Explorer, or a debugger. Plugins and QML modules stay in Qt's folders
+## (qt.conf). The list of what was placed, and what it was worked out from, is
+## kept: when nothing changed, nothing is done.
+place_dlls! = |settings, target| {
+	build_dir = "${target.dir}\\build"
+	qml = app_qml_dir!(target)?
+	host_time = Path.time_modified!(Path.utf8(host_lib(settings.root)))?.to_nanos_since_epoch().to_str()
+	key = "${settings.qt} ${host_time} ${Str.join_with(app_imports!(qml.dir)?, " ")}"
+	old = (Path.read_utf8!(Path.utf8(dll_list(build_dir))) ?? "").split_on("\n").keep_if(|line| !line.is_empty())
+	old_names = old.drop_first(1)
+	var $complete = old.first() == Ok(key)
+	for name in old_names {
+		if !exists!("${build_dir}\\${name}") {
+			$complete = Bool.False
+		}
+	}
+	if $complete return Ok({})
+	needs = needs!(settings, target, no_options)?
+	for dll in needs.dlls {
+		link_or_copy!(dll.path, "${build_dir}\\${dll.name}")?
+	}
+	names = needs.dlls.map(|dll| dll.name)
+	for name in old_names {
+		if !List.contains(names, name) and is_dll(name) and exists!("${build_dir}\\${name}") Path.delete!(Path.utf8("${build_dir}\\${name}"))?
+	}
+	Path.write_utf8!(Path.utf8(dll_list(build_dir)), Str.join_with([key].concat(names), "\n"))?
+	Stdout.line!("${target.exe} starts by itself: ${names.len().to_str()} DLLs are next to it (links to Qt's where possible)")?
+	Ok({})
+}
+
+# ---- package: a folder for another computer ----
+
+package_flags = ["--console", "--no-ffmpeg"]
+
+## `<app>\build\package\<name>`: the app, its files and the part of Qt it
+## needs, all as real copies. Then the packaged exe checks itself
+## (host/src/PackageCheck.h).
+package! = |settings, target, flags| {
+	if flags.any(|flag| !List.contains(package_flags, flag)) return Err(Usage)
+	options = { no_ffmpeg: List.contains(flags, "--no-ffmpeg"), console: List.contains(flags, "--console") }
+	qt = settings.qt
+	check_qml!(settings, target)?
+	build!(settings, target, "speed")?
+	types = "${target.dir}\\build\\roc.types.json"
+	if !exists!(types) return Err(NotFound("roc.types.json", "${target.dir}\\build"))
+	needs = needs!(settings, target, options)?
+
+	out = "${target.dir}\\build\\package\\${target.name}"
+	if exists!(out) Path.delete_all!(Path.utf8(out))?
+	Path.create_all!(Path.utf8(out))?
+	copy! = |from, to| Path.copy!(Path.utf8(from), Path.utf8(to))
+
+	exe = "${out}\\${target.name}.exe"
+	copy!(target.exe, exe)?
+	if !options.console {
+		# The linker Roc uses makes console programs. The entry point stays
+		# the same; only the header says it wants no console.
+		set = Cmd.new(OsStr.from_str(needs.tools.editbin)).args(["/NOLOGO", "/SUBSYSTEM:WINDOWS", OsStr.from_str(exe)]).run!()?
+		if set.status != Exited(0) return Err(ChildFailed("editbin /SUBSYSTEM:WINDOWS: ${set.stdout_utf8_lossy()}", Str.inspect(set.status)))
+	}
+	copy!(types, "${out}\\roc.types.json")?
+	Path.copy_dir!(Path.utf8(needs.qml.dir), Path.utf8("${out}\\${needs.qml.folder}"))?
+	if exists!("${target.dir}\\schema.sql") copy!("${target.dir}\\schema.sql", "${out}\\schema.sql")?
+	if exists!("${target.dir}\\assets") Path.copy_dir!(Path.utf8("${target.dir}\\assets"), Path.utf8("${out}\\assets"))?
+
+	for dll in needs.dlls {
+		copy!(dll.path, "${out}\\${dll.name}")?
+	}
+	for plugin in needs.plugins {
+		Path.create_all!(Path.utf8("${out}\\qt\\plugins\\${parent_dir(plugin)}"))?
+		copy!("${qt_plugins(qt)}\\${plugin}", "${out}\\qt\\plugins\\${plugin}")?
+	}
+	for qml_module in needs.modules {
+		for file in qml_module.files {
+			to = "${out}\\qt\\qml\\${qml_module.relative}\\${file}"
+			Path.create_all!(Path.utf8(parent_dir(to)))?
+			copy!("${qml_module.dir}\\${file}", to)?
+		}
+	}
+	# From the exe's folder, wherever that is.
+	Path.write_utf8!(Path.utf8("${out}\\qt.conf"), "[Paths]\nPrefix = .\nPlugins = qt/plugins\nQmlImports = qt/qml\n")?
+
+	licences = licences!(qt, needs)?
+	Path.write_utf8!(Path.utf8("${out}\\THIRD-PARTY-LICENSES.txt"), licence_text(target.name, licences))?
+
+	files = files_under!(out, "")?
+	no_paths_of_this_computer!(settings, target, out, files)?
+	if !needs.not_in_qt.is_empty() Stdout.line!("QML modules that aren't in Qt's folder (fine if the app or the host provides them): ${Str.join_with(needs.not_in_qt, ", ")}")?
+	check_package!(exe)?
+
+	var $bytes = 0
+	for file in files {
+		$bytes = $bytes + Path.size_in_bytes!(Path.utf8("${out}\\${file}"))?
+	}
+	Stdout.line!("")?
+	Stdout.line!("Packaged ${target.name}: ${out}")?
+	Stdout.line!("${megabytes($bytes)} MB in ${files.len().to_str()} files. Zip the folder; on another Windows x64 computer, unzip and start ${target.name}.exe.")?
+	Stdout.line!(licence_summary(licences))?
+	Ok({})
+}
+
+megabytes = |bytes| ((bytes + 524288) // 1048576).to_str()
+
+## Text files of the package, and the exe, must not name folders of this computer.
+no_paths_of_this_computer! = |settings, target, out, files| {
+	home = env_or!("USERPROFILE", settings.root)
+	places = [home, settings.root, settings.qt, target.dir].join_map(|place| [place, place.replace_each("\\", "/"), place.replace_each("\\", "\\\\")])
+	ours = files.keep_if(|file| !file.starts_with("qt\\") and !(is_dll(file)))
+	var $found = []
+	for file in ours {
+		text = Str.from_utf8_lossy(Path.read_bytes!(Path.utf8("${out}\\${file}"))?)
+		if places.any(|place| text.contains(place)) {
+			$found = $found.append(file)
+		}
+	}
+	if $found.is_empty() Ok({}) else Err(PathsOfThisComputer($found))
+}
+
+## Starts the packaged exe as another computer would: only Windows on PATH, no
+## Qt or roc-qt variables, another working directory.
+check_package! = |exe| {
+	root = env_or!("SystemRoot", "C:\\Windows")
+	var $env = [("PATH", "${root}\\System32;${root}"), ("QT_QPA_PLATFORM", "offscreen")]
+	for name in ["SystemRoot", "SystemDrive", "windir", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "ProgramData"] {
+		match Env.var_str!(OsStr.from_str(name)) {
+			Ok(value) => {
+				$env = $env.append((name, value))
+			}
+			Err(_) => {}
+		}
+	}
+	ran = Cmd.new(OsStr.from_str(exe))
+		.args(["--roc-qt-check"])
+		.clear_envs()
+		.envs(to_os($env))
+		.cwd(Path.utf8(env_or!("TEMP", root)))
+		.timeout(Duration.seconds(120))
+		.run!()?
+	report = ran.stdout_utf8_lossy()
+	Stdout.line!(report.trim())?
+	if ran.status == Exited(0) and report.contains("layout:   package") Ok({}) else Err(PackageCheckFailed(Str.inspect(ran.status)))
+}
+
+# ---- licences of what a package contains ----
+
+## Qt's own record of each file's licence (SPDX, lib\qt6\sbom).
+spdx_licences = |text|
+	text.split_on("\nFileName: ").drop_first(1).keep_if(|section| is_dll((section.split_first("\n") ?? { before: "", after: "" }).before.trim())).map(
+		|section| {
+			{ before: file, after } = section.split_first("\n") ?? { before: "", after: "" }
+			licence = match after.split_first("LicenseConcluded: ") {
+				Ok(found) => (found.after.split_first("\n") ?? { before: found.after, after: "" }).before.trim()
+				Err(_) => ""
+			}
+			{ file: lower(file_name(file.trim())), from: "Qt", licence }
+		},
+	)
+
+expect spdx_licences("x\nFileName: ./lib/qt6/bin/Qt6Graphs.dll\nSPDXID: a\nLicenseConcluded: LicenseRef-Qt-Commercial OR GPL-3.0-only\nFileName: ./x.lib\nLicenseConcluded: MIT\n") == [{ file: "qt6graphs.dll", from: "Qt", licence: "LicenseRef-Qt-Commercial OR GPL-3.0-only" }]
+
+## conda's record of a package: its DLLs with the package's licence.
+conda_licences = |json| {
+	from = "${json_str(json, "name")} ${json_str(json, "version")} (conda-forge)"
+	licence = json_str(json, "license")
+	listed = match json.split_first("\"files\": [") {
+		Ok({ after, .. }) => (after.split_first("]") ?? { before: "", after: "" }).before
+		Err(_) => ""
+	}
+	listed.split_on("\"").keep_if(|part| is_dll(part) and part.contains("/")).map(|part| { file: lower(file_name(part)), from, licence })
+}
+
+expect conda_licences("{\n \"files\": [\n  \"Library/bin/icuuc78.dll\",\n  \"Library/bin/x.exe\"\n ],\n \"license\": \"MIT\",\n \"name\": \"icu\",\n \"version\": \"78.3\"\n}") == [{ file: "icuuc78.dll", from: "icu 78.3 (conda-forge)", licence: "MIT" }]
+
+## The licence of every DLL of the package, as the Qt install records it: Qt's
+## SBOM first (it knows each module), then the conda package the file is from.
+licences! = |qt, needs| {
+	var $known = []
+	sbom = "${qt}\\lib\\qt6\\sbom"
+	if exists!(sbom) {
+		for name in names_in!(sbom)?.keep_if(|name| name.ends_with(".spdx")) {
+			$known = $known.concat(spdx_licences(Path.read_utf8!(Path.utf8("${sbom}\\${name}"))?))
+		}
+	}
+	conda = "${parent_dir(qt)}\\conda-meta"
+	if exists!(conda) {
+		for name in names_in!(conda)?.keep_if(|name| name.ends_with(".json")) {
+			$known = $known.concat(conda_licences(Path.read_utf8!(Path.utf8("${conda}\\${name}"))?))
+		}
+	}
+	shipped = needs.dlls.map(|dll| dll.name)
+		.concat(needs.plugins.map(|plugin| "qt\\plugins\\${plugin}"))
+		.concat(needs.modules.join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| "qt\\qml\\${qml_module.relative}\\${file}")))
+	Ok(
+		shipped.map(
+			|path| {
+				key = lower(file_name(path))
+				match $known.find_first(|entry| entry.file == key) {
+					Ok(entry) => { file: path, from: entry.from, licence: entry.licence }
+					Err(_) => if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
+				}
+			},
+		),
+	)
+}
+
+## Which choice a licence expression leaves, once Qt's commercial licence is
+## left out: `Gpl` when every remaining option includes the GPL itself.
+licence_kind = |licence| {
+	options = licence.split_on(" OR ").keep_if(|option| !option.contains("Qt-Commercial"))
+	if licence.is_empty() {
+		Unknown
+	} else if licence.starts_with("Microsoft") or options.any(|option| !option.contains("GPL")) {
+		Other
+	} else if options.any(|option| !option.replace_each("LGPL", "").contains("GPL")) {
+		Lgpl
+	} else {
+		Gpl
+	}
+}
+
+expect licence_kind("LicenseRef-Qt-Commercial OR GPL-3.0-only") == Gpl
+expect licence_kind("LicenseRef-Qt-Commercial OR LGPL-3.0-only OR GPL-2.0-only OR GPL-3.0-only") == Lgpl
+expect licence_kind("GPL-2.0-or-later") == Gpl
+expect licence_kind("LGPL-2.1-or-later") == Lgpl
+expect licence_kind("MIT") == Other
+expect licence_kind("") == Unknown
+
+of_kind = |licences, kind| licences.keep_if(|entry| licence_kind(entry.licence) == kind)
+
+licence_summary = |licences| {
+	gpl = of_kind(licences, Gpl).map(|entry| file_name(entry.file))
+	gpl_line = if gpl.is_empty() "none GPL-only" else "${gpl.len().to_str()} GPL-only (${Str.join_with(gpl, ", ")}): giving this package away puts the whole app under the GPL"
+	"Licences: ${of_kind(licences, Lgpl).len().to_str()} DLLs under the LGPL, ${gpl_line}. Read THIRD-PARTY-LICENSES.txt in the folder before you give it to anyone."
+}
+
+## The files of each origin and licence together.
+by_origin = |entries| {
+	label = |entry| "${entry.from}: ${if entry.licence.is_empty() "not recorded" else entry.licence}"
+	var $labels = []
+	for entry in entries {
+		if !List.contains($labels, label(entry)) {
+			$labels = $labels.append(label(entry))
+		}
+	}
+	$labels.map(|origin| "  ${origin}\n${Str.join_with(entries.keep_if(|entry| label(entry) == origin).map(|entry| "      ${entry.file}"), "\n")}")
+}
+
+licence_text = |name, licences| {
+	section = |title, kind| {
+		entries = of_kind(licences, kind)
+		if entries.is_empty() "" else "${title}\n\n${Str.join_with(by_origin(entries), "\n")}\n\n"
+	}
+	Str.join_with(
+		[
+			"Licences of what is in this folder besides ${name} itself\n",
+			"`roc-qt package` made this list from what the Qt install records: Qt's SBOM",
+			"files (lib\\qt6\\sbom) and the conda package each DLL came from (conda-meta).",
+			"It is a list of facts to check, not legal advice. The licence texts are not",
+			"in this folder: add them before you give it to anyone.\n\n",
+			section("GPL ONLY. No LGPL option: whoever gives these files away has to offer the whole\napp, its own source included, under the GPL. For Qt's modules a commercial Qt\nlicence is the other way; for ffmpeg, `roc-qt package --no-ffmpeg`.", Gpl),
+			section("LGPL (Qt also offers the GPL or a commercial licence). Giving these away asks you to:\nsay that the app uses them and under which licence, include the licence text,\nsay where their source is, and let the receiver replace them with their own\nbuild. They are separate DLLs here, so replacing them works.", Lgpl),
+			section("Other licences. Most ask for their text and copyright notice to come along.", Other),
+			section("Not recorded by the Qt install: find out before you give these away.", Unknown),
+		],
+		"\n",
+	)
+}

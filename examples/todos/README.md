@@ -20,3 +20,11 @@ slots.send!(todos, Changed({ id, done }))
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
 of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects
 of their own are worth it when rows have a life of their own, such as loading or a timer.
+
+## Running it
+
+    roc cli/roc-qt.roc -- dev examples/todos
+    roc cli/roc-qt.roc -- package examples/todos
+
+`package` makes `examples\todos\build\package\todos\`, a folder that runs on a Windows computer
+without Qt; see [the main README](../../README.md#giving-an-app-to-someone-package).

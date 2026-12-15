@@ -15,6 +15,7 @@
 #include <QQmlError>
 #include <QSqlError>
 #include <QSqlQuery>
+#include <QStandardPaths>
 #include <QTimer>
 #include <QUrl>
 #include <QWindow>
@@ -116,8 +117,17 @@ Host::~Host()
     g_host = nullptr;
 }
 
-QString Host::resolveQml(const QString &path, QDir &baseDir) const
+QString Host::resolveQml(const QString &path, QDir &baseDir)
 {
+    // A packaged app (`roc-qt package`) has its QML next to the exe and no
+    // source there: then nothing else counts, so it runs the same from any
+    // working directory.
+    const QDir exe(QCoreApplication::applicationDirPath());
+    m_packaged = QFileInfo::exists(exe.filePath(path)) && !QFileInfo::exists(exe.filePath("main.roc"));
+    if (m_packaged) {
+        baseDir = exe;
+        return exe.absoluteFilePath(path);
+    }
     // The app names its QML relative to the project (`qml/Main.qml`): try
     // ROC_QT_PROJECT, the working directory, then the executable's directory
     // and its parents.
@@ -147,9 +157,53 @@ QString Host::filePath(const QString &path) const
     return url.isLocalFile() ? url.toLocalFile() : m_projectDir.absoluteFilePath(path);
 }
 
+// In development the database is next to the app. A packaged app's folder may
+// be read-only (Program Files), so its database is in the user's local app
+// data: %LOCALAPPDATA%\<exe name>\roc_qt.sqlite.
+QString Host::databaseFile() const
+{
+    if (qEnvironmentVariableIsSet("ROC_QT_SQLITE"))
+        return qEnvironmentVariable("ROC_QT_SQLITE");
+    QDir dir = m_projectDir;
+    if (!m_dataDir.isEmpty())
+        dir = QDir(m_dataDir);
+    else if (m_packaged)
+        dir = QDir(QStandardPaths::writableLocation(QStandardPaths::AppLocalDataLocation));
+    if (!dir.mkpath("."))
+        qWarning("roc-qt: cannot create %s", qPrintable(QDir::toNativeSeparators(dir.absolutePath())));
+    return dir.filePath("roc_qt.sqlite");
+}
+
+QStringList Host::objectSummaries() const
+{
+    QStringList lines;
+    for (const Exposed &exposed : m_objects) {
+        if (exposed.group) {
+            lines.append(QString("%1: a group of %2").arg(exposed.group->modelName()).arg(exposed.group->count()));
+            continue;
+        }
+        const RocObject *object = exposed.object.get();
+        QStringList props;
+        for (const QString &prop : object->propNames()) {
+            const RocListModel *model = object->model(prop);
+            const QVariant value = object->property(prop.toUtf8());
+            QString text = model ? QString("%1 rows").arg(model->count()) : value.toString();
+            if (!model && value.typeId() == QMetaType::QString)
+                text = '"' + text + '"';
+            else if (!model && !value.canConvert<QString>())
+                text = value.typeName();
+            props.append(prop + " = " + (text.size() > 40 ? text.left(40) + "..." : text));
+        }
+        lines.append(QString("%1: %2 (%3 slot methods)")
+                         .arg(object->name(), props.join(", "))
+                         .arg(object->slotMethods().size()));
+    }
+    return lines;
+}
+
 void Host::openDatabase()
 {
-    const QString path = qEnvironmentVariable("ROC_QT_SQLITE", m_projectDir.filePath("roc_qt.sqlite"));
+    const QString path = databaseFile();
     m_db = QSqlDatabase::addDatabase("QSQLITE");
     m_db.setDatabaseName(path);
     if (!m_db.open()) {
@@ -467,15 +521,17 @@ bool Host::findQml(const QString &path)
 
 // The type information next to the executable (a built app), or in the
 // project's build folder (dev).
-void Host::addTypes(Described &described) const
+void Host::addTypes(Described &described)
 {
     QHash<QString, ObjectTypes> types;
+    m_typesFound = false;
     for (const QDir &dir : {QDir(QCoreApplication::applicationDirPath()), QDir(m_projectDir.filePath("build"))}) {
         QFile file(dir.filePath(TypeInfoFile));
         if (!file.open(QIODevice::ReadOnly))
             continue;
         for (const QJsonValue &object : QJsonDocument::fromJson(file.readAll())["objects"].toArray())
             types.insert(object["object"].toString(), ObjectTypes::fromJson(object.toObject()));
+        m_typesFound = true;
         break;
     }
     resolveRowNames(types);

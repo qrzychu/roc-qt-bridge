@@ -12,6 +12,15 @@ unchanged. They are under the Universal Permissive License, see
 
     roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/counter
 
+Each app, with hot reload, and as a folder that runs on a Windows computer without Qt
+(`<app>\build\package\<name>\`, see [the main README](../../README.md#giving-an-app-to-someone-package)):
+
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/counter
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/counter
+
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/database-browser
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/database-browser
+
 | App | Here | What roc-qt would need first |
 | --- | --- | --- |
 | [counter](counter) | done | |

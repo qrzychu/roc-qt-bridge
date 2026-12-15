@@ -4,9 +4,12 @@
 #include <QQmlApplicationEngine>
 
 #include "Host.h"
+#include "PackageCheck.h"
 
 int main(int argc, char **argv)
 {
+    if (argc > 1 && qstrcmp(argv[1], "--roc-qt-check") == 0)
+        return packageCheck(argc, argv);
     QGuiApplication app(argc, argv);
     QQmlApplicationEngine engine;
     Host host(engine);

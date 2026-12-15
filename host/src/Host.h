@@ -79,6 +79,17 @@ public:
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 
+    // Made by `roc-qt package`: the app's files are next to the exe.
+    bool packaged() const { return m_packaged; }
+    // Where the app's own database is, or will be made.
+    QString databaseFile() const;
+    // Keep the database in `dir` instead (the package check uses a temporary folder).
+    void setDataDir(const QString &dir) { m_dataDir = dir; }
+    // Whether roc.types.json was found.
+    bool typesFound() const { return m_typesFound; }
+    // One line per Roc object, with the values of its props.
+    QStringList objectSummaries() const;
+
 private:
     struct ObjectInfo
     {
@@ -125,9 +136,9 @@ private:
     QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
-    QString resolveQml(const QString &path, QDir &baseDir) const;
+    QString resolveQml(const QString &path, QDir &baseDir);
     bool findQml(const QString &path);
-    void addTypes(Described &described) const;
+    void addTypes(Described &described);
     bool writeTypes() const;
     void openDatabase();
 
@@ -146,6 +157,9 @@ private:
     QPointer<QObject> m_root;
     QRect m_geometry; // of the last root window, kept across QML reloads
     bool m_dev = false;
+    bool m_packaged = false;
+    bool m_typesFound = false;
+    QString m_dataDir;
     // Set by `roc-qt run/dev/types` (ROC_QT_TYPES): the type file to keep up to
     // date for the QML tools. Empty for a shipped app.
     const QString m_typesFile = qEnvironmentVariable("ROC_QT_TYPES");

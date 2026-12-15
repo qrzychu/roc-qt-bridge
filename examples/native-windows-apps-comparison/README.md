@@ -35,5 +35,5 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
 | graphics | | drawing from Roc |
 | [shaders](shaders) | done, except uncapped rendering | |
-| device-configurator | | serial ports and USB devices |
-| terminal-workspace | | a terminal (Windows pseudoconsole) |
+| [device-configurator](device-configurator) | done with simulated devices; the real connection has never been tried with hardware | |
+| [terminal-workspace](terminal-workspace) | done; only run with Command Prompt so far, not PowerShell or WSL | |

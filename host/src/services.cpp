@@ -2,6 +2,8 @@
 #include "Clipboard.h"
 #include "Files.h"
 #include "Http.h"
+#include "Devices.h"
+#include "Pty.h"
 #include "Service.h"
 #include "Tcp.h"
 #include "Telemetry.h"
@@ -18,5 +20,9 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makeTcp();
     if (name == "telemetry")
         return makeTelemetry();
+    if (name == "devices")
+        return makeDevices();
+    if (name == "pty")
+        return makePty();
     return nullptr;
 }

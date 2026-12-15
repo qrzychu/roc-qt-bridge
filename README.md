@@ -332,6 +332,10 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **https and TLS** use Windows' own (Schannel), and trust what Windows trusts. An app that runs
   without Qt installed needs `Qt6Network.dll` and Qt's plugin `tls/qschannelbackend.dll`; OpenSSL
   and its plugin aren't needed.
+  `Pty.start!` runs a program, such as a shell, in a Windows pseudoconsole: its output comes as messages `PtyEvent`,
+  and it ends with the app at the latest. See `examples/native-windows-apps-comparison/terminal-workspace`.
+  `Devices.watch!` lists serial ports and HID devices, and `Devices.open!` and `Devices.run!` use one. That part has
+  never been tried with hardware. See `examples/native-windows-apps-comparison/device-configurator`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

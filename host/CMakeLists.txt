@@ -46,6 +46,10 @@ set(HOST_SOURCES
     src/Tcp.h
     src/Telemetry.cpp
     src/Telemetry.h
+    src/Devices.cpp
+    src/Devices.h
+    src/Pty.cpp
+    src/Pty.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/RocGroup.cpp
@@ -83,6 +87,7 @@ set_target_properties(host PROPERTIES
 # MSVC CRT and Windows SDK import libraries, from the vcvars environment (LIB).
 set(SYSTEM_LIBS msvcrt.lib vcruntime.lib msvcprt.lib ucrt.lib oldnames.lib
     kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib dxgi.lib iphlpapi.lib pdh.lib)
+    kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib cfgmgr32.lib hid.lib)
 set(LIB_SEARCH_DIRS $ENV{LIB})
 set(COPY_COMMANDS)
 foreach(lib IN LISTS SYSTEM_LIBS)
@@ -129,5 +134,5 @@ add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/D
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
 target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
-target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql dxgi iphlpapi pdh)
+target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql dxgi iphlpapi pdh cfgmgr32 hid)
 set_target_properties(roc_qt_dev PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${DEV_TARGET_DIR}")

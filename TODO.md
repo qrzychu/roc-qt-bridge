@@ -34,6 +34,10 @@ the slot in `QueryDone({ id, answer }) =>` to `QueryDon` and run `roc check --no
 The same mistake in a small app gives the right error ("This match expression doesn't cover all
 possible cases", missing `QueryDone(_)`).
 
+Also, with other fault addresses, for a correct `match` in `terminal-workspace/main.roc` as long as the type of a
+field in another slot (`Resize({ columns, rows })`) stayed open. Two things got around it: moving the body of the
+large slot to a function of its own, and an annotation for the open type.
+
 - [ ] Make it smaller, check whether it is known, and report it
 
 ## Linux

@@ -180,10 +180,19 @@ void answer(const Reply &reply, const Reply::Fill &fill)
 class Watch : public QObject
 {
 public:
-    Watch(const QString &path, std::function<void()> changed) : m_path(path), m_changed(std::move(changed)), m_files(this), m_delay(this)
+    // What a file looks like now, to see later whether it changed.
+    static QString stamp(const QString &path)
+    {
+        const QFileInfo info(path);
+        return info.exists() ? QString("%1 %2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()) : QString();
+    }
+
+    // `before`: the stamp from when watching was asked for. This starts a little
+    // later, in another thread, and a change in between counts too.
+    Watch(const QString &path, const QString &before, std::function<void()> changed) : m_path(path), m_changed(std::move(changed)), m_files(this), m_delay(this)
     {
         m_folder = QFileInfo(path).isDir();
-        m_last = stamp();
+        m_last = before;
         m_delay.setSingleShot(true);
         m_delay.setInterval(100);
         connect(&m_files, &QFileSystemWatcher::fileChanged, this, [this] { m_delay.start(); });
@@ -192,6 +201,8 @@ public:
         if (!m_folder)
             m_files.addPath(QFileInfo(path).absolutePath());
         watchPath();
+        if (!m_folder)
+            m_delay.start();
     }
 
 private:
@@ -200,15 +211,10 @@ private:
         if (QFileInfo::exists(m_path) && !m_files.files().contains(m_path) && !m_files.directories().contains(m_path))
             m_files.addPath(m_path);
     }
-    QString stamp() const
-    {
-        const QFileInfo info(m_path);
-        return info.exists() ? QString("%1 %2").arg(info.size()).arg(info.lastModified().toMSecsSinceEpoch()) : QString();
-    }
     void check()
     {
         watchPath(); // forgotten when the file was replaced
-        const QString now = stamp();
+        const QString now = stamp(m_path);
         if (!m_folder && now == m_last)
             return; // something else in the folder
         m_last = now;
@@ -289,8 +295,8 @@ private:
             QObject::connect(&m_watchThread, &QThread::finished, m_watches, &QObject::deleteLater);
             m_watchThread.start();
         }
-        QMetaObject::invokeMethod(m_watches, [=, watches = m_watches] {
-            auto *watch = new Watch(path, [=] { answer(reply, [path](qtvalue::Builder &out) { out.add(qtvalue::Str, path); }); });
+        QMetaObject::invokeMethod(m_watches, [=, before = Watch::stamp(path), watches = m_watches] {
+            auto *watch = new Watch(path, before, [=] { answer(reply, [path](qtvalue::Builder &out) { out.add(qtvalue::Str, path); }); });
             watch->setObjectName(QString::number(id));
             watch->setParent(watches);
         });

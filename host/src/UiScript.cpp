@@ -89,7 +89,7 @@ private:
             for (++m_pos; m_pos < m_text.size() && m_text[m_pos] != '"'; ++m_pos) {
                 if (m_text[m_pos] == '\\' && m_pos + 1 < m_text.size()) {
                     ++m_pos;
-                    spec.text += m_text[m_pos] == 'n' ? QChar('\n') : m_text[m_pos];
+                    spec.text += m_text[m_pos] == 'n' ? QChar('\n') : m_text[m_pos] == 'r' ? QChar('\r') : m_text[m_pos];
                 } else {
                     spec.text += m_text[m_pos];
                 }

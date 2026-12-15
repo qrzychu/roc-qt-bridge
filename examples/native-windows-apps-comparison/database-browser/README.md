@@ -38,6 +38,3 @@ out of the handlers; here a handler does them itself.
 | Saved queries | in the app's own database | the same |
 | Time limit for a query | none, only Cancel | one minute |
 | Sample | 5,000 events | 50,000 events |
-
-The export always asks for a file name, as in the original, but the tests don't cover it: they
-can't use the system's file dialog.

@@ -72,3 +72,14 @@
     (click (button "Saved queries"))
     (click (button "Remove"))
     (expect-visible (text "No saved queries yet."))))
+
+(test "the page as a CSV file"
+  (steps
+    (expect-visible (text "1–200"))
+    (click (button "Typed values"))
+    (click (button "Run"))
+    (expect-visible (text "London"))
+    (save-file-at "results.csv")
+    (click (button "Export CSV"))
+    (expect-visible (text "status: Exported 1 rows"))
+    (expect-file "results.csv" "missing,count,ratio,city,trace\r\nNULL,42,1.25,London,X'00CAFE'\r\n")))

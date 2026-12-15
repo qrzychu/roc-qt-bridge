@@ -136,6 +136,13 @@
     (expect-absent (button "Dismiss"))
     (expect-visible (text "Read the guide."))))
 
+(test "the app can close during a request"
+  (steps
+    (click (button "Fetch"))
+    (expect-request 1)))
+
+; Last, because the tests after these would run the changed app.
+
 (test "a request goes on through a hot reload that keeps the state"
   (steps
     (stub-http "guide" :url "https://example.test/guide" :body "Read the guide.")
@@ -154,8 +161,3 @@
     (edit-file "main.roc" "details: \"\"," "details: \"\", new: 1.U64,")
     (expect-cancelled 1)
     (expect-visible (text "No response yet"))))
-
-(test "the app can close during a request"
-  (steps
-    (click (button "Fetch"))
-    (expect-request 1)))

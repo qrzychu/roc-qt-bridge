@@ -34,161 +34,177 @@ ApplicationWindow {
         Accessible.name: "status bar: " + text
     }
 
-    ColumnLayout {
+    // Scrolls only if the window is too small.
+    ScrollView {
+        id: scroll
         anchors.fill: parent
         anchors.margins: 16
         anchors.bottomMargin: 0
-        spacing: 12
+        contentWidth: availableWidth
+        contentHeight: page.height
 
-        RowLayout {
-            Label {
-                Layout.fillWidth: true
-                text: "HTTP"
-                font { pixelSize: 24; weight: Font.DemiBold }
-            }
-            Badge { text: HttpClient.badge; tone: HttpClient.tone; dark: window.dark }
-        }
+        ColumnLayout {
+            id: page
+            width: scroll.availableWidth
+            height: Math.max(implicitHeight, scroll.availableHeight)
+            spacing: 12
 
-        Card {
-            Layout.fillWidth: true
-            implicitHeight: request.implicitHeight + 24
-            ColumnLayout {
-                id: request
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
-                spacing: 8
-                TextField {
-                    Layout.fillWidth: true
-                    placeholderText: "https://example.com"
-                    Accessible.name: "URL"
-                    text: HttpClient.url
-                    onTextEdited: HttpClient.url = text
-                    onAccepted: HttpClient.fetch()
-                }
-                RowLayout {
-                    Button { text: "Fetch"; highlighted: true; enabled: HttpClient.can_fetch; onClicked: HttpClient.fetch() }
-                    Button { text: "Cancel"; enabled: HttpClient.fetching; onClicked: HttpClient.cancel() }
-                    ProgressBar {
-                        Layout.fillWidth: true
-                        Layout.leftMargin: 8
-                        Accessible.name: "Request progress"
-                        indeterminate: HttpClient.fetching
-                    }
-                }
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            implicitHeight: problem.implicitHeight + 12
-            visible: HttpClient.problem !== ""
-            color: window.dark ? "#442726" : "#fde7e9"
             RowLayout {
-                id: problem
-                anchors { left: parent.left; right: parent.right; leftMargin: 12; rightMargin: 4; verticalCenter: parent.verticalCenter }
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: HttpClient.problem }
-                Button { flat: true; text: "Dismiss"; onClicked: HttpClient.dismissProblem() }
-            }
-        }
-
-        Card {
-            Layout.fillWidth: true
-            Layout.fillHeight: true
-            ColumnLayout {
-                anchors.fill: parent
-                anchors.margins: 12
-                spacing: 8
-
-                Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: HttpClient.status }
                 Label {
                     Layout.fillWidth: true
-                    visible: text !== ""
-                    opacity: 0.7
-                    wrapMode: Text.Wrap
-                    text: HttpClient.metrics
+                    text: "HTTP"
+                    font { pixelSize: 24; weight: Font.DemiBold }
                 }
+                Badge { text: HttpClient.badge; tone: HttpClient.tone; dark: window.dark }
+            }
 
-                StackLayout {
-                    Layout.fillWidth: true
-                    Layout.fillHeight: true
-                    currentIndex: HttpClient.fetching ? 1 : HttpClient.empty ? 0 : 2
-
-                    ColumnLayout {
-                        Item { Layout.fillHeight: true }
-                        Label { Layout.alignment: Qt.AlignHCenter; text: "No response yet"; font.weight: Font.DemiBold }
-                        Button {
-                            Layout.alignment: Qt.AlignHCenter
-                            flat: true
-                            text: "Fetch example.com"
-                            onClicked: HttpClient.fetchExample()
-                        }
-                        Item { Layout.fillHeight: true }
+            Card {
+                Layout.fillWidth: true
+                implicitHeight: request.implicitHeight + 24
+                ColumnLayout {
+                    id: request
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 12 }
+                    spacing: 8
+                    TextField {
+                        Layout.fillWidth: true
+                        placeholderText: "https://example.com"
+                        Accessible.name: "URL"
+                        text: HttpClient.url
+                        onTextEdited: HttpClient.url = text
+                        onAccepted: HttpClient.fetch()
                     }
-                    ColumnLayout {
-                        Accessible.name: "Loading HTTP response"
-                        Repeater {
-                            model: [1, 1, 0.65]
-                            Rectangle {
-                                required property real modelData
-                                Layout.preferredWidth: parent.width * modelData
-                                implicitHeight: 14
-                                radius: 4
-                                color: window.faint
-                            }
-                        }
-                        Item { Layout.fillHeight: true }
-                    }
-                    ScrollView {
-                        id: response
-                        clip: true
-                        contentWidth: availableWidth
-                        Label {
-                            width: response.availableWidth
-                            text: HttpClient.body
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font.family: "Consolas"
+                    RowLayout {
+                        Button { text: "Fetch"; highlighted: true; enabled: HttpClient.can_fetch; onClicked: HttpClient.fetch() }
+                        Button { text: "Cancel"; enabled: HttpClient.fetching; onClicked: HttpClient.cancel() }
+                        ProgressBar {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: 8
+                            Accessible.name: "Request progress"
+                            indeterminate: HttpClient.fetching
                         }
                     }
-                }
-
-                RowLayout {
-                    Button {
-                        text: "Copy request details"
-                        enabled: HttpClient.details !== ""
-                        onClicked: HttpClient.copyDetails()
-                    }
-                    Label { Layout.fillWidth: true; elide: Text.ElideRight; opacity: 0.7; text: HttpClient.copied }
                 }
             }
-        }
 
-        Card {
-            Layout.fillWidth: true
-            implicitHeight: diagnostics.implicitHeight + 8
-            ColumnLayout {
-                id: diagnostics
-                anchors { left: parent.left; right: parent.right; top: parent.top; margins: 4 }
-                spacing: 0
-                Button {
-                    id: unfold
-                    flat: true
-                    checkable: true
-                    text: checked ? "Hide response headers" : "Show response headers"
+            Card {
+                Layout.fillWidth: true
+                implicitHeight: problem.implicitHeight + 12
+                visible: HttpClient.problem !== ""
+                color: window.dark ? "#442726" : "#fde7e9"
+                RowLayout {
+                    id: problem
+                    anchors { left: parent.left; right: parent.right; leftMargin: 12; rightMargin: 4; verticalCenter: parent.verticalCenter }
+                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: HttpClient.problem }
+                    Button { flat: true; text: "Dismiss"; onClicked: HttpClient.dismissProblem() }
                 }
-                ListView {
-                    Layout.fillWidth: true
-                    Layout.preferredHeight: 110
-                    Layout.margins: 8
-                    visible: unfold.checked
-                    clip: true
-                    model: HttpClient.headers
-                    ScrollBar.vertical: ScrollBar { }
-                    delegate: Label {
-                        required property string modelData
-                        width: ListView.view.width
-                        elide: Text.ElideRight
-                        textFormat: Text.PlainText
-                        text: modelData
+            }
+
+            Card {
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                implicitHeight: answer.implicitHeight + 24
+                Layout.minimumHeight: implicitHeight
+                ColumnLayout {
+                    id: answer
+                    anchors.fill: parent
+                    anchors.margins: 12
+                    spacing: 8
+
+                    Label { Layout.fillWidth: true; wrapMode: Text.Wrap; text: HttpClient.status }
+                    Label {
+                        Layout.fillWidth: true
+                        visible: text !== ""
+                        opacity: 0.7
+                        wrapMode: Text.Wrap
+                        text: HttpClient.metrics
+                    }
+
+                    StackLayout {
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.minimumHeight: 80
+                        currentIndex: HttpClient.fetching ? 1 : HttpClient.empty ? 0 : 2
+
+                        ColumnLayout {
+                            Item { Layout.fillHeight: true }
+                            Label { Layout.alignment: Qt.AlignHCenter; text: "No response yet"; font.weight: Font.DemiBold }
+                            Button {
+                                Layout.alignment: Qt.AlignHCenter
+                                flat: true
+                                text: "Fetch example.com"
+                                onClicked: HttpClient.fetchExample()
+                            }
+                            Item { Layout.fillHeight: true }
+                        }
+                        Column {
+                            id: loading
+                            spacing: 8
+                            Accessible.name: "Loading HTTP response"
+                            Repeater {
+                                model: [1, 1, 0.65]
+                                Rectangle {
+                                    required property real modelData
+                                    width: loading.width * modelData
+                                    height: 14
+                                    radius: 4
+                                    color: window.faint
+                                }
+                            }
+                        }
+                        ScrollView {
+                            id: response
+                            clip: true
+                            contentWidth: availableWidth
+                            Label {
+                                width: response.availableWidth
+                                text: HttpClient.body
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                font.family: "Consolas"
+                            }
+                        }
+                    }
+
+                    RowLayout {
+                        Button {
+                            text: "Copy request details"
+                            enabled: HttpClient.details !== ""
+                            onClicked: HttpClient.copyDetails()
+                        }
+                        Label { Layout.fillWidth: true; elide: Text.ElideRight; opacity: 0.7; text: HttpClient.copied }
+                    }
+                }
+            }
+
+            Card {
+                Layout.fillWidth: true
+                implicitHeight: diagnostics.implicitHeight + 8
+                ColumnLayout {
+                    id: diagnostics
+                    anchors { left: parent.left; right: parent.right; top: parent.top; margins: 4 }
+                    spacing: 0
+                    Button {
+                        id: unfold
+                        flat: true
+                        property bool open: false
+                        text: open ? "Hide response headers" : "Show response headers"
+                        onClicked: open = !open
+                    }
+                    ListView {
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: 110
+                        Layout.margins: 8
+                        visible: unfold.open
+                        clip: true
+                        model: HttpClient.headers
+                        ScrollBar.vertical: ScrollBar { }
+                        delegate: Label {
+                            required property string modelData
+                            width: ListView.view.width
+                            elide: Text.ElideRight
+                            textFormat: Text.PlainText
+                            text: modelData
+                        }
                     }
                 }
             }

@@ -94,11 +94,14 @@ private:
     void failed(QAbstractSocket::SocketError error)
     {
         const QString message = m_socket.errorString();
-        if (error == QAbstractSocket::RemoteHostClosedError && m_open) {
-            // With TLS, the server says that it is done before it closes the
-            // connection; else someone may have cut it. Schannel reports only
-            // the cut, OpenSSL both.
-            if (!m_tls || message == QSslSocket::tr("The TLS/SSL connection has been closed"))
+        // With TLS, the server says that it is done before it closes the
+        // connection; else someone may have cut it. Once it said so, Schannel
+        // closes our side, which may fail, and OpenSSL has a message for it.
+        const bool saidSo = m_open && m_tls
+            && (m_socket.state() == QAbstractSocket::ClosingState
+                || message == QSslSocket::tr("The TLS/SSL connection has been closed"));
+        if (saidSo || (m_open && error == QAbstractSocket::RemoteHostClosedError)) {
+            if (!m_tls || saidSo)
                 end([](auto &out) { out.tag("Closed", 0); });
             else
                 fail([](auto &out) { out.tag("Truncated", 0); });

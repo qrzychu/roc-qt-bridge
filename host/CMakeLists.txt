@@ -52,7 +52,7 @@ set(HOST_SOURCES
     src/generated/roc_platform_abi.h
 )
 
-add_library(host STATIC src/main.cpp src/static_app.cpp ${HOST_SOURCES})
+add_library(host STATIC src/main.cpp src/PackageCheck.cpp src/PackageCheck.h src/static_app.cpp ${HOST_SOURCES})
 target_include_directories(host PRIVATE src)
 # The generated ABI header has fields named `signals`; Qt's keyword macros
 # would rewrite them.

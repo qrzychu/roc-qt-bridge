@@ -39,6 +39,14 @@ struct SlotSpec
     bool operator==(const SlotSpec &) const = default;
 };
 
+// A prop QML may assign; the write is sent as the one-payload slot
+// `slot(value)`.
+struct WriteSpec
+{
+    QString prop; // e.g. "draft"
+    QString slot; // e.g. "SetDraft"
+};
+
 // The record rows of a list prop.
 struct RowSpec
 {
@@ -53,6 +61,9 @@ struct ObjectTypes
     QList<SlotSpec> slotSpecs;
     QList<SignalSpec> signalSpecs;
     QHash<QString, RowSpec> rows; // by list prop
+    // A prop is writable if there is a slot to set it: `SetDraft(Str)` for
+    // `draft : Str`, `SetMaxCount(U64)` for `max_count : U64`.
+    QList<WriteSpec> writeSpecs;
 
     static ObjectTypes fromJson(const QJsonObject &json);
 };

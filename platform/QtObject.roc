@@ -104,8 +104,10 @@ QtObject(state, props, msg, objs, signal, err) := {
 		),
 	}
 
-	## Let QML assign public props, for two-way bindings (validate as you
-	## type, sliders, checkboxes): `.with_writable([("draft", EditDraft(""))])`.
+	## Let QML assign public props through slots with names of their own. Usually
+	## this isn't needed: a slot `SetDraft(Str)` makes the prop `draft : Str`
+	## writable by itself. For two-way bindings (validate as you type, sliders,
+	## checkboxes): `.with_writable([("draft", EditDraft(""))])`.
 	## Each pair is a prop name and an example of the one-payload slot a write
 	## becomes, so `Todos.draft = text` in QML runs `EditDraft(text)` through
 	## the handler synchronously, before the assignment returns.

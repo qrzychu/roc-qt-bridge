@@ -47,7 +47,7 @@
    order.
 
 Writing a writable prop (`Todos.draft = text`) takes the same path. The
-WriteProperty metacall builds `Tag("EditDraft", 1), Str(text)` and calls
+WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls
 `Host::invoke`. If the prop then differs from the written value (Roc rejected
 or changed it), `applyChanges` emits `draftChanged()` as well. QML still
 shows what it wrote, and the bindings have to read Roc's value again.

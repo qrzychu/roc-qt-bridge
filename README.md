@@ -22,7 +22,7 @@ Each Roc object becomes a real `QObject` (`Counter`) with:
 - native list models for `List` props;
 - one Qt signal per signal declared with `with_signals`;
 - `send(tag, payload)` for slots;
-- writable props declared with `with_writable`, for two-way bindings.
+- writable props for two-way bindings, through slots like `SetDraft`.
 
 Roc diffs the props, and only changed fields cross into Qt. See
 [the native boundary](docs/native-boundary.md) for what crosses and why.
@@ -143,13 +143,14 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   (or `payload0`, `payload1`, ...). A slot returns the signals to emit. Tags
   that aren't known arrive as `rocSignal(name, payload)`. `roc-qt` finds the
   signals in the Roc types, so declaring them is optional.
-- **writable props** (`with_writable([("draft", EditDraft(""))])`): QML may
-  assign these props (`Todos.draft = text`). Each write runs the given
-  one-payload slot with the value, synchronously, so validation on every
+- **writable props**: a slot `SetDraft(Str)` makes the prop `draft : Str` writable
+  in QML (`max_count` goes with `SetMaxCount`). `Todos.draft = text` runs the slot
+  with the value, synchronously, so validation on every
   keystroke works: Roc can keep, change or reject the value. If the prop then
   differs from what QML wrote, the host emits `<prop>Changed()` anyway, and a
   binding such as `text: Todos.draft` shows Roc's value. List props can't be
-  writable. See `examples/todos`.
+  writable. For a slot with another name, use
+  `with_writable([("draft", EditDraft(""))])`. See `examples/todos`.
 - **effects**: slots run effects directly. `SQLite.execute!` runs against
   `roc_qt.sqlite` next to the app, after running `schema.sql` if present.
   `slots.trigger!` and `slots.trigger_other!` queue messages to objects.

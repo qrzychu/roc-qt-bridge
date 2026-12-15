@@ -12,8 +12,9 @@
 //   walked straight into Roc nodes
 // - a method per slot, if the slot union is known (TypeInfo.h): `toggle(id)`
 //   is `send("Toggle", id)`
-// - props declared with `QtObject.with_writable` are writable: `obj.draft = x`
-//   runs the slot `EditDraft(x)` synchronously, and the prop becomes whatever
+// - a prop `draft` with a slot `SetDraft` of the same type is writable (or one
+//   declared with `QtObject.with_writable`): `obj.draft = x` runs the slot
+//   `SetDraft(x)` synchronously, and the prop becomes whatever
 //   Roc made of it
 //
 // Roc diffs the props itself and sends only changed fields, by index, so
@@ -35,14 +36,6 @@
 #include "TypeInfo.h"
 
 class RocListModel;
-
-// A prop QML may assign (`QtObject.with_writable`); the write is sent as the
-// one-payload slot `slot(value)`.
-struct WriteSpec
-{
-    QString prop; // e.g. "draft"
-    QString slot; // e.g. "EditDraft"
-};
 
 class RocObject final : public QObject
 {

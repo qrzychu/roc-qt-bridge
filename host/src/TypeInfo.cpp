@@ -30,6 +30,17 @@ bool isQmlType(const QByteArray &name)
     return names.contains(name);
 }
 
+// "max_count" -> "SetMaxCount"
+QString setterOf(const QString &prop)
+{
+    QString name = "Set";
+    for (QString part : prop.split('_', Qt::SkipEmptyParts)) {
+        part[0] = part[0].toUpper();
+        name += part;
+    }
+    return name;
+}
+
 } // namespace
 
 QByteArray lowerFirst(QByteArray name)
@@ -57,6 +68,17 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
     }
     for (const QJsonValue &value : json["props"].toArray()) {
         const QJsonObject type = value["type"].toObject();
+        const QString prop = value["name"].toString();
+        const QString setter = setterOf(prop);
+        for (const QJsonValue &slot : json["slots"].toArray()) {
+            if (slot["name"].toString() != setter || type["k"].toString() == "list")
+                continue;
+            if (slot["payloads"].toArray() == QJsonArray{type})
+                types.writeSpecs.append({prop, setter});
+            else
+                qWarning("roc-qt: %s isn't writable: the slot %s takes something else than the prop's type",
+                         qPrintable(prop), qPrintable(setter));
+        }
         const QJsonObject row = type["of"].toObject();
         if (type["k"].toString() != "list" || row["k"].toString() != "record")
             continue;

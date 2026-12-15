@@ -55,10 +55,10 @@ initial = {
 update : TodosModel, _ -> TodosModel
 update = |model, slot|
 	match slot {
-		# What QML's `Todos.draft = text` turns into (see `with_writable`), so
+		# Makes the prop `draft` writable: QML's `Todos.draft = text` runs this, so
 		# the draft is validated on every keystroke. Over-long drafts are
 		# rejected: the state stays, and the text field snaps back.
-		EditDraft(text) => if text.to_utf8().len() > max_title { model } else { ..model, draft: text }
+		SetDraft(text) => if text.to_utf8().len() > max_title { model } else { ..model, draft: text }
 		Add =>
 			if can_add(model) {
 				{ items: model.items.append(Todo.new(model.next_id, model.draft.trim())), next_id: model.next_id + 1, draft: "" }
@@ -80,7 +80,6 @@ qt_todos = QtObject.create(Todos, "/todos")
 			can_add: can_add(model),
 		},
 	)
-	.with_writable([("draft", EditDraft(""))])
 	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
@@ -96,7 +95,7 @@ main = |{}|
 		.run()
 
 expect {
-	model = update(update(update(initial, EditDraft(" Docs ")), Add), Toggle(2))
+	model = update(update(update(initial, SetDraft(" Docs ")), Add), Toggle(2))
 	model.items.map(|todo| (todo.todo_id, todo.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
 }
 
@@ -105,13 +104,13 @@ expect Todo.new(1, "Docs").toggle().toggle() == Todo.new(1, "Docs")
 
 expect update(initial, ClearDone).items.map(|todo| todo.todo_id) == [2]
 expect update(initial, Add) == initial
-expect update(update(initial, EditDraft("Docs")), Add).draft == ""
+expect update(update(initial, SetDraft("Docs")), Add).draft == ""
 
 # A duplicate can't be added, and says why.
 expect {
-	model = update(initial, EditDraft("Hot reload"))
+	model = update(initial, SetDraft("Hot reload"))
 	draft_error(model) == "Already on the list" and update(model, Add).items == model.items
 }
 
 # Too long: rejected, the draft stays as it was.
-expect update(update(initial, EditDraft("ok")), EditDraft(Str.repeat("x", 41))).draft == "ok"
+expect update(update(initial, SetDraft("ok")), SetDraft(Str.repeat("x", 41))).draft == "ok"

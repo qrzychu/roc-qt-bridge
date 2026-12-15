@@ -443,6 +443,10 @@ void Host::addTypes(Described &described) const
             if (std::none_of(info.signalSpecs.cbegin(), info.signalSpecs.cend(),
                              [&](const SignalSpec &known) { return known.tag == spec.tag; }))
                 info.signalSpecs.append(spec);
+        for (const WriteSpec &spec : std::as_const(info.types.writeSpecs))
+            if (std::none_of(info.writeSpecs.cbegin(), info.writeSpecs.cend(),
+                             [&](const WriteSpec &known) { return known.prop == spec.prop; }))
+                info.writeSpecs.append(spec);
     }
 }
 

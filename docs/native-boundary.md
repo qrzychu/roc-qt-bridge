@@ -59,9 +59,9 @@ allocate.
   QObject with no JS helper layer. Roc's parser validates the message against
   the slot union. Unknown tags or payloads become typed `BadMessage` errors
   in Roc, so they are never silently ignored.
-- **Writable properties.** Props declared with `with_writable` get a WRITE
+- **Writable properties.** Props with a setter slot (`SetDraft`) get a WRITE
   accessor. `Todos.draft = text` (or a `Binding` to it) runs the slot
-  `EditDraft(text)` before the assignment returns. Qt 6's `QBindable` isn't
+  `SetDraft(text)` before the assignment returns. Qt 6's `QBindable` isn't
   needed: QML bindings work through the NOTIFY signals, and Roc stays the
   only source of the value.
 

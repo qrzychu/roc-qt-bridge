@@ -461,6 +461,23 @@ QtValue := [].{
 			Ok({ value: taken.value.to_f32_wrap(), rest: taken.rest })
 		}
 
+		## Fractions come as F64 (see `encode_dec`; QML has no decimal type), and
+		## Roc only turns those into a Dec through text.
+		parse_dec : Format, QtValue.Cursor -> Try({ value : Dec, rest : QtValue.Cursor }, [InvalidQtValue])
+		parse_dec = |_, cursor| {
+			n = QtValue.current(cursor)?
+			if n.kind == QtValue.kind_int {
+				Ok({ value: n.int.to_dec(), rest: QtValue.advance(cursor) })
+			} else if n.kind == QtValue.kind_float {
+				match Dec.from_str(QtValue.float_of(n).to_str()) {
+					Ok(value) => Ok({ value, rest: QtValue.advance(cursor) })
+					Err(_) => Err(InvalidQtValue)
+				}
+			} else {
+				Err(InvalidQtValue)
+			}
+		}
+
 		parse_list_start : Format, QtValue.Cursor -> Try([Counted({ len : U64, rest : QtValue.Cursor }), Uncounted(QtValue.Cursor)], [InvalidQtValue])
 		parse_list_start = |_, cursor| Ok(Uncounted(QtValue.expect_kind(cursor, QtValue.kind_list)?))
 
@@ -692,4 +709,18 @@ expect {
 expect {
 	same = QtValue.encode({ ratio: 0.5.F64, name: "x" })
 	QtValue.changed_fields(same, same) == []
+}
+
+# A bare number in an app's state is a Dec: it survives a round trip, and takes
+# whole and fractional numbers from QML.
+expect {
+	parsed : Try({ count : Dec }, _)
+	parsed = QtValue.parse(QtValue.encode({ count: 1.25.Dec }))
+	parsed == Ok({ count: 1.25 })
+}
+
+expect {
+	parsed : Try([Add(Dec)], _)
+	parsed = QtValue.parse([QtValue.tag("Add", 1), QtValue.int(2)])
+	parsed == Ok(Add(2))
 }

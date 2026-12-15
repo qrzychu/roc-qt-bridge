@@ -3,30 +3,38 @@ app [main] { pf: platform "../../platform/main.roc" }
 import pf.QtObject
 import pf.QApp
 
+# The commented-out type annotations in this file are completely optional: Roc
+# infers every one of them. Uncomment any of them to lock that type in, so a
+# mistake is reported where it is made instead of where it is used.
+#
+# Without them, the values say what they are where it matters: `Todo.({ ... })`
+# makes a `Todo` and not just a record, and `3.U64` an integer and not a decimal.
+
 ## A todo list: `items` reaches QML as a native list model whose rows have
 ## `todo_id`, `title`, `details` and `done` roles (QML reserves the name `id`). Each
 ## change updates only the rows that changed, so a ListView keeps its
 ## delegates, scroll position and animations.
 Todo := { todo_id : U64, title : Str, details : Str, done : Bool }.{
-	# Rows go to QML and through hot reload, and tests compare them.
+	# Not annotations: these ask Roc to write the functions. Rows go to QML and
+	# through hot reload, and tests compare them.
 	encoder_for : _
 	parser_for : _
 	is_eq : _
 
-	new : U64, Str -> Todo
-	new = |todo_id, title| { todo_id, title, details: "", done: Bool.False }
+	# new : U64, Str -> Todo
+	new = |todo_id, title| Todo.({ todo_id, title, details: "", done: Bool.False })
 
-	toggle : Todo -> Todo
+	# toggle : Todo -> Todo
 	toggle = |todo| { ..todo, done: !todo.done }
 }
 
-TodosModel : { items : List(Todo), next_id : U64, draft : Str }
+# TodosModel : { items : List(Todo), next_id : U64, draft : Str }
 
-max_title : U64
+# max_title : U64
 max_title = 40
 
 ## Why the draft can't be added yet; "" when it can.
-draft_error : TodosModel -> Str
+# draft_error : TodosModel -> Str
 draft_error = |model| {
 	title = model.draft.trim()
 	if title.is_empty() {
@@ -38,21 +46,21 @@ draft_error = |model| {
 	}
 }
 
-can_add : TodosModel -> Bool
+# can_add : TodosModel -> Bool
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
-initial : TodosModel
+# initial : TodosModel
 initial = {
 	items: [
-		{ todo_id: 1, title: "Write the Qt platform", details: "C++ host, Roc platform, QML", done: Bool.True },
-		{ todo_id: 2, title: "Hot reload", details: "", done: Bool.False },
+		Todo.({ todo_id: 1, title: "Write the Qt platform", details: "C++ host, Roc platform, QML", done: Bool.True }),
+		Todo.({ todo_id: 2, title: "Hot reload", details: "", done: Bool.False }),
 	],
-	next_id: 3,
+	next_id: 3.U64,
 	draft: "",
 }
 
 ## The slots: each tag here is a method in QML (`Todos.toggle(id)`).
-update : TodosModel, _ -> TodosModel
+# update : TodosModel, _ -> TodosModel
 update = |model, slot|
 	match slot {
 		# Makes the prop `draft` writable: QML's `Todos.draft = text` runs this, so
@@ -73,7 +81,7 @@ update = |model, slot|
 	}
 
 ## The todos that are in the first model but no longer in the second.
-removed : TodosModel, TodosModel -> List(U64)
+# removed : TodosModel, TodosModel -> List(U64)
 removed = |before, after|
 	before.items.map(|todo| todo.todo_id).drop_if(|id| after.items.any(|todo| todo.todo_id == id))
 
@@ -100,10 +108,10 @@ qt_todos = QtObject.create(Todos, "/todos")
 
 ## The todo whose details are being edited; `todo_id` is 0 when none is. This is
 ## a copy for the editor: `Todos` owns the todos, and gets every edit.
-DetailsModel : { todo_id : U64, title : Str, text : Str }
+# DetailsModel : { todo_id : U64, title : Str, text : Str }
 
-nothing_open : DetailsModel
-nothing_open = { todo_id: 0, title: "", text: "" }
+# nothing_open : DetailsModel
+nothing_open = { todo_id: 0.U64, title: "", text: "" }
 
 # `text` is writable through `Edit`. A slot called `SetText` would be found by
 # its name; any other name has to be mapped with `with_writable`.
@@ -138,30 +146,41 @@ main = |{}|
 		.run()
 
 expect {
-	model = update(update(update(initial, SetDraft(" Docs ")), Add), Toggle(2))
+	model = initial |> update(SetDraft(" Docs ")) |> update(Add) |> update(Toggle(2))
 	model.items.map(|todo| (todo.todo_id, todo.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
 }
 
-expect Todo.new(1, "Docs").toggle().done
-expect Todo.new(1, "Docs").toggle().toggle() == Todo.new(1, "Docs")
+expect (Todo.new(1, "Docs") |> Todo.toggle).done
+expect (Todo.new(1, "Docs") |> Todo.toggle |> Todo.toggle) == Todo.new(1, "Docs")
 
-expect update(initial, ClearDone).items.map(|todo| todo.todo_id) == [2]
-expect update(initial, Add) == initial
-expect update(update(initial, SetDraft("Docs")), Add).draft == ""
+expect {
+	model = initial |> update(ClearDone)
+	model.items.map(|todo| todo.todo_id) == [2]
+}
+
+expect (initial |> update(Add)) == initial
+
+expect {
+	model = initial |> update(SetDraft("Docs")) |> update(Add)
+	model.draft == ""
+}
 
 # A duplicate can't be added, and says why.
 expect {
-	model = update(initial, SetDraft("Hot reload"))
-	draft_error(model) == "Already on the list" and update(model, Add).items == model.items
+	model = initial |> update(SetDraft("Hot reload"))
+	draft_error(model) == "Already on the list" and (model |> update(Add)).items == model.items
 }
 
 # Too long: rejected, the draft stays as it was.
-expect update(update(initial, SetDraft("ok")), SetDraft(Str.repeat("x", 41))).draft == "ok"
+expect {
+	model = initial |> update(SetDraft("ok")) |> update(SetDraft(Str.repeat("x", 41)))
+	model.draft == "ok"
+}
 
 # Details change one todo only.
 expect {
-	model = update(initial, UpdateDetails({ todo_id: 2, details: "Roc and QML" }))
+	model = initial |> update(UpdateDetails({ todo_id: 2, details: "Roc and QML" }))
 	model.items.map(|todo| todo.details) == ["C++ host, Roc platform, QML", "Roc and QML"]
 }
 
-expect removed(initial, update(initial, ClearDone)) == [1]
+expect (initial |> removed(initial |> update(ClearDone))) == [1]

@@ -100,8 +100,8 @@ at the top level of `main.roc` for this; others only have `send`. Plain
 An object is a `QtObject(state, props, slots, objects, signals, errors)`. They
 are inferred, so the object needs no annotation: the slots are the tags `with_slots`
 matches on, and QML that uses a slot or prop the Roc code doesn't have fails
-`roc-qt build`. Do give the state a type (`initial : Model`), since Roc makes a bare
-`0` a `Dec`.
+`roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
+integer write `0.I64`, or annotate the state (`initial : Model`).
 
 To lock the types in, annotate them. The signals then include `NoSignals`:
 `QtObject(Model, _, Slots, _, [NoSignals, Saved(U64)], _)`.

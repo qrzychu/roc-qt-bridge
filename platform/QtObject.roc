@@ -4,8 +4,9 @@ import QtValue
 import Slots
 
 ## Builder for one QObject. Its types are inferred; annotate them to lock them
-## in. Only the state should have a type of its own (`initial : Model`), because
-## Roc makes a bare `0` a `Dec`, which the state can't hold:
+## in. Roc makes a bare `0` a `Dec`, which is a `double` in QML: write `0.I64` or
+## annotate the state for an integer.
+##
 ##
 ## - `state`  : the model; from the handler and the value given to `init`
 ## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used

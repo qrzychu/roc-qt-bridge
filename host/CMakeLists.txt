@@ -60,6 +60,8 @@ set(HOST_SOURCES
     src/Devices.h
     src/Pty.cpp
     src/Pty.h
+    src/WindowFrame.cpp
+    src/WindowFrame.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/Drawing.cpp

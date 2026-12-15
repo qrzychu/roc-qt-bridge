@@ -402,6 +402,8 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `Drawing.to_svg` makes an SVG file of the same shapes. `platform/Drawing.roc` describes all shapes
   and events; `examples/native-windows-apps-comparison/graphics` uses them and has measurements. An
   app whose `qmldir` is older needs the line `depends QtQuick` in it for `roc-qt build` to know the type.
+- **the window's frame**: `WindowFrame.set!` colors the title bar and the border and chooses the
+  corners, on Windows 11. See `examples/native-windows-apps-comparison/fluent`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

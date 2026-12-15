@@ -7,6 +7,7 @@
 #include "Service.h"
 #include "Tcp.h"
 #include "Telemetry.h"
+#include "WindowFrame.h"
 
 std::unique_ptr<Service> makeService(const QString &name)
 {
@@ -24,5 +25,7 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makeDevices();
     if (name == "pty")
         return makePty();
+    if (name == "window-frame")
+        return makeWindowFrame();
     return nullptr;
 }

@@ -30,7 +30,7 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | [clipboard-history](clipboard-history) | done; the tray icon and the real clipboard are not tested | |
 | [tcp](tcp) | done | |
 | [system-monitor](system-monitor) | done | |
-| fluent | | a gallery of their controls; mostly QML work here |
+| [fluent](fluent) | done; Mica is painted, and the window frame is untried on a real window | |
 | [business-dashboard](business-dashboard) | the game, investment priorities, finance and the log | the order investigation, the pilot charts, exports other than CSV |
 | [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
 | [graphics](graphics) | done, without printing and copying a picture | |

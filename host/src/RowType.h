@@ -32,6 +32,7 @@ class RowType : private QtPrivate::QMetaTypeInterface
 {
 public:
     // Makes the module importable even if the app has no list props.
+    static constexpr const char *Module = "Roc";
     static void registerModule();
 
     // `name` with these fields. A hot reload may change the fields: that

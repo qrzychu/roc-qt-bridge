@@ -1,0 +1,17 @@
+(test "the wheel and a pinch zoom the map and Reset view restores it"
+  (setup (window-size 1000 760))
+  (steps
+    (select (tabs "Views") "regions")
+    (expect-visible (text "Map: Zoom 1.00x, pan 0, 0"))
+    (wheel (test-id "map") 500 500 0 -48)
+    (await-work)
+    (expect-absent (text "Map: Zoom 1.00x, pan 0, 0"))
+    (ctrl-wheel (test-id "map") 500 500 -1)
+    (await-work)
+    (expect-visible (text "Map: Zoom 1.00x, pan 0, 0"))
+    (pinch (test-id "map") 500 500 1.5)
+    (expect-absent (text "Map: Zoom 1.00x, pan 0, 0"))
+    (drag (test-id "map") 500 500 420 500 5)
+    (await-work)
+    (click (button "Reset view"))
+    (expect-visible (text "Map: Zoom 1.00x, pan 0, 0"))))

@@ -11,26 +11,31 @@
 //
 // Controls: (button "..") (checkbox "..") (toggle-switch "..") (radio-button "..")
 //   (text-field "..") (text-area "..") (combo-box "..") (slider "..") (spin-box "..")
-//   (progress-bar "..") (text ".."), and (item "..") for anything else with an
+//   (range-slider "..") (progress-bar "..") (text ".."), and (item "..") for anything else with an
 //   `Accessible.name`; by accessible name, else by their text or
 //   placeholder.
 //   By `Accessible.name` and `Accessible.role`: (list-view "..") or (list-box "..") for
 //   Accessible.List, (tree-view "..") Tree, (tabs "..") PageTabList (a TabBar has it),
 //   (radio-group "..") Grouping, (image "..") Graphic. Also (file-drop-target ".."), a DropArea.
-//   With more windows: (within (window "title") <control>).
+//   A named TabBar or ListView doesn't need the role. (dialog "..") is Accessible.Dialog.
+//   (within (window "title") <control>), and the same with (dialog ..) or any of those.
+//   (test-id "..") is any item, by its `objectName`.
 // Steps: click, hold (press for a second), toggle, fill <control> "text", type <control> "text" (adds to
 //   what is there), set-slider <control> 20, key-press "Return", wait <ms>, show (prints the screen),
-//   screenshot "file.png";
+//   screenshot "file.png", await-work (does nothing: expectations wait);
+//   set-range <range-slider> 15 85, scroll-to <control>, drag <control> <control>, resize-window 800 600;
 //   expect-visible, expect-absent, expect-checked, expect-unchecked,
-//   expect-enabled, expect-disabled, expect-text <control> "value".
+//   expect-enabled, expect-disabled, expect-text <control> "value" (of a range slider
+//   "15 85", of a progress bar also "indeterminate"), expect-status "text" "text" ... (all are visible).
+//   expect-checked and expect-disabled take true or false, expect-checked also mixed.
 //   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot
 //   reload; the file is put back afterwards.
 //   In lists, trees, tabs and radio groups, a row or choice is known by the `objectName` of its
-//   delegate, and is selected if `checked` or `highlighted`: select (or select-row) <list> "key",
+//   delegate, else by a property `key`, else by its text, and is selected if `checked` or `highlighted`: select (or select-row) <list> "key",
 //   expect-selection <list> "key" ("" for none), expect-list-rows <list-view> "key" "key" ...
 //   In a tree, rows have a property `expanded` and a button with the objectName "expander":
 //   expand and collapse <tree> "key", expect-expanded <tree> "key" false.
-//   select <combo-box> "value" is by `valueRole`.
+//   select and expect-selection <combo-box> "choice" take its value or its text.
 // Files: each test has a new folder with a copy of the `fixtures` folder next to the .scm file,
 //   as "tests/fixtures/..". All paths are in there, and it is deleted afterwards.
 //   files "path" ..., folder "path" and save-file-at "path" answer the app's FileDialog or
@@ -41,16 +46,27 @@
 //   expect-clipboard 1 "text" (the app copied once, and this is there now).
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the
 //   last one is closed.
-// await-work does nothing here; it is for the original's tests.
 //   press-enter <control>, expect-progress <progress-bar> idle or indeterminate.
 //   advance-time <ms>: moves the clock that time limits and durations of Http and Tcp go by, which
 //   stands still otherwise (Clock.h).
 // The network: there is none; see TestServer.h for what there is instead.
+// Steps for a drawing or anything else, at places in thousandths of its size:
+//   wheel <control> x y dx dy (pixels; down and right are positive, 48 is a notch),
+//   ctrl-wheel <control> x y notches (up is positive), pinch <control> x y scale,
+//   hover <control> x y, drag <control> x0 y0 x1 y1 steps (one without a distance
+//   is a click), shift-drag (the same), alt-lasso <control> x y x y ...,
+//   key-press <control> "Ctrl+ArrowLeft" (focuses it first);
+//   expect-canvas-pixel <control> x y "#rrggbb" tolerance (in pixels of the control).
+// Marks of a `Drawing` (Drawing.h), by layer and id: click-mark <control> "layer" 3,
+//   expect-mark-count <control> "layer" 12, expect-a11y-label <control> "layer" 3 "text".
+// More for rows: activate-row <list> "3" (clicks it and presses Return), expect-row-selected
+//   <list> "3" (the delegate is `highlighted`).
 // Setup: (setup (window-size 420 236))
 //
 // With a file `measurements.json` next to the tests, `Telemetry` gives what is in
 // it: a list of runs, one for each `Telemetry.watch!`, each a list of samples.
 //
+// Apps start in light colours; set ROC_QT_TEST_THEME=dark to see the others.
 // Expectations wait up to 10 s. Each test gets a fresh app and an empty database.
 #pragma once
 
@@ -75,6 +91,9 @@ struct Spec
     QString head() const { return items.isEmpty() ? QString() : items[0].text; }
 };
 
+class QQuickItem;
+class QQuickWindow;
+
 class UiScript : public QObject
 {
 public:
@@ -85,6 +104,9 @@ public:
 
     // Call before the QGuiApplication exists: no window.
     static void prepare();
+    // Call when it does, before any QML: light, or dark if ROC_QT_TEST_THEME is
+    // `dark`, until the app chooses.
+    static void setTheme();
 
     // Call after that, before the app starts: no internet (TestServer.h), and
     // the clock stands still.
@@ -104,6 +126,8 @@ private:
     // The paths in `step` from `first` on.
     QString testFiles(const Spec &step, int first, QList<QUrl> &files) const;
     QString askServer(bool &retry);
+    // The steps at a place in a control, and those for marks and rows.
+    QString gesture(const Spec &step, QQuickItem *item, QQuickWindow *window, bool &retry);
 
     QString m_file;
     int m_index = 0;

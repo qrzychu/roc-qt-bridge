@@ -7,6 +7,7 @@
 #include <QMetaProperty>
 #include <QSet>
 
+#include "Drawing.h"
 #include "RocGroup.h"
 #include "RocListModel.h"
 #include "RocObject.h"
@@ -127,7 +128,14 @@ QByteArray describe(const QList<const RocObject *> &objects, const QList<const R
                      "        name: \"RocListModel\"\n"
                      "        accessSemantics: \"reference\"\n"
                      "        prototype: \"QAbstractListModel\"\n"
-                     + members(RocListModel::staticMetaObject) + "    }\n";
+                     + members(RocListModel::staticMetaObject) + "    }\n"
+                     "    Component {\n"
+                     "        name: \"Drawing\"\n"
+                     "        accessSemantics: \"reference\"\n"
+                     "        prototype: \"QQuickPaintedItem\"\n"
+                     "        exports: [\"Roc/Drawing 1.0\"]\n"
+                     "        exportMetaObjectRevisions: [256]\n"
+                     + members(Drawing::staticMetaObject) + "    }\n";
     QSet<QByteArray> described;
     const auto describeObject = [&](const RocObject &object, bool single) {
         for (const QString &prop : object.propNames())
@@ -197,7 +205,9 @@ bool writeQmlTypes(const QString &typesFile, const QString &qmlDir, const QList<
     const QString qmldir = QDir(qmlDir).filePath("qmldir");
     if (!QFile::exists(qmldir))
         return write(qmldir, "# The app's Roc objects for the QML tools, and the row types of its lists\n"
-                             "# (see roc-qt types).\n" + lines.join('\n') + "\n");
+                             "# (see roc-qt types).\n" + lines.join('\n') + "\n"
+                             "# `Drawing` is an Item.\n"
+                             "depends QtQuick\n");
     const QByteArray content = read(qmldir);
     for (const QByteArray &line : lines)
         if (!content.contains(line))

@@ -62,6 +62,8 @@ set(HOST_SOURCES
     src/Pty.h
     src/Sqlite.cpp
     src/Sqlite.h
+    src/Drawing.cpp
+    src/Drawing.h
     src/RocGroup.cpp
     src/RocGroup.h
     src/RocListModel.cpp
@@ -83,7 +85,7 @@ target_include_directories(host PRIVATE src)
 # The generated ABI header has fields named `signals`; Qt's keyword macros
 # would rewrite them.
 target_compile_definitions(host PRIVATE QT_NO_KEYWORDS)
-target_link_libraries(host PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Sql)
+target_link_libraries(host PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
 # /Zl: don't embed default-library directives; the platform lists the CRT
 # libraries explicitly and lld-link runs with /nodefaultlib anyway.
 if(MSVC)
@@ -127,7 +129,7 @@ foreach(lib IN LISTS SYSTEM_LIBS)
     endif()
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different "${${var}}" "${TARGET_DIR}/${lib}")
 endforeach()
-foreach(qt IN ITEMS Core Gui Network Qml Sql)
+foreach(qt IN ITEMS Core Gui Network Qml Quick Sql)
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_LINKER_FILE:Qt6::${qt}>" "${TARGET_DIR}/${QT_LIB_PREFIX}Qt6${qt}${QT_LIB_SUFFIX}")
 endforeach()

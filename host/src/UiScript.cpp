@@ -15,11 +15,17 @@
 #include <QMouseEvent>
 #include <QNetworkProxy>
 #include <QProcess>
+#include <QPointingDevice>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSslCertificate>
 #include <QSslConfiguration>
 #include <QTemporaryDir>
+#include <QWheelEvent>
+
+#include <private/qguiapplication_p.h>
+#include <qpa/qplatformtheme.h>
+#include <qpa/qwindowsysteminterface.h>
 
 #include <cstdio>
 #include <cstring>
@@ -31,11 +37,41 @@
 #include "TestCertificates.h"
 #include "TestServer.h"
 
+#include "Drawing.h"
+
 namespace {
 
 constexpr int StepMs = 40;
 constexpr int PatienceMs = 10000;
 constexpr int HoldMs = 1000; // longer than Qt's 800 ms for a press and hold
+
+// Light or dark, as ROC_QT_TEST_THEME says, until the app chooses. Without a
+// window Qt has no theme, and ignores `Application.styleHints.colorScheme = Qt.Dark`.
+class TestTheme : public QPlatformTheme
+{
+public:
+    explicit TestTheme(QPlatformTheme *original) : m_original(original) {}
+    Qt::ColorScheme colorScheme() const override { return m_scheme; }
+    void requestColorScheme(Qt::ColorScheme scheme) override
+    {
+        m_scheme = scheme == Qt::ColorScheme::Unknown ? first() : scheme;
+        QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
+    }
+    const QFont *font(Font type) const override { return m_original ? m_original->font(type) : nullptr; }
+    QVariant themeHint(ThemeHint hint) const override
+    {
+        return m_original ? m_original->themeHint(hint) : QPlatformTheme::themeHint(hint);
+    }
+
+private:
+    static Qt::ColorScheme first()
+    {
+        return qEnvironmentVariable("ROC_QT_TEST_THEME") == "dark" ? Qt::ColorScheme::Dark : Qt::ColorScheme::Light;
+    }
+
+    QPlatformTheme *m_original;
+    Qt::ColorScheme m_scheme = first();
+};
 
 void print(const QString &line)
 {
@@ -135,6 +171,7 @@ struct Control
     QString role, name, value;
     bool checked = false, enabled = true;
     QQuickItem *item = nullptr;
+    bool mixed = false; // a checkbox that is neither checked nor unchecked
 };
 
 bool isA(const QObject *object, const char *className)
@@ -152,6 +189,7 @@ QString roleOf(const QQuickItem *item)
         {"QQuickCheckBox", "checkbox"},     {"QQuickCheckDelegate", "checkbox"}, {"QQuickSwitch", "toggle-switch"},
         {"QQuickRadioButton", "radio-button"}, {"QQuickAbstractButton", "button"}, {"QQuickComboBox", "combo-box"},
         {"QQuickSpinBox", "spin-box"},
+        {"QQuickRangeSlider", "range-slider"},
         {"QQuickSlider", "slider"},         {"QQuickProgressBar", "progress-bar"}, {"QQuickTextField", "text-field"},
         {"QQuickTextArea", "text-area"},    {"QQuickTextInput", "text-field"},   {"QQuickTextEdit", "text-area"},
         {"QQuickText", "text"}};
@@ -173,13 +211,14 @@ QString partRole(const QQuickItem *item, QAccessible::Role role)
     case QAccessible::PageTabList: return "tabs";
     case QAccessible::Grouping: return "radio-group";
     case QAccessible::Graphic: return "image";
-    default: return "item";
+    case QAccessible::Dialog: return "dialog";
+    default: return isA(item, "QQuickTabBar") ? "tabs" : isA(item, "QQuickListView") ? "list-view" : "item";
     }
 }
 
 bool matches(const Control &control, const QString &role, const QString &name)
 {
-    static const QStringList parts{"list-view", "tree-view", "tabs", "radio-group", "image", "file-drop-target"};
+    static const QStringList parts{"list-view", "tree-view", "tabs", "radio-group", "image", "file-drop-target", "dialog"};
     return control.name == name
         && (control.role == role || (role == "list-box" && control.role == "list-view") || (role == "item" && parts.contains(control.role)));
 }
@@ -200,6 +239,13 @@ void collect(QQuickItem *item, QList<Control> &out)
             control.name = item->property(field ? "placeholderText" : role == "combo-box" ? "displayText" : "text").toString();
         control.value = item->property(role == "combo-box" ? "displayText"
                                            : role == "slider" || role == "progress-bar" || role == "spin-box" ? "value" : "text").toString();
+        control.mixed = item->property("checkState").toInt() == Qt::PartiallyChecked;
+        if (item->property("indeterminate").toBool())
+            control.value = "indeterminate";
+        if (role == "range-slider")
+            for (const char *handle : {"first", "second"})
+                if (const auto *node = item->property(handle).value<QObject *>())
+                    control.value += (control.value.isEmpty() ? "" : " ") + node->property("value").toString();
         // Its text is edited in an item of its own.
         if (role == "spin-box")
             if (auto *editor = item->property("contentItem").value<QQuickItem *>())
@@ -220,6 +266,19 @@ QQuickWindow *appWindow()
     for (QWindow *window : QGuiApplication::topLevelWindows())
         if (auto *quick = qobject_cast<QQuickWindow *>(window); quick && quick->isVisible())
             return quick;
+    return nullptr;
+}
+
+// The visible item in `item` with this objectName.
+QQuickItem *withId(QQuickItem *item, const QString &id)
+{
+    if (!item->isVisible())
+        return nullptr;
+    if (item->objectName() == id)
+        return item;
+    for (QQuickItem *child : item->childItems())
+        if (QQuickItem *found = withId(child, id))
+            return found;
     return nullptr;
 }
 
@@ -299,10 +358,10 @@ QQuickItem *entryOf(QQuickItem *container, const QString &key)
     return nullptr;
 }
 
-void mouse(QQuickWindow *window, QEvent::Type type, const QPointF &position)
+void mouse(QQuickWindow *window, QEvent::Type type, QPointF at, Qt::KeyboardModifiers modifiers = {}, bool held = true)
 {
-    QMouseEvent event(type, position, window->mapToGlobal(position), Qt::LeftButton,
-                      type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+    QMouseEvent event(type, at, window->mapToGlobal(at), type == QEvent::MouseMove ? Qt::NoButton : Qt::LeftButton,
+                      held && type != QEvent::MouseButtonRelease ? Qt::LeftButton : Qt::NoButton, modifiers);
     QCoreApplication::sendEvent(window, &event);
 }
 
@@ -314,6 +373,59 @@ QString clickOn(QQuickItem *item, const QString &label)
     mouse(item->window(), QEvent::MouseButtonPress, center);
     mouse(item->window(), QEvent::MouseButtonRelease, center);
     return {};
+}
+
+QList<Control> inside(const QQuickItem *item)
+{
+    QList<Control> controls;
+    for (QQuickItem *child : item->childItems())
+        collect(child, controls);
+    return controls;
+}
+
+// A row, tab or choice in `container`: by the `objectName` of its delegate, by
+// its property `key`, or by its text.
+QQuickItem *choiceIn(QQuickItem *container, const QString &name)
+{
+    if (QQuickItem *entry = entryOf(container, name))
+        return entry;
+    const QList<Control> controls = inside(container);
+    for (const Control &c : controls)
+        if (c.item->property("key").toString() == name)
+            return c.item;
+    for (const Control &c : controls)
+        if (c.name == name)
+            return c.item;
+    return nullptr;
+}
+
+bool isChosen(const QQuickItem *item) { return item->property("checked").toBool() || item->property("highlighted").toBool(); }
+
+// The index of a choice in a combo box, by its value or its text; or -1.
+int comboIndex(QQuickItem *comboBox, const QString &name)
+{
+    for (int i = 0; i < comboBox->property("count").toInt(); ++i) {
+        QVariant value;
+        QString text;
+        QMetaObject::invokeMethod(comboBox, "valueAt", Q_RETURN_ARG(QVariant, value), Q_ARG(int, i));
+        QMetaObject::invokeMethod(comboBox, "textAt", Q_RETURN_ARG(QString, text), Q_ARG(int, i));
+        if (value.toString() == name || text == name)
+            return i;
+    }
+    return -1;
+}
+
+// Puts `item` in the middle of the first scrollable thing around it.
+void scrollTo(QQuickItem *item)
+{
+    for (QQuickItem *outer = item->parentItem(); outer; outer = outer->parentItem()) {
+        const double room = outer->property("contentHeight").toDouble() - outer->height();
+        if (!isA(outer, "QQuickFlickable") || room <= 0)
+            continue;
+        const double y = item->mapToItem(outer, QPointF(0, item->height() / 2)).y();
+        outer->setProperty("contentY", qBound(0.0, outer->property("contentY").toDouble() + y - outer->height() / 2, room));
+        return;
+    }
 }
 
 // As if files were dragged from another program and dropped here.
@@ -358,7 +470,7 @@ void show()
     for (const Control &c : screen()) {
         QString line = QString("    (%1 \"%2\")").arg(c.role, c.name);
         if (c.role == "checkbox" || c.role == "toggle-switch" || c.role == "radio-button")
-            line += c.checked ? " checked" : "";
+            line += c.mixed ? " mixed" : c.checked ? " checked" : "";
         else if (c.role != "button" && c.role != "text")
             line += " = \"" + c.value + '"';
         print(line + (c.enabled ? "" : " disabled"));
@@ -371,6 +483,28 @@ void press(QQuickWindow *window, int key, Qt::KeyboardModifiers modifiers, const
         QKeyEvent event(type, key, modifiers, text);
         QCoreApplication::sendEvent(window, &event);
     }
+}
+
+// "Ctrl+ArrowLeft" or "Return". `+` alone is a key too.
+void pressKey(QQuickWindow *window, QString name)
+{
+    Qt::KeyboardModifiers modifiers;
+    for (const auto &[prefix, modifier] : {std::pair("Ctrl+", Qt::ControlModifier), {"Shift+", Qt::ShiftModifier}, {"Alt+", Qt::AltModifier}})
+        if (name.size() > int(std::strlen(prefix)) && name.startsWith(prefix)) {
+            modifiers |= modifier;
+            name.remove(0, int(std::strlen(prefix)));
+        }
+    if (name.startsWith("Arrow"))
+        name.remove(0, 5);
+    const Qt::Key key = QKeySequence::fromString(name)[0].key();
+    press(window, key, modifiers,
+          key == Qt::Key_Return || key == Qt::Key_Enter ? "\r" : name.size() == 1 && !modifiers ? name : QString());
+}
+
+void clickAt(QQuickWindow *window, QPointF at)
+{
+    mouse(window, QEvent::MouseButtonPress, at);
+    mouse(window, QEvent::MouseButtonRelease, at);
 }
 
 } // namespace
@@ -463,6 +597,13 @@ void UiScript::useTestServer()
     QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
     configuration.addCaCertificate(QSslCertificate(testcertificates::authority));
     QSslConfiguration::setDefaultConfiguration(configuration);
+}
+
+void UiScript::setTheme()
+{
+    QPlatformTheme *&theme = QGuiApplicationPrivate::platform_theme;
+    theme = new TestTheme(theme);
+    QWindowSystemInterface::handleThemeChange<QWindowSystemInterface::SynchronousDelivery>();
 }
 
 UiScript::UiScript(const QString &test, const QDir &project)
@@ -695,28 +836,56 @@ QString UiScript::run(const Spec &step, bool &retry)
         const QString path = QDir::current().absoluteFilePath(argument(1).text);
         return window->grabWindow().save(path) ? QString() : "can't write " + path;
     }
-    if (verb == "key-press") {
-        const QKeyCombination key = QKeySequence::fromString(argument(1).text)[0];
-        press(window, key.key(), key.keyboardModifiers(), key.key() == Qt::Key_Return ? "\r" : QString());
+    if (verb == "resize-window") {
+        window->resize(argument(1).text.toInt(), argument(2).text.toInt());
+        return {};
+    }
+    if (verb == "expect-status") {
+        retry = true;
+        const QList<Control> controls = screen();
+        for (const Spec &text : step.items.mid(1))
+            if (std::none_of(controls.begin(), controls.end(), [&](const Control &c) { return c.role == "text" && c.name == text.text; }))
+                return "there is no (text \"" + text.text + "\")";
+        return {};
+    }
+    if (verb == "key-press" && !argument(1).list) {
+        pressKey(window, argument(1).text);
         return {};
     }
 
     static const QStringList verbs{"click", "hold", "set-slider", "toggle", "fill", "type", "expect-visible", "expect-absent",
                                    "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text",
                                    "select", "select-row", "expect-selection", "expect-list-rows", "expand", "collapse", "expect-expanded",
-                                   "drop-files", "expect-progress", "press-enter"};
-    Spec which = argument(1);
-    QString title;
-    if (which.head() == "within" && which.items.size() == 3 && which.items[1].head() == "window") {
-        title = which.items[1].items.value(1).text;
+                                   "drop-files", "expect-progress", "press-enter", "set-range", "scroll-to"};
+    static const QStringList gestures{"wheel", "ctrl-wheel", "pinch", "hover", "drag", "shift-drag", "alt-lasso", "key-press",
+                                      "expect-canvas-pixel", "click-mark", "expect-mark-count", "expect-a11y-label",
+                                      "activate-row", "expect-row-selected"};
+    Spec which = argument(1), around;
+    if (which.head() == "within" && which.items.size() == 3) {
+        around = which.items[1];
         which = Spec(which.items[2]);
     }
-    if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
+    if ((!verbs.contains(verb) && !gestures.contains(verb)) || !which.list || which.items.size() != 2)
         return "don't know the step (" + verb + " ...)";
     const QString role = which.head(), name = which.items[1].text;
     const QString label = QString("(%1 \"%2\")").arg(role, name);
-    const QList<Control> controls = screen(title);
-    const auto found = std::find_if(controls.begin(), controls.end(), [&](const Control &c) { return matches(c, role, name); });
+    const QString place = around.items.value(1).text;
+    QList<Control> controls = screen(around.head() == "window" ? place : QString());
+    const auto find = [&](const QString &r, const QString &n) {
+        return std::find_if(controls.begin(), controls.end(), [&](const Control &c) { return matches(c, r, n); });
+    };
+    if (around.list && around.head() != "window") {
+        const auto outer = find(around.head(), place);
+        if (outer == controls.end()) {
+            retry = true;
+            return QString("there is no (%1 \"%2\")").arg(around.head(), place);
+        }
+        controls = inside(outer->item);
+    }
+    if (role == "test-id")
+        if (QQuickItem *item = withId(window->contentItem(), name))
+            controls.append({role, name, item->property("text").toString(), false, item->isEnabled(), item});
+    const auto found = find(role, name);
     retry = true;
     if (verb == "expect-absent")
         return found == controls.end() ? QString() : label + " is still there";
@@ -724,12 +893,42 @@ QString UiScript::run(const Spec &step, bool &retry)
         return "there is no " + label;
     if (verb == "expect-visible")
         return {};
-    if (verb == "expect-checked" || verb == "expect-unchecked")
-        return found->checked == (verb == "expect-checked") ? QString() : label + (found->checked ? " is checked" : " isn't checked");
+    if (verb == "expect-checked" || verb == "expect-unchecked") {
+        const QString is = found->mixed ? "mixed" : found->checked ? "true" : "false";
+        const QString expected = verb == "expect-unchecked" ? "false" : argument(2).text.isEmpty() ? "true" : argument(2).text;
+        return is == expected ? QString() : label + (found->mixed ? " is mixed" : found->checked ? " is checked" : " isn't checked");
+    }
     if (verb == "expect-enabled" || verb == "expect-disabled")
-        return found->enabled == (verb == "expect-enabled") ? QString() : label + (found->enabled ? " is enabled" : " is disabled");
+        return found->enabled == ((verb == "expect-enabled") != (argument(2).text == "false")) ? QString() : label + (found->enabled ? " is enabled" : " is disabled");
     if (verb == "expect-text")
         return found->value == argument(2).text ? QString() : QString("%1 is \"%2\"").arg(label, found->value);
+    if (verb == "expect-selection" && role == "combo-box")
+        return comboIndex(found->item, argument(2).text) == found->item->property("currentIndex").toInt() ? QString() : label + " is \"" + found->value + '"';
+    if (verb == "expect-selection" && step.items.size() == 3 && !argument(2).text.isEmpty() && !entryOf(found->item, argument(2).text)) {
+        // Choices without an objectName.
+        const QQuickItem *choice = choiceIn(found->item, argument(2).text);
+        return choice && isChosen(choice) ? QString() : QString("\"%1\" isn't selected in %2").arg(argument(2).text, label);
+    }
+    if (verb == "scroll-to") {
+        scrollTo(found->item);
+        return {};
+    }
+    if (verb == "drag" && argument(2).list) {
+        const Spec target = argument(2);
+        const auto to = find(target.head(), target.items.value(1).text);
+        if (to == controls.end())
+            return QString("there is no (%1 \"%2\")").arg(target.head(), target.items.value(1).text);
+        const auto centerOf = [](const QQuickItem *item) { return item->mapToScene(QPointF(item->width() / 2, item->height() / 2)); };
+        const QPointF start = centerOf(found->item), end = centerOf(to->item);
+        mouse(window, QEvent::MouseButtonPress, start);
+        // In steps: a drag starts only after some way.
+        for (int i = 1; i <= 10; ++i)
+            mouse(window, QEvent::MouseMove, start + (end - start) * i / 10);
+        mouse(window, QEvent::MouseButtonRelease, end);
+        return {};
+    }
+    if (gestures.contains(verb))
+        return gesture(step, found->item, window, retry);
 
     if (verb == "expect-list-rows" || verb == "expect-selection") {
         QList<QQuickItem *> entries;
@@ -738,7 +937,7 @@ QString UiScript::run(const Spec &step, bool &retry)
             if (verb == "expect-list-rows" || !argument(i).text.isEmpty())
                 expected.append('"' + argument(i).text + '"');
         for (QQuickItem *entry : entriesOf(found->item))
-            if (verb == "expect-list-rows" || entry->property("checked").toBool() || entry->property("highlighted").toBool())
+            if (verb == "expect-list-rows" || isChosen(entry))
                 entries.append(entry);
         const QString keys = keysOf(entries);
         return keys == expected.join(' ') ? QString() : label + (verb == "expect-list-rows" ? " has the rows " : " has selected ") + (keys.isEmpty() ? "none" : keys);
@@ -748,8 +947,7 @@ QString UiScript::run(const Spec &step, bool &retry)
     window = found->item->window();
     if (role == "combo-box" && verb == "select") {
         // As if picked from the list.
-        int index = -1;
-        QMetaObject::invokeMethod(found->item, "indexOfValue", Q_RETURN_ARG(int, index), Q_ARG(QVariant, argument(2).text));
+        const int index = comboIndex(found->item, argument(2).text);
         if (index < 0)
             return label + " has no choice \"" + argument(2).text + '"';
         found->item->setProperty("currentIndex", index);
@@ -758,7 +956,7 @@ QString UiScript::run(const Spec &step, bool &retry)
     }
     if (verb == "select" || verb == "select-row" || verb == "expand" || verb == "collapse" || verb == "expect-expanded") {
         const QString key = argument(2).text;
-        QQuickItem *entry = entryOf(found->item, key);
+        QQuickItem *entry = choiceIn(found->item, key);
         if (!entry)
             return label + " has no \"" + key + "\", only " + keysOf(entriesOf(found->item));
         if (verb == "select" || verb == "select-row")
@@ -788,6 +986,15 @@ QString UiScript::run(const Spec &step, bool &retry)
         retry = false;
         found->item->forceActiveFocus();
         press(window, Qt::Key_Return, Qt::NoModifier, "\r");
+        return {};
+    }
+    if (verb == "set-range") {
+        retry = false;
+        for (const auto &[handle, i] : {std::pair{"first", 2}, std::pair{"second", 3}}) {
+            auto *node = found->item->property(handle).value<QObject *>();
+            node->setProperty("value", argument(i).text.toDouble());
+            QMetaObject::invokeMethod(node, "moved");
+        }
         return {};
     }
     if (verb == "set-slider") {
@@ -825,5 +1032,116 @@ QString UiScript::run(const Spec &step, bool &retry)
     }
     for (const QChar c : argument(2).text)
         press(window, 0, Qt::NoModifier, QString(c));
+    return {};
+}
+
+QString UiScript::gesture(const Spec &step, QQuickItem *item, QQuickWindow *window, bool &retry)
+{
+    const QString verb = step.head();
+    const auto text = [&](int i) { return step.items.value(i).text; };
+    const auto number = [&](int i) { return text(i).toDouble(); };
+    // Of the place whose x and y are the arguments `i` and `i + 1`.
+    const auto place = [&](int i) {
+        return item->mapToScene(QPointF(item->width() * number(i) / 1000, item->height() * number(i + 1) / 1000));
+    };
+    const auto count = [&](int wanted) {
+        return step.items.size() == wanted ? QString() : QString("(%1 ...) takes %2 arguments").arg(verb).arg(wanted - 1);
+    };
+    const auto wheel = [&](QPointF angle, Qt::KeyboardModifiers modifiers) {
+        QWheelEvent event(place(2), window->mapToGlobal(place(2)), {}, angle.toPoint(), Qt::NoButton, modifiers,
+                          Qt::NoScrollPhase, false);
+        QCoreApplication::sendEvent(window, &event);
+    };
+    const auto dragAlong = [&](const QList<QPointF> &path, Qt::KeyboardModifiers modifiers) {
+        mouse(window, QEvent::MouseButtonPress, path.first(), modifiers);
+        for (const QPointF &at : path.mid(1))
+            mouse(window, QEvent::MouseMove, at, modifiers);
+        mouse(window, QEvent::MouseButtonRelease, path.last(), modifiers);
+    };
+
+    if (verb == "expect-canvas-pixel") {
+        const QPointF at = item->mapToScene(QPointF(number(2), number(3)));
+        const double ratio = window->effectiveDevicePixelRatio();
+        const QImage image = window->grabWindow();
+        const QPoint pixel(int(at.x() * ratio), int(at.y() * ratio));
+        if (!image.rect().contains(pixel))
+            return "that pixel is outside the window";
+        const QColor is = image.pixelColor(pixel), wanted(text(4));
+        const int off = qMax(qAbs(is.red() - wanted.red()), qMax(qAbs(is.green() - wanted.green()), qAbs(is.blue() - wanted.blue())));
+        return off <= text(5).toInt() ? QString() : "the pixel is " + is.name();
+    }
+    if (verb.endsWith("-row") || verb == "expect-row-selected") {
+        auto *content = item->property("contentItem").value<QQuickItem *>();
+        QQuickItem *row = content ? withId(content, text(2)) : nullptr;
+        if (!row)
+            return "there is no row \"" + text(2) + '"';
+        if (verb == "expect-row-selected")
+            return row->property("highlighted").toBool() ? QString() : "the row isn't selected";
+        const QPointF center = row->mapToScene(QPointF(row->width() / 2, row->height() / 2));
+        if (!QRectF(QPointF(), window->size()).contains(center))
+            return "the row is outside the window";
+        clickAt(window, center);
+        if (verb == "activate-row")
+            pressKey(window, "Return");
+        return {};
+    }
+    if (verb.contains("-mark") || verb == "expect-a11y-label") {
+        const auto *drawing = qobject_cast<Drawing *>(item);
+        if (!drawing)
+            return "that isn't a Drawing";
+        const QList<Drawing::Mark> marks = drawing->marks(text(2));
+        if (verb == "expect-mark-count")
+            return marks.size() == text(3).toInt() ? QString() : QString("there are %1 marks").arg(marks.size());
+        const auto mark = std::find_if(marks.begin(), marks.end(), [&](const Drawing::Mark &m) { return m.id == text(3).toLongLong(); });
+        if (mark == marks.end())
+            return "there is no such mark";
+        if (verb == "expect-a11y-label")
+            return mark->label == text(4) ? QString() : "its label is \"" + mark->label + '"';
+        clickAt(window, item->mapToScene(*drawing->placeOf(text(2), mark->id)));
+        return {};
+    }
+
+    retry = false;
+    if (verb == "key-press") {
+        if (!item->hasActiveFocus())
+            item->forceActiveFocus(Qt::TabFocusReason);
+        pressKey(window, text(2));
+        return {};
+    }
+    if (verb == "hover") {
+        mouse(window, QEvent::MouseMove, place(2), {}, false);
+        return count(4);
+    }
+    if (verb == "wheel") {
+        wheel(QPointF(number(4), number(5)) / 48 * -120, {});
+        return count(6);
+    }
+    if (verb == "ctrl-wheel") {
+        wheel(QPointF(0, number(4) * 120), Qt::ControlModifier);
+        return count(5);
+    }
+    if (verb == "pinch") {
+        QNativeGestureEvent event(Qt::ZoomNativeGesture, QPointingDevice::primaryPointingDevice(), 2, place(2), place(2),
+                                  window->mapToGlobal(place(2)), number(4) - 1, {});
+        QCoreApplication::sendEvent(window, &event);
+        return count(5);
+    }
+    if (verb == "alt-lasso") {
+        QList<QPointF> corners;
+        for (int i = 2; i + 1 < step.items.size(); i += 2)
+            corners.append(place(i));
+        if (corners.size() < 3)
+            return "a lasso needs three places";
+        dragAlong(corners, Qt::AltModifier);
+        return {};
+    }
+    // drag, shift-drag
+    if (const QString problem = count(7); !problem.isEmpty())
+        return problem;
+    const int steps = qMax(1, text(6).toInt());
+    QList<QPointF> path;
+    for (int i = 0; i <= steps; ++i)
+        path.append(place(2) + (place(4) - place(2)) * i / steps);
+    dragAlong(path, verb == "shift-drag" ? Qt::ShiftModifier : Qt::NoModifier);
     return {};
 }

@@ -26,5 +26,5 @@ unchanged. They are under the Universal Permissive License, see
 | media-player | | audio |
 | graphics | | drawing from Roc |
 | shaders | | shaders in QML; little Roc in it |
-| device-configurator | | serial ports and USB devices |
-| terminal-workspace | | a terminal (Windows pseudoconsole) |
+| [device-configurator](device-configurator) | done with simulated devices; the real connection has never been tried with hardware | |
+| [terminal-workspace](terminal-workspace) | done; only run with Command Prompt so far, not PowerShell or WSL | |

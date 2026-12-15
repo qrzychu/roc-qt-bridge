@@ -39,8 +39,14 @@ ColumnLayout {
             id: device
             required property configuratorDevicesRow modelData
             width: ListView.view.width
+            leftPadding: 12
+            rightPadding: 12
+            topPadding: 8
+            bottomPadding: 8
             enabled: Configurator.offline && modelData.allowed
-            highlighted: modelData.address === Configurator.address
+            // The style has no look for a highlighted one that is disabled.
+            highlighted: enabled && modelData.address === Configurator.address
+            font.bold: modelData.address === Configurator.address
             Accessible.name: modelData.name
             onClicked: Configurator.choose(modelData.address)
             contentItem: RowLayout {
@@ -51,7 +57,7 @@ ColumnLayout {
                     text: device.modelData.bus
                     tone: device.modelData.bus === "COM" ? "#2f8dcb" : "#3a8a4d"
                 }
-                Label { Layout.fillWidth: true; elide: Text.ElideRight; text: device.modelData.name }
+                Label { Layout.fillWidth: true; elide: Text.ElideRight; font.bold: device.font.bold; text: device.modelData.name }
                 Label { text: device.modelData.ids; opacity: 0.7; font.family: "Consolas" }
             }
         }

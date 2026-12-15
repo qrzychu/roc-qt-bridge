@@ -19,7 +19,7 @@ ColumnLayout {
             font { pixelSize: 18; weight: Font.DemiBold }
         }
         Button { text: "Disconnect"; enabled: !Configurator.offline; onClicked: Configurator.close() }
-        Button { text: "Apply & connect"; highlighted: true; enabled: Configurator.can_connect; onClicked: Configurator.open() }
+        Button { text: "Apply && connect"; Accessible.name: "Apply & connect"; highlighted: true; enabled: Configurator.can_connect; onClicked: Configurator.open() }
     }
 
     RowLayout {

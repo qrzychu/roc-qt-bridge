@@ -402,7 +402,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 					} else {
 						Devices.close!(watch_id)
 					}
-					closed = close!(state)
+					closed = if state.connection == Offline { state } else { close!(state) }
 					Ok((with_devices(closed, { ..closed, real, found: [], target: EchoDevice }), []))
 				}
 				Refresh => {

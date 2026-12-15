@@ -177,6 +177,10 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.
   `Host.wait!` and `logger.log_error!` are also available.
+  `Pty.start!` runs a program, such as a shell, in a Windows pseudoconsole: its output comes as messages `PtyEvent`,
+  and it ends with the app at the latest. See `examples/native-windows-apps-comparison/terminal-workspace`.
+  `Devices.watch!` lists serial ports and HID devices, and `Devices.open!` and `Devices.run!` use one. That part has
+  never been tried with hardware. See `examples/native-windows-apps-comparison/device-configurator`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

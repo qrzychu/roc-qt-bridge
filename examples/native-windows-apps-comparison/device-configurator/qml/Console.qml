@@ -70,7 +70,7 @@ ColumnLayout {
         required property list<string> texts
         spacing: 8
         Label { Layout.preferredWidth: 40; opacity: 0.7; text: cells.texts[0] }
-        Label { Layout.preferredWidth: 36; text: cells.texts[1]; color: text === "TX" ? "#4ea3dc" : text === "RX" ? "#4caf63" : page.palette.windowText }
+        Label { Layout.preferredWidth: 36; text: cells.texts[1]; color: text === "TX" ? "#4ea3dc" : text === "RX" ? "#4caf63" : palette.windowText }
         Label { Layout.preferredWidth: 50; text: cells.texts[2] }
         Label { Layout.fillWidth: true; Layout.preferredWidth: 300; elide: Text.ElideRight; font.family: "Consolas"; text: cells.texts[3] }
         Label { Layout.fillWidth: true; Layout.preferredWidth: 140; elide: Text.ElideRight; font.family: "Consolas"; textFormat: Text.PlainText; text: cells.texts[4] }

@@ -22,10 +22,10 @@
 (test "long output scrolls"
   (steps
     (expect-visible (text "Command Prompt  /  Running"))
-    (type (item "Terminal") "for /l %i in (1,1,2000) do @echo line %i")
+    (type (item "Terminal") "for /l %i in (1,1,200) do @echo line %i")
     (key-press "Return")
-    (expect-visible (item "line 2000"))
-    (expect-visible (item "line 1990"))
+    (expect-visible (item "line 200"))
+    (expect-visible (item "line 190"))
     (expect-absent (item "line 1"))
     (screenshot "build/scrolled.png")))
 

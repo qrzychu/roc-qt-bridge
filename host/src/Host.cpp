@@ -564,6 +564,8 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     const RestoreForHost restored = m_api->restore(m_app, restore);
     m_app = restored.qapp;
     result.stateKept = restored.restored;
+    if (!result.stateKept)
+        Services::instance().stateLost();
 
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
     //    change, else rebuild everything.
@@ -606,9 +608,13 @@ void Host::reloadQml()
 
 // Takes ownership of `message`. Resolved by name when it runs, so a post
 // queued before a hot reload reaches the reloaded object.
-void Host::post(const QString &object, RocList message)
+void Host::post(const QString &object, RocList message, std::function<bool()> wanted)
 {
-    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, message] {
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, message, wanted = std::move(wanted)] {
+        if (wanted && !wanted()) {
+            qtvalue::release(message);
+            return;
+        }
         const auto found = m_indexByName.constFind(object);
         if (found == m_indexByName.constEnd()) {
             qWarning("roc-qt: post to unknown object %s", qPrintable(object));

@@ -1,21 +1,31 @@
 #include "UiScript.h"
 
 #include <QAccessible>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDirIterator>
 #include <QFile>
+#include <QEventLoop>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMouseEvent>
+#include <QNetworkProxy>
 #include <QProcess>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QSslCertificate>
+#include <QSslConfiguration>
 #include <QTemporaryDir>
 
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+
+#include "Clock.h"
+#include "Network.h"
+#include "TestCertificates.h"
+#include "TestServer.h"
 
 namespace {
 
@@ -240,17 +250,26 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
         for (int i = 0; i < tests.size(); ++i) {
             // Not the app's real database.
             const QTemporaryDir data;
+            TestServer server(file, tests[i]);
             QProcess child;
             QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
             environment.insert("ROC_QT_SQLITE", data.filePath("test.sqlite"));
+            environment.insert(TestServer::Variable, server.address());
             child.setProcessEnvironment(environment);
             child.setProcessChannelMode(QProcess::MergedChannels);
+            // Not waitForFinished: the server has to run meanwhile.
+            QEventLoop running;
+            QObject::connect(&child, &QProcess::finished, &running, &QEventLoop::quit);
+            QObject::connect(&child, &QProcess::errorOccurred, &running, &QEventLoop::quit);
             child.start(QCoreApplication::applicationFilePath(),
                         arguments + QStringList{"--test", QString("%1#%2").arg(file).arg(i)});
-            child.waitForFinished(-1);
-            const bool ok = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0;
+            running.exec();
+            const bool ok = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0
+                && child.error() == QProcess::UnknownError && server.problems().isEmpty();
             print(QString("%1 %2").arg(ok ? "pass" : "FAIL", tests[i].items[1].text));
             ok ? ++passed : ++failed;
+            for (const QString &problem : server.problems())
+                print("  " + problem);
             const QString output = QString::fromLocal8Bit(child.readAll());
             for (const QString &line : output.split('\n', Qt::SkipEmptyParts)) {
                 // What `show` prints, and everything about a failure.
@@ -275,6 +294,18 @@ void UiScript::prepare()
     // The native Windows style can't draw without a window.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+}
+
+void UiScript::useTestServer()
+{
+    appclock::freeze();
+    network::useWindowsTls();
+    QNetworkProxy proxy(QNetworkProxy::Socks5Proxy, "127.0.0.1",
+                        qEnvironmentVariable(TestServer::Variable).section(' ', 0, 0).toUShort());
+    QNetworkProxy::setApplicationProxy(proxy);
+    QSslConfiguration configuration = QSslConfiguration::defaultConfiguration();
+    configuration.addCaCertificate(QSslCertificate(testcertificates::authority));
+    QSslConfiguration::setDefaultConfiguration(configuration);
 }
 
 UiScript::UiScript(const QString &test, const QDir &project)
@@ -337,6 +368,21 @@ void UiScript::step()
     }
 }
 
+QString UiScript::askServer(bool &retry)
+{
+    if (m_server.state() == QLocalSocket::UnconnectedState) {
+        m_server.connectToServer(qEnvironmentVariable(TestServer::Variable).section(' ', 1));
+        m_server.waitForConnected();
+    }
+    m_server.write(QByteArray::number(m_next) + '\n');
+    while (!m_server.canReadLine())
+        if (!m_server.waitForReadyRead())
+            return "no answer from the test server: " + m_server.errorString();
+    const QString answer = QString::fromUtf8(m_server.readLine()).trimmed();
+    retry = answer.startsWith('1');
+    return answer.mid(1);
+}
+
 QString UiScript::run(const Spec &step, bool &retry)
 {
     const QString verb = step.head();
@@ -348,6 +394,20 @@ QString UiScript::run(const Spec &step, bool &retry)
     if (verb == "wait") {
         retry = true;
         return m_waiting.elapsed() >= qMin(argument(1).text.toInt(), PatienceMs - StepMs) ? QString() : "waiting";
+    }
+    if (TestServer::knows(verb))
+        return askServer(retry);
+    if (verb == "await-work")
+        return {};
+    if (verb == "advance-time") {
+        appclock::advance(argument(1).text.toLongLong());
+        return {};
+    }
+    if (verb == "expect-clipboard") {
+        // Without a window, this is not the system's.
+        retry = true;
+        const QString text = QGuiApplication::clipboard()->text();
+        return text == argument(2).text ? QString() : QString("the clipboard has \"%1\"").arg(text);
     }
     if (verb == "edit-file") {
         QFile file(m_project.filePath(argument(1).text));
@@ -381,7 +441,8 @@ QString UiScript::run(const Spec &step, bool &retry)
     }
 
     static const QStringList verbs{"click", "hold", "set-slider", "toggle", "fill", "type", "expect-visible", "expect-absent",
-                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text"};
+                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text",
+                                   "expect-progress", "press-enter"};
     const Spec which = argument(1);
     if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
         return "don't know the step (" + verb + " ...)";
@@ -404,8 +465,19 @@ QString UiScript::run(const Spec &step, bool &retry)
     if (verb == "expect-text")
         return found->value == argument(2).text ? QString() : QString("%1 is \"%2\"").arg(label, found->value);
 
+    if (verb == "expect-progress") {
+        const bool busy = found->item->property("indeterminate").toBool();
+        return busy == (argument(2).text == "indeterminate") ? QString() : label + (busy ? " is busy" : " is idle");
+    }
+
     if (!found->enabled)
         return label + " is disabled";
+    if (verb == "press-enter") {
+        retry = false;
+        found->item->forceActiveFocus();
+        press(window, Qt::Key_Return, Qt::NoModifier, "\r");
+        return {};
+    }
     if (verb == "set-slider") {
         retry = false;
         // As if dragged: the value changes, then the slider says so.

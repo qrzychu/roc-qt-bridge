@@ -23,6 +23,7 @@
 #include <QSqlDatabase>
 #include <QString>
 
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -62,8 +63,9 @@ public:
     // instead of ending the session.
     void setDevMode(bool dev) { m_dev = dev; }
 
-    // Takes ownership of `message`.
-    void post(const QString &object, RocList message);
+    // Takes ownership of `message`. `wanted` is asked when the message's turn
+    // comes; if it says no, the message is dropped.
+    void post(const QString &object, RocList message, std::function<bool()> wanted = {});
 
     // Opened (and created) when an app first uses it.
     QSqlDatabase &db()

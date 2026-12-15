@@ -52,6 +52,9 @@ public:
     virtual void start(quint64 id, const qtvalue::Nodes &request, const Reply &reply);
     virtual void tell(quint64 id, const qtvalue::Nodes &input);
     virtual void stop(quint64 id);
+    // Whether to stop it all when a hot reload loses the state. Right for a
+    // request someone waits for, not for watching something from start to end.
+    virtual bool needsState() const { return false; }
 };
 
 // The host's services, each made when it is first used.
@@ -66,6 +69,10 @@ public:
     void tell(const QString &service, quint64 id, const qtvalue::Nodes &input);
     void stop(const QString &service, quint64 id);
 
+    // After a hot reload that couldn't keep the state: stops what only made
+    // sense to the old objects.
+    void stateLost();
+
     // Stops and deletes everything; call before the application ends.
     void shutDown();
 
@@ -78,6 +85,7 @@ private:
     };
     std::vector<std::pair<QString, Entry>> m_entries;
     Entry *entry(const QString &name);
+    static void stopAll(Entry &entry);
 };
 
 // All services by name, in services.cpp.

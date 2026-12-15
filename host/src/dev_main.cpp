@@ -450,6 +450,9 @@ int main(int argc, char **argv)
     if (parser.isSet(testsOption) && !parser.isSet(testOption))
         return UiScript::runAll(parser.value(testsOption), app.arguments().mid(1));
 
+    if (parser.isSet(testOption))
+        UiScript::useTestServer();
+
     QQmlApplicationEngine engine;
     Host host(engine);
     DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption),

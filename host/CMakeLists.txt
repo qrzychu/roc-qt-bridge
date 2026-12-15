@@ -86,8 +86,7 @@ set_target_properties(host PROPERTIES
 
 # MSVC CRT and Windows SDK import libraries, from the vcvars environment (LIB).
 set(SYSTEM_LIBS msvcrt.lib vcruntime.lib msvcprt.lib ucrt.lib oldnames.lib
-    kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib dxgi.lib iphlpapi.lib pdh.lib)
-    kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib cfgmgr32.lib hid.lib)
+    kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib dxgi.lib iphlpapi.lib pdh.lib cfgmgr32.lib hid.lib)
 set(LIB_SEARCH_DIRS $ENV{LIB})
 set(COPY_COMMANDS)
 foreach(lib IN LISTS SYSTEM_LIBS)

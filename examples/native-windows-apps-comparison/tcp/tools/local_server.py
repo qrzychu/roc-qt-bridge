@@ -1,9 +1,8 @@
-"""A loopback HTTP/1.1 server for the TCP example's dev build.
+"""A loopback HTTP/1.1 server for the TCP example, from roc-native-windows.
 
-Run it, then record the example's fixtures against it:
+Run it, then turn on "Local test server" in the app:
 
     python tools/local_server.py
-    roc run windows record-fixtures --config dev tests/dev/reuse.scm
 
 It listens only on 127.0.0.1:47700, keeps connections open between
 requests, answers HEAD for any path, and answers `GET /long` with a long

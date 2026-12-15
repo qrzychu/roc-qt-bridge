@@ -11,7 +11,8 @@ Tcp := [].{
 	Target : { host : Str, port : U16, security : [Tls, Plain], connect_timeout_ms : U64, answer_timeout_ms : U64 }
 
 	## `Received` has the bytes as they arrived: a message of the server can come
-	## in pieces, or several together. Nothing comes after `Closed` or `Failed`;
+	## in pieces, or several together. This is for conversations, not for large
+	## files: about 1 MB a second gets through. Nothing comes after `Closed` or `Failed`;
 	## the connection is gone then.
 	Event : [Connected, Received(List(U8)), Closed, Failed(Tcp.Problem)]
 

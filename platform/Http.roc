@@ -11,8 +11,9 @@ Http := [].{
 	Request : { method : Str, url : Str, headers : List(Http.Header), body : Str, timeout_ms : U64 }
 
 	## Any status is a `Response`, also 404 and 500. Redirects are followed,
-	## except from https to http. `body` is text; for anything that isn't, use
-	## `size`, its length in bytes. `ms`: how long it took.
+	## except from https to http. `headers` have lower-case names. `body` is text,
+	## so a picture, say, doesn't survive; `size` is its length in bytes. It comes
+	## when all of it has arrived. `ms`: how long it took.
 	Response : { status : U16, headers : List(Http.Header), body : Str, size : U64, ms : U64 }
 
 	Problem : [

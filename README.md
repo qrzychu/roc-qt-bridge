@@ -103,6 +103,11 @@ with `todos = QtObject.address(Todos)`, at the top level of `main.roc` for this;
 without a window, and without using the mouse or keyboard. `host/src/UiScript.h`
 lists the steps; the format is that of roc-native-windows.
 
+Tests have no internet. A server on this computer stands in for every host, and the app's real
+network code talks to it, TLS included. The test says what it answers (`host/src/TestServer.h`).
+The server needs Qt's OpenSSL plugin, which the Qt of `ROC_QT_PREFIX` usually has. Time limits and
+durations don't pass by themselves; `(advance-time 15000)` moves them.
+
 ```scheme
 (test "adding a todo"
   (steps
@@ -177,6 +182,16 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.
   `Host.wait!` and `logger.log_error!` are also available.
+- **HTTP**: `Http.start!(client, 1, Http.get(url))` sends a request in the background. The answer is
+  a message `HttpDone`, with the status, headers and body, or what went wrong. `Http.cancel!(1)`
+  stops it. Method, headers, body and a time limit are in the request. See
+  `examples/native-windows-apps-comparison/http`.
+- **TCP**: `Tcp.connect!` opens a connection, with TLS or without; what happens on it comes as
+  messages `TcpEvent`. `Tcp.send!` and `Tcp.close!` do the rest. See
+  `examples/native-windows-apps-comparison/tcp`.
+- **https and TLS** use Windows' own (Schannel), and trust what Windows trusts. An app that runs
+  without Qt installed needs `Qt6Network.dll` and Qt's plugin `tls/qschannelbackend.dll`; OpenSSL
+  and its plugin aren't needed.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

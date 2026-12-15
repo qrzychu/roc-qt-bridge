@@ -318,6 +318,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   folder, read text or bytes, SHA-256, and watch for changes (`.../files`). `Clipboard` reads, writes
   and watches text; `Clipboard.watch_all!` also gives images and the app they come from
   (`.../clipboard-history`). Files are picked with QML's `FileDialog` and dropped on a `DropArea`.
+  `Telemetry.watch!` measures the computer (processor, memory, disks, network, graphics cards,
+  processes) in another thread and sends a message `Measured` at an interval, until `Telemetry.stop!`.
+  See `examples/native-windows-apps-comparison/system-monitor`.
   `Host.wait!` and `logger.log_error!` are also available.
 - **HTTP**: `Http.start!(client, 1, Http.get(url))` sends a request in the background. The answer is
   a message `HttpDone`, with the status, headers and body, or what went wrong. `Http.cancel!(1)`

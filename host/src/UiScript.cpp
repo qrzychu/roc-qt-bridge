@@ -407,6 +407,9 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             QDir(data.path()).mkdir("files");
             copyFixtures(QFileInfo(file).absoluteDir().filePath("fixtures"), data.filePath("files/tests/fixtures"));
             environment.insert(TestServer::Variable, server.address());
+            // Not the real measurements of this computer (Telemetry.cpp).
+            if (const QFileInfo fixed(QFileInfo(file).dir(), "measurements.json"); fixed.exists())
+                environment.insert("ROC_QT_MEASUREMENTS", fixed.absoluteFilePath());
             child.setProcessEnvironment(environment);
             child.setProcessChannelMode(QProcess::MergedChannels);
             // Not waitForFinished: the server has to run meanwhile.

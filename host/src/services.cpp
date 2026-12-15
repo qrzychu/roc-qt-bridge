@@ -4,6 +4,7 @@
 #include "Http.h"
 #include "Service.h"
 #include "Tcp.h"
+#include "Telemetry.h"
 
 std::unique_ptr<Service> makeService(const QString &name)
 {
@@ -15,5 +16,7 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makeHttp();
     if (name == "tcp")
         return makeTcp();
+    if (name == "telemetry")
+        return makeTelemetry();
     return nullptr;
 }

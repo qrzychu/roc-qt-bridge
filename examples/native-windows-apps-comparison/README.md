@@ -29,9 +29,9 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | [files](files) | done, without printing and command line files | |
 | [clipboard-history](clipboard-history) | done; the tray icon and the real clipboard are not tested | |
 | [tcp](tcp) | done | |
-| system-monitor | | system measurements, timers, charts |
+| [system-monitor](system-monitor) | done | |
 | fluent | | a gallery of their controls; mostly QML work here |
-| business-dashboard | | charts, a table model; large |
+| [business-dashboard](business-dashboard) | the game, investment priorities, finance and the log | the order investigation, the pilot charts, exports other than CSV |
 | [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
 | graphics | | drawing from Roc |
 | [shaders](shaders) | done, except uncapped rendering | |

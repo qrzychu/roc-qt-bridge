@@ -1,0 +1,43 @@
+# Database Browser
+
+Look around in a SQLite file: its tables, pages of rows, and queries of your own.
+
+**Original:** the database browser of roc-native-windows
+([source](https://github.com/lukewilliamboswell/roc-native-windows/tree/main/examples/database-browser)).
+`Browser.roc`, the sample data and the tests follow it.
+
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/database-browser
+
+## Queries in the background
+
+A query runs in another thread, so a slow one doesn't stop the window. Both versions say what to
+read, and get told when it is done.
+
+Here the answer is a message to the object, handled like any other:
+
+```roc
+Run => Ok((read_page!(state, state.sql, state.parameter, 0), []))
+Cancel => { SQLite.cancel!(rows_query) ... }
+QueryDone({ id, answer }) => ...
+```
+
+`SQLite.start!` takes the address of the object, and only compiles if that object has a `QueryDone`
+slot.
+
+The original declares the work as a worker task (`read_page`) and watches a cell: setting
+`pending` to `Running(request)` starts it, and setting it to `Idle` cancels it. That keeps effects
+out of the handlers; here a handler does them itself.
+
+## What differs
+
+| | Here | Original |
+| --- | --- | --- |
+| Interface | QML, five files | in `src/main.roc` |
+| Schema | a list with columns that unfold | a tree view |
+| Rows | a list of rows, 200 at a time | a data grid with resizable columns, 500 at a time |
+| Saved queries | in the app's own database | the same |
+| Time limit for a query | none, only Cancel | one minute |
+| Sample | 5,000 events | 50,000 events |
+
+The export always asks for a file name, as in the original, but the tests don't cover it: they
+can't use the system's file dialog.

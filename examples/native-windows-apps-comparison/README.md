@@ -15,7 +15,7 @@ unchanged. They are under the Universal Permissive License, see
 | App | Here | What roc-qt would need first |
 | --- | --- | --- |
 | [counter](counter) | done | |
-| database-browser | | opening a chosen SQLite file, a table model |
+| [database-browser](database-browser) | done | |
 | http | | HTTP requests that can be cancelled |
 | files | | file dialogs, reading and writing files |
 | clipboard-history | | the clipboard, a tray icon |

@@ -11,6 +11,7 @@
 #include <QProcess>
 #include <QQuickItem>
 #include <QQuickWindow>
+#include <QTemporaryDir>
 
 #include <cstdio>
 #include <cstring>
@@ -237,7 +238,12 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             continue;
         }
         for (int i = 0; i < tests.size(); ++i) {
+            // Not the app's real database.
+            const QTemporaryDir data;
             QProcess child;
+            QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
+            environment.insert("ROC_QT_SQLITE", data.filePath("test.sqlite"));
+            child.setProcessEnvironment(environment);
             child.setProcessChannelMode(QProcess::MergedChannels);
             child.start(QCoreApplication::applicationFilePath(),
                         arguments + QStringList{"--test", QString("%1#%2").arg(file).arg(i)});

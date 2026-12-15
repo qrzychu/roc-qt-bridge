@@ -29,6 +29,8 @@ set(HOST_SOURCES
     src/RocApp.h
     src/RocObject.cpp
     src/RocObject.h
+    src/Sqlite.cpp
+    src/Sqlite.h
     src/RocGroup.cpp
     src/RocGroup.h
     src/RocListModel.cpp

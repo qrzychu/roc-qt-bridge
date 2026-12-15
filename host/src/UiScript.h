@@ -23,7 +23,7 @@
 //   reload; the file is put back afterwards.
 // Setup: (setup (window-size 420 236))
 //
-// Expectations wait up to 10 s. Each test gets a fresh app.
+// Expectations wait up to 10 s. Each test gets a fresh app and an empty database.
 #pragma once
 
 #include <QDir>

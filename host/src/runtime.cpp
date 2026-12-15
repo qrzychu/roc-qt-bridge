@@ -1,6 +1,7 @@
 // Roc's runtime symbols and the platform's hosted functions. Linked into the
 // app executable; the dev host hands the same functions to app DLLs.
 
+#include <QSaveFile>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QSqlRecord>
@@ -12,6 +13,7 @@
 
 #include "Host.h"
 #include "QtValue.h"
+#include "Sqlite.h"
 #include "roc_rt.h"
 
 // ---- Roc runtime symbols ---------------------------------------------------
@@ -147,4 +149,43 @@ extern "C" SQLiteExecuteHostResult roc_qt_sqlite_execute(RocStr queryStr)
         static_cast<RocList *>(outer.elements)[r] = inner;
     }
     return SQLiteExecuteHostResult_make_ok(outer);
+}
+
+namespace {
+QString takeStr(RocStr s)
+{
+    const QString text = roc::strToQString(s);
+    roc::strDecref(s);
+    return text;
+}
+sqlite::Query takeQuery(RocStr file, RocStr sql, RocList params, uint64_t skip, uint64_t limit)
+{
+    const QVariantList values = sqlite::paramsFrom(qtvalue::Nodes(params));
+    qtvalue::release(params);
+    return {takeStr(file), takeStr(sql), values, skip, limit};
+}
+} // namespace
+
+extern "C" RocList roc_qt_sqlite_query(RocStr file, RocStr sql, RocList params, uint64_t skip, uint64_t limit)
+{
+    return sqlite::run(takeQuery(file, sql, params, skip, limit));
+}
+
+extern "C" void roc_qt_sqlite_start(RocStr object, RocList path, uint64_t id, RocStr file, RocStr sql, RocList params,
+                                    uint64_t skip, uint64_t limit)
+{
+    std::vector<qtvalue::OwnedNode> prefix = qtvalue::copy(qtvalue::Nodes(path));
+    qtvalue::release(path);
+    sqlite::start(id, takeStr(object), std::move(prefix), takeQuery(file, sql, params, skip, limit));
+}
+
+extern "C" void roc_qt_sqlite_cancel(uint64_t id) { sqlite::cancel(id); }
+
+extern "C" RocStr roc_qt_file_write(RocStr path, RocStr text)
+{
+    // Keeps the old file if writing the new one fails halfway.
+    QSaveFile file(Host::instance()->filePath(takeStr(path)));
+    const QByteArray bytes = takeStr(text).toUtf8();
+    const bool ok = file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
+    return roc::strFromQString(ok ? QString() : file.errorString());
 }

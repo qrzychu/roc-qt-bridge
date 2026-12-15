@@ -74,6 +74,8 @@ public:
     }
     // Where `roc-qt` leaves the app's type information (TypeInfo.h).
     static constexpr const char *TypeInfoFile = "roc.types.json";
+    // A path as Roc gives it: relative to the project, absolute, or a file URL.
+    QString filePath(const QString &path) const;
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 

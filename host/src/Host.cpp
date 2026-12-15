@@ -25,6 +25,7 @@
 #include "QtValue.h"
 #include "RocListModel.h"
 #include "RowType.h"
+#include "Sqlite.h"
 #include "roc_rt.h"
 
 #ifdef Q_OS_WIN
@@ -101,6 +102,7 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
 
 Host::~Host()
 {
+    sqlite::shutDown();
     // The roots first: they bind to the objects.
     if (m_retiring)
         delete m_retiring->root.data();
@@ -135,6 +137,12 @@ QString Host::resolveQml(const QString &path, QDir &baseDir) const
         }
     }
     return {};
+}
+
+QString Host::filePath(const QString &path) const
+{
+    const QUrl url(path);
+    return url.isLocalFile() ? url.toLocalFile() : m_projectDir.absoluteFilePath(path);
 }
 
 void Host::openDatabase()

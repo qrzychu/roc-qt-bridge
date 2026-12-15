@@ -21,6 +21,17 @@ void roc_qt_host_post(RocStr object, RocList message) { g_api->host_post(object,
 void roc_qt_host_wait(uint64_t ms) { g_api->host_wait(ms); }
 void roc_qt_log_error(Logger logger, RocStr message) { g_api->log_error(logger, message); }
 SQLiteExecuteHostResult roc_qt_sqlite_execute(RocStr query) { return g_api->sqlite_execute(query); }
+RocList roc_qt_sqlite_query(RocStr file, RocStr sql, RocList params, uint64_t skip, uint64_t limit)
+{
+    return g_api->sqlite_query(file, sql, params, skip, limit);
+}
+void roc_qt_sqlite_start(RocStr object, RocList path, uint64_t id, RocStr file, RocStr sql, RocList params,
+                         uint64_t skip, uint64_t limit)
+{
+    g_api->sqlite_start(object, path, id, file, sql, params, skip, limit);
+}
+void roc_qt_sqlite_cancel(uint64_t id) { g_api->sqlite_cancel(id); }
+RocStr roc_qt_file_write(RocStr path, RocStr text) { return g_api->file_write(path, text); }
 
 __declspec(dllexport) const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
 {

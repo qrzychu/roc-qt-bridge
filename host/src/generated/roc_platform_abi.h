@@ -200,7 +200,7 @@ typedef struct AnonStructDd078654057ef81a AnonStructDd078654057ef81a;
 typedef struct AnonStruct854ec096b5bd41c2 AnonStruct854ec096b5bd41c2;
 typedef struct Entity Entity;
 typedef struct AnonStructDc065d4ca71f4e2f AnonStructDc065d4ca71f4e2f;
-typedef struct TryType46 TryType46;
+typedef struct TryType53 TryType53;
 typedef struct AnonStruct8403f791127c8cf7 AnonStruct8403f791127c8cf7;
 typedef struct AnonStruct63d342e9105c0c12 AnonStruct63d342e9105c0c12;
 typedef struct AnonStruct49a24364dfa7c68d AnonStruct49a24364dfa7c68d;
@@ -558,41 +558,41 @@ ROC_STATIC_ASSERT(offsetof(AnonStructDc065d4ca71f4e2f, entity) == 0, "AnonStruct
 ROC_STATIC_ASSERT(offsetof(AnonStructDc065d4ca71f4e2f, signals) == 80, "AnonStructDc065d4ca71f4e2f.signals offset mismatch");
 #endif
 
-typedef uint8_t TryType46Tag;
+typedef uint8_t TryType53Tag;
 enum {
-    TryType46Tag_Err = 0,
-    TryType46Tag_Ok = 1
+    TryType53Tag_Err = 0,
+    TryType53Tag_Ok = 1
 };
 typedef union {
     uint8_t err;
     Entity ok;
-} TryType46TagPayloadStorage;
+} TryType53TagPayloadStorage;
 #if UINTPTR_MAX == UINT64_MAX
-struct TryType46 {
-    TryType46TagPayloadStorage payload;
-    TryType46Tag tag;
+struct TryType53 {
+    TryType53TagPayloadStorage payload;
+    TryType53Tag tag;
 };
-ROC_STATIC_ASSERT(sizeof(TryType46) == 168, "TryType46 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType46) == 8, "TryType46 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(TryType46, tag) == 160, "TryType46.tag offset mismatch");
+ROC_STATIC_ASSERT(sizeof(TryType53) == 168, "TryType53 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType53) == 8, "TryType53 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(TryType53, tag) == 160, "TryType53.tag offset mismatch");
 #else
-struct TryType46 {
+struct TryType53 {
     ROC_ALIGNAS(4) uint8_t payload[80];
-    TryType46Tag tag;
+    TryType53Tag tag;
 };
-ROC_STATIC_ASSERT(sizeof(TryType46) == 84, "TryType46 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType46) == 4, "TryType46 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(TryType46, tag) == 80, "TryType46.tag offset mismatch");
+ROC_STATIC_ASSERT(sizeof(TryType53) == 84, "TryType53 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType53) == 4, "TryType53 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(TryType53, tag) == 80, "TryType53.tag offset mismatch");
 #endif
-static inline TryType46 TryType46_make_err(void) {
-    TryType46 out = {0};
-    out.tag = TryType46Tag_Err;
+static inline TryType53 TryType53_make_err(void) {
+    TryType53 out = {0};
+    out.tag = TryType53Tag_Err;
     return out;
 }
 
-static inline TryType46 TryType46_make_ok(Entity payload) {
-    TryType46 out = {0};
-    out.tag = TryType46Tag_Ok;
+static inline TryType53 TryType53_make_ok(Entity payload) {
+    TryType53 out = {0};
+    out.tag = TryType53Tag_Ok;
 #if UINTPTR_MAX == UINT64_MAX
     out.payload.ok = payload;
 #else
@@ -601,7 +601,7 @@ static inline TryType46 TryType46_make_ok(Entity payload) {
     return out;
 }
 
-static inline Entity TryType46_payload_ok(const TryType46* value) {
+static inline Entity TryType53_payload_ok(const TryType53* value) {
 #if UINTPTR_MAX == UINT64_MAX
     return value->payload.ok;
 #else
@@ -680,6 +680,10 @@ ROC_STATIC_ASSERT(offsetof(AnonStruct49a24364dfa7c68d, restored) == 4, "AnonStru
 
 typedef AnonStructB1a8293604ea4c71 HostPostArg1;
 typedef BusyOrWriteError SQLiteExecuteHostErr;
+typedef AnonStructB1a8293604ea4c71 SQLiteQueryHostArg2;
+typedef AnonStructB1a8293604ea4c71 SQLiteQueryHost;
+typedef AnonStructB1a8293604ea4c71 SQLiteStartHostArg1;
+typedef AnonStructB1a8293604ea4c71 SQLiteStartHostArg5;
 typedef AnonStruct854ec096b5bd41c2 DescribeForHostArg0;
 typedef Entity DescribeForHostArg0Entities;
 typedef AnonStructB1a8293604ea4c71 EntityProperties;
@@ -722,13 +726,17 @@ typedef void (*HostedFn)(void);
 
 // Hosted Function Count
 
-#define HOSTED_FUNCTION_COUNT 4
+#define HOSTED_FUNCTION_COUNT 8
 
 
 #define HOSTED_IDX_HOST_POST 0
 #define HOSTED_IDX_HOST_WAIT 1
 #define HOSTED_IDX_LOGGER_LOG_ERROR 2
 #define HOSTED_IDX_SQLITE_EXECUTE_HOST 3
+#define HOSTED_IDX_SQLITE_QUERY_HOST 4
+#define HOSTED_IDX_SQLITE_START_HOST 5
+#define HOSTED_IDX_SQLITE_CANCEL 6
+#define HOSTED_IDX_FILES_WRITE_HOST 7
 
 // Argument Structures
 
@@ -771,6 +779,54 @@ typedef struct {
     RocStr arg0;
 } SQLiteExecuteHostArgs;
 
+/**
+ * Arguments for SQLite.query_host!
+ * Roc signature: Str, Str, List({ int : I64, kind : U8, text : Str }), U64, U64 => List({ int : I64, kind : U8, text : Str })
+ * Refcounted fields are owned by the hosted function.
+ */
+typedef struct {
+    RocStr arg0;
+    RocStr arg1;
+    RocList arg2;
+    uint64_t arg3;
+    uint64_t arg4;
+} SQLiteQueryHostArgs;
+
+/**
+ * Arguments for SQLite.start_host!
+ * Roc signature: Str, List({ int : I64, kind : U8, text : Str }), U64, Str, Str, List({ int : I64, kind : U8, text : Str }), U64, U64 => {}
+ * Refcounted fields are owned by the hosted function.
+ */
+typedef struct {
+    RocStr arg0;
+    RocList arg1;
+    uint64_t arg2;
+    RocStr arg3;
+    RocStr arg4;
+    RocList arg5;
+    uint64_t arg6;
+    uint64_t arg7;
+} SQLiteStartHostArgs;
+
+/**
+ * Arguments for SQLite.cancel!
+ * Roc signature: U64 => {}
+ * Refcounted fields are owned by the hosted function.
+ */
+typedef struct {
+    uint64_t arg0;
+} SQLiteCancelArgs;
+
+/**
+ * Arguments for Files.write_host!
+ * Roc signature: Str, Str => Str
+ * Refcounted fields are owned by the hosted function.
+ */
+typedef struct {
+    RocStr arg0;
+    RocStr arg1;
+} FilesWriteHostArgs;
+
 
 // Runtime Symbols
 
@@ -807,6 +863,18 @@ extern void roc_qt_log_error(Logger arg0, RocStr arg1);
 /* SQLite.execute_host!: Str => Try(List(List(Str)), [Busy, WriteError(Str)]) */
 extern SQLiteExecuteHostResult roc_qt_sqlite_execute(RocStr arg0);
 
+/* SQLite.query_host!: Str, Str, List({ int : I64, kind : U8, text : Str }), U64, U64 => List({ int : I64, kind : U8, text : Str }) */
+extern RocList roc_qt_sqlite_query(RocStr arg0, RocStr arg1, RocList arg2, uint64_t arg3, uint64_t arg4);
+
+/* SQLite.start_host!: Str, List({ int : I64, kind : U8, text : Str }), U64, Str, Str, List({ int : I64, kind : U8, text : Str }), U64, U64 => {} */
+extern void roc_qt_sqlite_start(RocStr arg0, RocList arg1, uint64_t arg2, RocStr arg3, RocStr arg4, RocList arg5, uint64_t arg6, uint64_t arg7);
+
+/* SQLite.cancel!: U64 => {} */
+extern void roc_qt_sqlite_cancel(uint64_t arg0);
+
+/* Files.write_host!: Str, Str => Str */
+extern RocStr roc_qt_file_write(RocStr arg0, RocStr arg1);
+
 
 // Provided Symbols
 
@@ -837,6 +905,10 @@ typedef struct {
     HostedFn host_wait_bang;  /* index 1, C name: host_wait */
     HostedFn logger_log_error_bang;  /* index 2, C name: logger_log_error */
     HostedFn sqlite_execute_host_bang;  /* index 3, C name: sqlite_execute_host */
+    HostedFn sqlite_query_host_bang;  /* index 4, C name: sqlite_query_host */
+    HostedFn sqlite_start_host_bang;  /* index 5, C name: sqlite_start_host */
+    HostedFn sqlite_cancel_bang;  /* index 6, C name: sqlite_cancel */
+    HostedFn files_write_host_bang;  /* index 7, C name: files_write_host */
 } HostedFunctions;
 
 

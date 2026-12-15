@@ -23,6 +23,8 @@
 //   screenshot "file.png";
 //   expect-visible, expect-absent, expect-checked, expect-unchecked,
 //   expect-enabled, expect-disabled, expect-text <control> "value".
+//   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot
+//   reload; the file is put back afterwards.
 //   In lists, trees, tabs and radio groups, a row or choice is known by the `objectName` of its
 //   delegate, and is selected if `checked` or `highlighted`: select (or select-row) <list> "key",
 //   expect-selection <list> "key" ("" for none), expect-list-rows <list-view> "key" "key" ...
@@ -40,8 +42,6 @@
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the
 //   last one is closed.
 // await-work does nothing here; it is for the original's tests.
-//   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot
-//   reload; the file is put back afterwards.
 // Setup: (setup (window-size 420 236))
 //
 // Expectations wait up to 10 s. Each test gets a fresh app and an empty database.

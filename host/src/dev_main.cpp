@@ -15,6 +15,9 @@
 // right away. `roc-qt build` uses the same check (--types-only --check) to fail
 // the build.
 //
+// With --docs, the app's Roc types are read with every build (DocsProbe.h), for
+// the slot methods and row types QML gets.
+//
 // Each build is loaded from its own copy (build/loaded/), so the next build can
 // overwrite the DLL. Old copies are never unloaded: values may still point into
 // them (static strings, closures in queued messages).
@@ -36,6 +39,7 @@
 #include <QWindow>
 
 #include <cstdio>
+#include <future>
 #include <memory>
 #include <vector>
 
@@ -43,6 +47,7 @@
 #define NOMINMAX
 #include <windows.h>
 
+#include "DocsProbe.h"
 #include "Host.h"
 #include "dev_api.h"
 
@@ -81,6 +86,7 @@ struct Options
     QString buildCommand;
     QStringList rocDirs;
     QString checkCommand;
+    QString mainRoc; // to read the types of; may be empty
 };
 
 class DevSession : public QObject
@@ -92,6 +98,8 @@ public:
     bool writeTypes()
     {
         const RocAppApi *api = load();
+        startProbe();
+        saveTypes();
         return api && m_host.writeTypes(*api);
     }
 
@@ -118,6 +126,8 @@ public:
         const RocAppApi *api = load();
         if (!api)
             return false;
+        startProbe();
+        saveTypes();
         m_host.setDevMode(true);
         if (!m_host.start(*api))
             return false;
@@ -174,6 +184,30 @@ protected:
     }
 
 private:
+    void startProbe()
+    {
+        if (!m_options.mainRoc.isEmpty())
+            m_probe = std::async(std::launch::async, probeTypes, m_options.mainRoc);
+    }
+
+    // Waits for the probe and puts the types where the host looks for them.
+    // Without them the app still works, only through `send`: better than
+    // methods for slots that may be gone.
+    void saveTypes()
+    {
+        if (!m_probe.valid())
+            return;
+        const ProbedTypes types = m_probe.get();
+        const QDir build(QFileInfo(m_options.mainRoc).absoluteDir().filePath("build"));
+        QFile file(build.filePath(Host::TypeInfoFile));
+        if (types.json.isEmpty()) {
+            qWarning("roc-qt: no typed slots, the Roc types couldn't be read: %s", qPrintable(types.error));
+            file.remove();
+        } else if (!build.mkpath(".") || !file.open(QIODevice::WriteOnly) || file.write(types.json) < 0) {
+            qWarning("roc-qt: can't write %s", qPrintable(file.fileName()));
+        }
+    }
+
     // `check` set up for every QML file of the app; returns how many.
     qsizetype prepareCheck(QProcess &check) const
     {
@@ -220,7 +254,8 @@ private:
             const QDir dir(d);
             paths.append(dir.absolutePath());
             for (const QFileInfo &file : dir.entryInfoList(patterns, QDir::Files))
-                paths.append(file.absoluteFilePath());
+                if (!file.fileName().startsWith(ProbeFilePrefix))
+                    paths.append(file.absoluteFilePath());
         }
         const QStringList watched = watcher.files() + watcher.directories();
         paths.removeIf([&](const QString &path) { return watched.contains(path); });
@@ -235,7 +270,8 @@ private:
         QStringList parts;
         for (const QString &d : m_options.rocDirs)
             for (const QFileInfo &file : QDir(d).entryInfoList({"*.roc"}, QDir::Files, QDir::Name))
-                parts.append(QString("%1|%2|%3")
+                if (!file.fileName().startsWith(ProbeFilePrefix))
+                    parts.append(QString("%1|%2|%3")
                                  .arg(file.absoluteFilePath())
                                  .arg(file.lastModified().toMSecsSinceEpoch())
                                  .arg(file.size()));
@@ -313,6 +349,7 @@ private:
         m_build = new QProcess(this);
         m_build->setProcessChannelMode(QProcess::ForwardedChannels);
         m_buildTimer.start();
+        startProbe(); // meanwhile
         connect(m_build, &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
             const qint64 ms = m_buildTimer.elapsed();
             m_build->deleteLater();
@@ -323,6 +360,7 @@ private:
                          static_cast<long long>(ms));
             else {
                 qInfo("roc-qt dev: built in %lld ms", static_cast<long long>(ms));
+                saveTypes();
                 reloadRoc();
             }
             if (m_buildAgain) {
@@ -361,6 +399,7 @@ private:
     QTimer m_qmlDebounce, m_rocDebounce;
     QProcess *m_build = nullptr;
     std::unique_ptr<QProcess> m_check;
+    std::future<ProbedTypes> m_probe;
     bool m_buildAgain = false;
     QElapsedTimer m_buildTimer;
     QString m_builtStamp; // the .roc files as of the last build
@@ -379,7 +418,8 @@ int main(int argc, char **argv)
     QCommandLineOption watchOption("watch-roc", "Folder whose *.roc files trigger a rebuild (repeatable).", "dir");
     QCommandLineOption typesOption("types-only", "Write the QML type file (ROC_QT_TYPES) and exit.");
     QCommandLineOption checkOption("check", "Command line that checks the QML files appended to it.", "command");
-    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption});
+    QCommandLineOption docsOption("docs", "The app's main.roc, to read its types with roc docs.", "file");
+    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption, docsOption});
     parser.process(app);
     if (!parser.isSet(dllOption)) {
         std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
@@ -389,7 +429,7 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     Host host(engine);
     DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption),
-                              parser.value(checkOption)});
+                              parser.value(checkOption), parser.value(docsOption)});
     if (parser.isSet(typesOption))
         return session.writeTypes() ? session.checkQml() : 1;
     if (!session.start())

@@ -269,7 +269,7 @@ types_file = |target| "${target.dir}\\build\\roc.qmltypes"
 
 types! = |settings, target| {
 	_ = build_dev!(settings, target, "dev")?
-	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only"])?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--docs", target.main, "--types-only"])?
 	check_exit(status, "writing the QML types")?
 	Stdout.line!("Wrote ${types_file(target)}")?
 	Ok({})
@@ -279,7 +279,7 @@ types! = |settings, target| {
 ## can describe the Roc objects and knows which QML the app loads.
 check_qml! = |settings, target| {
 	_ = build_dev!(settings, target, "dev")?
-	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only", "--check", check_command(settings)])?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--docs", target.main, "--types-only", "--check", check_command(settings)])?
 	if status == Exited(qml_problems_exit) Err(QmlProblems) else check_exit(status, "checking the QML")
 }
 
@@ -295,7 +295,7 @@ dev_loop! = |settings, target, build_command| {
 	status = launch_dev!(
 		settings,
 		target,
-		["--app", dev_dll(target), "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)],
+		["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)],
 	)?
 	if status != Exited(restart_exit) {
 		return match status {

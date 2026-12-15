@@ -104,7 +104,7 @@ foreach(lib IN ITEMS msvcrt.lib vcruntime.lib ucrt.lib oldnames.lib kernel32.lib
 endforeach()
 add_custom_command(TARGET shim POST_BUILD ${DEV_COPY_COMMANDS} VERBATIM)
 
-add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h ${HOST_SOURCES})
+add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/DocsProbe.h ${HOST_SOURCES})
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
 target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)

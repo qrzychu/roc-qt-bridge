@@ -28,12 +28,12 @@ ApplicationWindow {
                 Accessible.name: "new todo"
                 text: Todos.draft
                 onTextEdited: Todos.draft = text
-                onAccepted: Todos.send("Add")
+                onAccepted: Todos.add()
             }
             Button {
                 text: "Add"
                 enabled: Todos.can_add
-                onClicked: Todos.send("Add")
+                onClicked: Todos.add()
             }
         }
         Label {
@@ -54,7 +54,7 @@ ApplicationWindow {
         RowLayout {
             Label { text: Todos.remaining + " remaining"; Accessible.name: text }
             Item { Layout.fillWidth: true }
-            Button { text: "Clear done"; onClicked: Todos.send("ClearDone") }
+            Button { text: "Clear done"; onClicked: Todos.clearDone() }
         }
     }
 }

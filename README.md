@@ -85,8 +85,15 @@ its `import Roc` line gives the QML the row types, also at runtime. The host
 creates it if it's missing; commit it. Only QML files in that folder see the
 types.
 
-The tools can't check slot names in `send("...")`, signal payloads, or the row
-fields behind `model.` in a delegate (use `modelData`, see below).
+The tools can't check slot names in `send("...")` (use the slot methods), the
+arguments of slot methods, signal payloads, or the row fields behind `model.` in
+a delegate (use `modelData`, see below).
+
+The slot methods and row types come from the app's Roc types, which roc-qt reads
+with `roc docs` on every build and saves in `build/roc.types.json`. Ship that file
+next to the exe. Objects have to be written as `name = QtObject.create(Tag, ...)`
+at the top level of `main.roc` for this; others only have `send`. Plain
+`roc build` doesn't update the file.
 
 ## Writing an app
 
@@ -107,18 +114,20 @@ An object is a `QtObject(state, props, slots, objects, signals, errors)`:
   | `List(_)` | a list model: `count`, `get(i)`, and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
-- **list rows**: the records of a list prop get a QML type named after the
-  object and the prop, so `Todos.items` has rows of type `todosItemsRow`. A
-  delegate declares one property and has every Roc field, typed:
+- **list rows**: the records of a list prop get a QML type named after the Roc
+  type, so rows of `Todo` have the type `todo`. (Records without a name, and
+  names QML already uses, are named after the object and the prop:
+  `todosItemsRow`.) A delegate declares one property and has every Roc field,
+  typed:
 
   ```qml
-  required property todosItemsRow modelData   // modelData.title, modelData.done
+  required property todo modelData   // modelData.title, modelData.done
   ```
 
-  The fields come from the first row. If a list can start empty, give the
-  object an example state, or QML using the type won't load:
-  `.with_example({ ..initial, items: [Todo.new(0, "")] })`.
-- **slots** (`with_slots`): a tag union of messages. QML calls
+  Without `build/roc.types.json` the fields come from the first row, and a list
+  that can start empty needs `QtObject.with_example`.
+- **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
+  `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
   union; anything else is a `BadMessage` error.

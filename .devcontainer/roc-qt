@@ -1,0 +1,132 @@
+#!/bin/bash
+# The part of cli/roc-qt.roc that works on Linux so far, with the same commands.
+# The CLI itself only knows Windows paths and MSVC; see TODO.md.
+set -euo pipefail
+
+usage() {
+	cat >&2 <<'END'
+Usage: roc-qt <command> [args]
+
+  host [--clean]              Build the C++ hosts into platform/targets*/x64glibc
+  build <app> [--opt=dev|speed|size]
+                              Check the QML, then build <app>/build/<name>
+  run <app> [--opt=..]        Build and run; needs a display, or QT_QPA_PLATFORM=offscreen
+  test <app>                  roc test the app
+  ui-test <app> [tests]       Run its UI tests (<app>/tests/*.scm) without a window
+
+<app> is an app's folder (with main.roc) or its .roc file.
+END
+	exit 2
+}
+
+root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
+# Not host/build itself: that is the Windows build's, if the folder is shared.
+host_build=$root/host/build/x64glibc
+dev_host=$root/platform/targets-dev/x64glibc/roc_qt_dev
+qt_bin=$(qtpaths6 --query QT_INSTALL_BINS)
+qt_qml=$(qtpaths6 --query QT_INSTALL_QML)
+problems_exit=3
+
+build_host() {
+	[ "${1:-}" != --clean ] || rm -rf "$host_build"
+	cmake -S "$root/host" -B "$host_build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+	cmake --build "$host_build" --parallel "${ROC_QT_JOBS:-$(nproc)}"
+}
+
+# Sets main, dir, name, exe and dev_app.
+resolve_app() {
+	main=$(realpath -e "$1")
+	[ ! -d "$main" ] || main=$main/main.roc
+	[ -f "$main" ] || { echo "roc-qt: no Roc app at $main" >&2; exit 1; }
+	dir=$(dirname "$main")
+	name=$(basename "$main" .roc)
+	[ "$name" != main ] || name=$(basename "$dir")
+	exe=$dir/build/$name
+	dev_app=$dir/build/dev/app.so
+}
+
+# roc exits with 2 when the build succeeded with warnings.
+roc_build() {
+	local status=0
+	"$@" || status=$?
+	[ $status = 0 ] || [ $status = 2 ] || { echo "roc-qt: roc build failed ($status)" >&2; exit 1; }
+}
+
+# The app as a shared library for the dev host; sets build_command.
+build_dev() {
+	[ -x "$dev_host" ] || build_host
+	local declared
+	declared=$(sed -n 's/.*platform "\([^"]*\)".*/\1/p' "$main" | head -1)
+	case $declared in http*) ;; *) declared=$dir/$declared ;; esac
+	build_command=(roc build --target=x64glibc --opt=dev "--output=$dev_app"
+		--replace-dep "$declared" "$root/platform/dev.roc" "$main")
+	mkdir -p "$dir/build/dev"
+	roc_build "${build_command[@]}"
+}
+
+# One command line for the dev host, which splits it again.
+quoted() { printf '"%s" ' "$@"; }
+
+run_dev_host() {
+	local check
+	# `model` in a delegate always counts as unqualified; -W 0: any warning is a failure.
+	check=$(quoted "$qt_bin/qmllint" -W 0 --unqualified disable -I "$qt_qml")
+	(
+		cd "$dir"
+		export ROC_QT_PROJECT=$dir ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1
+		"$dev_host" --app "$dev_app" --docs "$main" --check "$check" "$@"
+	)
+}
+
+check_qml() {
+	build_dev
+	QT_QPA_PLATFORM=offscreen run_dev_host --types-only
+}
+
+build_app() {
+	[ -f "$root/platform/targets/x64glibc/libhost.a" ] || build_host
+	roc_build roc build --target=x64glibc "${1:---opt=speed}" "--output=$exe" "$main"
+}
+
+[ $# -gt 0 ] || usage
+command=$1
+shift
+case $command in
+host)
+	build_host "$@"
+	;;
+build)
+	[ $# -gt 0 ] || usage
+	resolve_app "$1"
+	check_qml
+	build_app "${2:-}"
+	;;
+run)
+	[ $# -gt 0 ] || usage
+	resolve_app "$1"
+	status=0
+	(check_qml) || status=$?
+	[ $status != $problems_exit ] || echo "roc-qt: the app has problems (see above); running anyway" >&2
+	[ $status = 0 ] || [ $status = $problems_exit ] || exit $status
+	build_app "${2:-}"
+	cd "$dir"
+	ROC_QT_PROJECT=$dir ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1 exec "$exe"
+	;;
+test)
+	[ $# -gt 0 ] || usage
+	resolve_app "$1"
+	exec roc test "$main"
+	;;
+ui-test)
+	[ $# -gt 0 ] || usage
+	resolve_app "$1"
+	tests=$(realpath -e "${2:-$dir/tests}")
+	build_dev
+	# The process that only starts the tests is a Qt application too.
+	export QT_QPA_PLATFORM=offscreen
+	run_dev_host --build "$(quoted "${build_command[@]}")" --watch-roc "$dir" --watch-roc "$root/platform" --tests "$tests"
+	;;
+*)
+	usage
+	;;
+esac

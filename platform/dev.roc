@@ -44,6 +44,10 @@ platform ""
 			],
 			output: Shared,
 		},
+		x64glibc: {
+			inputs: ["libshim.a", app, "libm.so.6", "libc.so.6"],
+			output: Shared,
+		},
 	}
 import QtObject
 import QtValue

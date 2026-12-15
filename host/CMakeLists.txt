@@ -1,7 +1,10 @@
 cmake_minimum_required(VERSION 3.21)
 # Compiler checks build static libraries instead of linking test exes, which
-# endpoint security here sometimes locks (LNK1168).
-set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+# endpoint security here sometimes locks (LNK1168). Elsewhere CMake
+# needs a real link to find out where the system keeps its libraries.
+if(CMAKE_HOST_WIN32)
+    set(CMAKE_TRY_COMPILE_TARGET_TYPE STATIC_LIBRARY)
+endif()
 project(roc_qt_host LANGUAGES CXX)
 
 # The Roc linker (lld-link) links host.lib with the app object; it reads only
@@ -19,7 +22,14 @@ set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql)
 
-set(TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets/x64win")
+if(WIN32)
+    set(ROC_TARGET x64win)
+else()
+    set(ROC_TARGET x64glibc)
+    # The Roc linker makes position independent executables.
+    set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+endif()
+set(TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets/${ROC_TARGET}")
 
 # Everything but the entry point: shared by host.lib (release) and the dev exe.
 set(HOST_SOURCES
@@ -60,7 +70,9 @@ target_compile_definitions(host PRIVATE QT_NO_KEYWORDS)
 target_link_libraries(host PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Sql)
 # /Zl: don't embed default-library directives; the platform lists the CRT
 # libraries explicitly and lld-link runs with /nodefaultlib anyway.
-target_compile_options(host PRIVATE /Zl /utf-8 /permissive- /Zc:__cplusplus)
+if(MSVC)
+    target_compile_options(host PRIVATE /Zl /utf-8 /permissive- /Zc:__cplusplus)
+endif()
 set_target_properties(host PROPERTIES
     OUTPUT_NAME host
     ARCHIVE_OUTPUT_DIRECTORY "${TARGET_DIR}"
@@ -71,19 +83,37 @@ set_target_properties(host PROPERTIES
 # MSVC CRT and Windows SDK import libraries, from the vcvars environment (LIB).
 set(SYSTEM_LIBS msvcrt.lib vcruntime.lib msvcprt.lib ucrt.lib oldnames.lib
     kernel32.lib user32.lib shell32.lib advapi32.lib ole32.lib)
+set(DEV_SYSTEM_LIBS msvcrt.lib vcruntime.lib ucrt.lib oldnames.lib kernel32.lib)
 set(LIB_SEARCH_DIRS $ENV{LIB})
+set(QT_LIB_PREFIX "")
+set(QT_LIB_SUFFIX .lib)
+if(NOT WIN32)
+    # The C startup files and the C and C++ libraries, from where the compiler has them.
+    set(SYSTEM_LIBS Scrt1.o crti.o crtbeginS.o libstdc++.so.6 libm.so.6 libgcc_s.so.1
+        libc.so.6 libc_nonshared.a crtendS.o crtn.o)
+    set(DEV_SYSTEM_LIBS libm.so.6 libc.so.6)
+    set(LIB_SEARCH_DIRS)
+    foreach(lib IN LISTS SYSTEM_LIBS)
+        execute_process(COMMAND ${CMAKE_CXX_COMPILER} -print-file-name=${lib}
+            OUTPUT_VARIABLE file OUTPUT_STRIP_TRAILING_WHITESPACE)
+        get_filename_component(dir "${file}" DIRECTORY)
+        list(APPEND LIB_SEARCH_DIRS "${dir}")
+    endforeach()
+    set(QT_LIB_PREFIX lib)
+    set(QT_LIB_SUFFIX .so)
+endif()
 set(COPY_COMMANDS)
 foreach(lib IN LISTS SYSTEM_LIBS)
     string(MAKE_C_IDENTIFIER "SYSLIB_${lib}" var)
     find_file(${var} ${lib} PATHS ${LIB_SEARCH_DIRS} NO_DEFAULT_PATH NO_CACHE)
     if(NOT ${var})
-        message(FATAL_ERROR "${lib} not found in LIB; run from a vcvars64 environment")
+        message(FATAL_ERROR "${lib} not found; on Windows, run from a vcvars64 environment")
     endif()
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different "${${var}}" "${TARGET_DIR}/${lib}")
 endforeach()
 foreach(qt IN ITEMS Core Gui Network Qml Sql)
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different
-        "$<TARGET_LINKER_FILE:Qt6::${qt}>" "${TARGET_DIR}/Qt6${qt}.lib")
+        "$<TARGET_LINKER_FILE:Qt6::${qt}>" "${TARGET_DIR}/${QT_LIB_PREFIX}Qt6${qt}${QT_LIB_SUFFIX}")
 endforeach()
 
 add_custom_command(TARGET host POST_BUILD ${COPY_COMMANDS} VERBATIM)
@@ -93,12 +123,17 @@ add_custom_command(TARGET host POST_BUILD ${COPY_COMMANDS} VERBATIM)
 # shim.lib (no Qt; forwards Roc's runtime and hosted functions to the exe) plus
 # CRT import libraries. roc_qt_dev.exe owns Qt and loads that DLL.
 
-set(DEV_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets-dev/x64win")
+set(DEV_TARGET_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets-dev/${ROC_TARGET}")
 
 add_library(shim STATIC src/shim.cpp src/dev_api.h src/RocApp.h src/generated/roc_platform_abi.h)
 target_include_directories(shim PRIVATE src)
 # No C++ runtime use, no security cookie: links with just the C runtime.
-target_compile_options(shim PRIVATE /Zl /utf-8 /permissive- /GS-)
+if(MSVC)
+    target_compile_options(shim PRIVATE /Zl /utf-8 /permissive- /GS-)
+else()
+    # Export only roc_qt_dev_attach: every loaded build uses its own copy of the rest.
+    target_compile_options(shim PRIVATE -fvisibility=hidden)
+endif()
 set_target_properties(shim PROPERTIES
     AUTOMOC OFF
     OUTPUT_NAME shim
@@ -107,7 +142,7 @@ set_target_properties(shim PROPERTIES
     ARCHIVE_OUTPUT_DIRECTORY_DEBUG "${DEV_TARGET_DIR}"
 )
 set(DEV_COPY_COMMANDS)
-foreach(lib IN ITEMS msvcrt.lib vcruntime.lib ucrt.lib oldnames.lib kernel32.lib)
+foreach(lib IN LISTS DEV_SYSTEM_LIBS)
     string(MAKE_C_IDENTIFIER "SYSLIB_${lib}" var)
     list(APPEND DEV_COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different "${${var}}" "${DEV_TARGET_DIR}/${lib}")
 endforeach()
@@ -116,6 +151,8 @@ add_custom_command(TARGET shim POST_BUILD ${DEV_COPY_COMMANDS} VERBATIM)
 add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/DocsProbe.h src/UiScript.cpp src/UiScript.h ${HOST_SOURCES})
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
-target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
+if(MSVC)
+    target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
+endif()
 target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
 set_target_properties(roc_qt_dev PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${DEV_TARGET_DIR}")

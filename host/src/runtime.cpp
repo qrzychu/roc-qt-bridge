@@ -7,8 +7,11 @@
 #include <QSqlRecord>
 #include <QThread>
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <malloc.h>
 
 #include "Host.h"
@@ -21,6 +24,27 @@
 
 // All Roc allocations go through _aligned_* so alloc/realloc/dealloc agree for
 // any alignment.
+#ifndef _WIN32
+static void *_aligned_malloc(size_t length, size_t alignment)
+{
+    void *p = nullptr;
+    return posix_memalign(&p, alignment, length) == 0 ? p : nullptr;
+}
+static void _aligned_free(void *ptr) { std::free(ptr); }
+static void *_aligned_realloc(void *ptr, size_t new_length, size_t alignment)
+{
+    if (alignment <= alignof(std::max_align_t))
+        return std::realloc(ptr, new_length);
+    // realloc may lose a larger alignment.
+    void *p = _aligned_malloc(new_length, alignment);
+    if (p && ptr) {
+        std::memcpy(p, ptr, std::min(malloc_usable_size(ptr), new_length));
+        std::free(ptr);
+    }
+    return p;
+}
+#endif
+
 static size_t effectiveAlignment(size_t alignment) { return alignment < 16 ? 16 : alignment; }
 
 extern "C" void *roc_alloc(size_t length, size_t alignment)

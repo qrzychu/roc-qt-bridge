@@ -4,6 +4,12 @@
 
 #include "dev_api.h"
 
+#ifdef _WIN32
+#define ROC_QT_EXPORT __declspec(dllexport)
+#else
+#define ROC_QT_EXPORT __attribute__((visibility("default")))
+#endif
+
 namespace {
 const RocQtHostApi *g_api = nullptr;
 }
@@ -40,7 +46,7 @@ void roc_qt_service_start(RocStr service, RocStr object, RocList path, RocStr ta
 void roc_qt_service_tell(RocStr service, uint64_t id, RocList input) { g_api->service_tell(service, id, input); }
 void roc_qt_service_stop(RocStr service, uint64_t id) { g_api->service_stop(service, id); }
 
-__declspec(dllexport) const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
+ROC_QT_EXPORT const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
 {
     static const RocQtAppApi api = {
         ROC_QT_DEV_API_VERSION,

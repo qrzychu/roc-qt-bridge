@@ -268,10 +268,12 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
 void UiScript::prepare()
 {
     qputenv("QT_QPA_PLATFORM", "offscreen");
-    // This mode doesn't look for the system's fonts by itself, and without any,
-    // text gets a wrong size and moves everything else.
+#ifdef Q_OS_WIN
+    // On Windows this mode doesn't look for the system's fonts by itself, and
+    // without any, text gets a wrong size and moves everything else.
     if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
         qputenv("QT_QPA_FONTDIR", qgetenv("SystemRoot") + "\\Fonts");
+#endif
     // The native Windows style can't draw without a window.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");

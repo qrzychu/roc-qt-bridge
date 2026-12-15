@@ -33,6 +33,7 @@
 #include <QFont>
 #include <QGuiApplication>
 #include <QKeyEvent>
+#include <QLibrary>
 #include <QProcess>
 #include <QQmlApplicationEngine>
 #include <QThread>
@@ -44,10 +45,6 @@
 #include <future>
 #include <memory>
 #include <vector>
-
-#define WIN32_LEAN_AND_MEAN
-#define NOMINMAX
-#include <windows.h>
 
 #include "DocsProbe.h"
 #include "Host.h"
@@ -311,31 +308,31 @@ private:
         loadedDir.mkpath(".");
         if (m_generation == 0) {
             // Copies from earlier sessions; any still loaded elsewhere stay.
-            for (const QString &stale : loadedDir.entryList({"*.dll"}, QDir::Files))
+            for (const QString &stale : loadedDir.entryList({"*." + built.suffix()}, QDir::Files))
                 loadedDir.remove(stale);
         }
-        const QString copy = loadedDir.filePath(QString("%1-%2-%3.dll")
+        const QString copy = loadedDir.filePath(QString("%1-%2-%3.%4")
                                                     .arg(built.completeBaseName())
                                                     .arg(QCoreApplication::applicationPid())
-                                                    .arg(++m_generation));
+                                                    .arg(++m_generation)
+                                                    .arg(built.suffix()));
         QFile::remove(copy);
         if (!QFile::copy(built.absoluteFilePath(), copy)) {
             qCritical("roc-qt dev: cannot copy %s to %s", qPrintable(built.absoluteFilePath()), qPrintable(copy));
             return nullptr;
         }
-        const std::wstring native = QDir::toNativeSeparators(copy).toStdWString();
-        HMODULE handle = LoadLibraryW(native.c_str());
-        if (!handle) {
-            qCritical("roc-qt dev: LoadLibrary(%s) failed: error %lu", qPrintable(copy), GetLastError());
+        QLibrary library(copy); // stays loaded without this object
+        if (!library.load()) {
+            qCritical("roc-qt dev: %s", qPrintable(library.errorString()));
             return nullptr;
         }
-        auto attach = reinterpret_cast<RocQtAttachFn>(GetProcAddress(handle, "roc_qt_dev_attach"));
+        auto attach = reinterpret_cast<RocQtAttachFn>(library.resolve("roc_qt_dev_attach"));
         const RocQtAppApi *api = attach ? attach(&g_hostApi) : nullptr;
         if (!api) {
             qCritical("roc-qt dev: %s has no roc_qt_dev_attach or another dev API version; restart with "
                       "Ctrl+Shift+R to rebuild the dev host",
                       qPrintable(copy));
-            FreeLibrary(handle);
+            library.unload();
             return nullptr;
         }
         // Host keeps a pointer to the table: it must live as long as the DLL,
@@ -426,9 +423,11 @@ int main(int argc, char **argv)
         if (std::strcmp(argv[i], "--test") == 0)
             UiScript::prepare();
     QGuiApplication app(argc, argv);
+#ifdef Q_OS_WIN
     // Without a window, Qt takes the first font it finds.
     if (QGuiApplication::platformName() == "offscreen")
         QGuiApplication::setFont(QFont("Segoe UI", 9));
+#endif
     QCommandLineParser parser;
     parser.setApplicationDescription("Roc + Qt Quick dev host with hot reload (run by `roc-qt dev`)");
     parser.addHelpOption();

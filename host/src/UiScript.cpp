@@ -1,12 +1,16 @@
 #include "UiScript.h"
 
 #include <QAccessible>
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDirIterator>
+#include <QDropEvent>
 #include <QFile>
 #include <QGuiApplication>
+#include <QImage>
 #include <QKeyEvent>
 #include <QKeySequence>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QProcess>
 #include <QQuickItem>
@@ -16,6 +20,8 @@
 #include <cstdio>
 #include <cstring>
 #include <stdexcept>
+
+#include "UiDialogs.h"
 
 namespace {
 
@@ -147,6 +153,29 @@ QString roleOf(const QQuickItem *item)
     return {};
 }
 
+// Something with an `Accessible.name` that isn't one control: "item", or what its
+// `Accessible.role` says. (item "..") finds these too.
+QString partRole(const QQuickItem *item, QAccessible::Role role)
+{
+    if (isA(item, "QQuickDropArea"))
+        return "file-drop-target";
+    switch (role) {
+    case QAccessible::List: return "list-view";
+    case QAccessible::Tree: return "tree-view";
+    case QAccessible::PageTabList: return "tabs";
+    case QAccessible::Grouping: return "radio-group";
+    case QAccessible::Graphic: return "image";
+    default: return "item";
+    }
+}
+
+bool matches(const Control &control, const QString &role, const QString &name)
+{
+    static const QStringList parts{"list-view", "tree-view", "tabs", "radio-group", "image", "file-drop-target"};
+    return control.name == name
+        && (control.role == role || (role == "list-box" && control.role == "list-view") || (role == "item" && parts.contains(control.role)));
+}
+
 void collect(QQuickItem *item, QList<Control> &out)
 {
     if (!item->isVisible() || item->opacity() == 0)
@@ -173,7 +202,7 @@ void collect(QQuickItem *item, QList<Control> &out)
     }
     if (QAccessibleInterface *accessible = QAccessible::queryAccessibleInterface(item))
         if (const QString name = accessible->text(QAccessible::Name); !name.isEmpty())
-            out.append({"item", name, {}, false, item->isEnabled(), item});
+            out.append({partRole(item, accessible->role()), name, {}, false, item->isEnabled(), item});
     for (QQuickItem *child : item->childItems())
         collect(child, out);
 }
@@ -186,12 +215,134 @@ QQuickWindow *appWindow()
     return nullptr;
 }
 
-QList<Control> screen()
+// What is in the window with this title, or in all of them.
+QList<Control> screen(const QString &title = {})
 {
     QList<Control> controls;
-    if (QQuickWindow *window = appWindow())
-        collect(window->contentItem(), controls);
+    for (QWindow *window : QGuiApplication::topLevelWindows())
+        if (auto *quick = qobject_cast<QQuickWindow *>(window); quick && quick->isVisible() && (title.isEmpty() || quick->title() == title))
+            collect(quick->contentItem(), controls);
     return controls;
+}
+
+QQuickWindow *windowTitled(const QString &title)
+{
+    for (QWindow *window : QGuiApplication::topLevelWindows())
+        if (auto *quick = qobject_cast<QQuickWindow *>(window); quick && quick->isVisible() && quick->title() == title)
+            return quick;
+    return nullptr;
+}
+
+// The rows, tabs or choices in `container`, by the `objectName` of their delegates.
+// Scrolls a list to make its rows, and leaves it where it was.
+QList<QQuickItem *> entriesOf(QQuickItem *container)
+{
+    QList<QQuickItem *> entries;
+    if (isA(container, "QQuickListView")) {
+        const QVariant position = container->property("contentY");
+        for (int i = 0; i < container->property("count").toInt(); ++i) {
+            QQuickItem *row = nullptr;
+            QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+            if (!row) {
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4)); // ListView.Contain
+                QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+            }
+            if (row)
+                entries.append(row);
+        }
+        container->setProperty("contentY", position);
+        return entries;
+    }
+    for (QQuickItem *child : container->childItems()) {
+        if (!child->isVisible())
+            continue;
+        if (!child->objectName().isEmpty())
+            entries.append(child);
+        entries.append(entriesOf(child));
+    }
+    return entries;
+}
+
+QString keysOf(const QList<QQuickItem *> &entries)
+{
+    QStringList keys;
+    for (const QQuickItem *entry : entries)
+        keys.append('"' + entry->objectName() + '"');
+    return keys.join(' ');
+}
+
+QQuickItem *entryOf(QQuickItem *container, const QString &key)
+{
+    const QList<QQuickItem *> entries = entriesOf(container);
+    for (QQuickItem *entry : entries) {
+        if (entry->objectName() != key)
+            continue;
+        if (isA(container, "QQuickListView")) {
+            for (int i = 0; i < container->property("count").toInt(); ++i) {
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4));
+                QQuickItem *row = nullptr;
+                QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+                if (row && row->objectName() == key)
+                    return row;
+            }
+        }
+        return entry;
+    }
+    return nullptr;
+}
+
+void mouse(QQuickWindow *window, QEvent::Type type, const QPointF &position)
+{
+    QMouseEvent event(type, position, window->mapToGlobal(position), Qt::LeftButton,
+                      type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &event);
+}
+
+QString clickOn(QQuickItem *item, const QString &label)
+{
+    const QPointF center = item->mapToScene(QPointF(item->width() / 2, item->height() / 2));
+    if (!QRectF(QPointF(), item->window()->size()).contains(center))
+        return label + " is outside the window";
+    mouse(item->window(), QEvent::MouseButtonPress, center);
+    mouse(item->window(), QEvent::MouseButtonRelease, center);
+    return {};
+}
+
+// As if files were dragged from another program and dropped here.
+void drop(QQuickWindow *window, const QPointF &position, const QList<QUrl> &files)
+{
+    QMimeData data;
+    data.setUrls(files);
+    QDragEnterEvent enter(position.toPoint(), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &enter);
+    QDragMoveEvent move(position.toPoint(), Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &move);
+    QDropEvent released(position, Qt::CopyAction, &data, Qt::LeftButton, Qt::NoModifier);
+    QCoreApplication::sendEvent(window, &released);
+}
+
+// The test's own folder, with a copy of `tests/fixtures`. Deleted after the test.
+QDir testFolder() { return QDir(qEnvironmentVariable("ROC_QT_TEST_FOLDER")); }
+
+// A path in that folder, or "" if it points anywhere else.
+QString testFile(const QString &path)
+{
+    const QString clean = QDir::cleanPath(path);
+    if (qEnvironmentVariable("ROC_QT_TEST_FOLDER").isEmpty() || clean.isEmpty() || !QDir::isRelativePath(clean) || clean.contains(':') || clean == ".."
+        || clean.startsWith("../"))
+        return {};
+    return testFolder().absoluteFilePath(clean);
+}
+
+void copyFixtures(const QString &from, const QString &to)
+{
+    QDirIterator it(from, QDir::Files | QDir::Hidden, QDirIterator::Subdirectories);
+    while (it.hasNext()) {
+        const QString path = it.next(), target = QDir(to).filePath(QDir(from).relativeFilePath(path));
+        if (!QDir().mkpath(QFileInfo(target).path()) || !QFile::copy(path, target))
+            print("can't copy " + path);
+        QFile::setPermissions(target, QFile::ReadOwner | QFile::WriteOwner);
+    }
 }
 
 void show()
@@ -243,6 +394,9 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             QProcess child;
             QProcessEnvironment environment = QProcessEnvironment::systemEnvironment();
             environment.insert("ROC_QT_SQLITE", data.filePath("test.sqlite"));
+            environment.insert("ROC_QT_TEST_FOLDER", data.filePath("files"));
+            QDir(data.path()).mkdir("files");
+            copyFixtures(QFileInfo(file).absoluteDir().filePath("fixtures"), data.filePath("files/tests/fixtures"));
             child.setProcessEnvironment(environment);
             child.setProcessChannelMode(QProcess::MergedChannels);
             child.start(QCoreApplication::applicationFilePath(),
@@ -298,6 +452,11 @@ bool UiScript::start()
         qCritical("%s", problem.what());
         return false;
     }
+    uidialogs::install();
+    // Closing the last window would end the app and skip the steps after it.
+    QGuiApplication::setQuitOnLastWindowClosed(false);
+    connect(qApp, &QGuiApplication::lastWindowClosed, this, [this] { m_closed = true; });
+    connect(QGuiApplication::clipboard(), &QClipboard::dataChanged, this, [this] { m_copies += !m_settingClipboard; });
     m_waiting.start();
     connect(&m_timer, &QTimer::timeout, this, &UiScript::step);
     m_timer.start(StepMs);
@@ -337,6 +496,109 @@ void UiScript::step()
     }
 }
 
+QString UiScript::testFiles(const Spec &step, int first, QList<QUrl> &files) const
+{
+    for (const Spec &argument : step.items.mid(first)) {
+        const QString path = testFile(argument.text);
+        if (path.isEmpty())
+            return '"' + argument.text + "\" isn't in the test's folder";
+        files.append(QUrl::fromLocalFile(path));
+    }
+    return {};
+}
+
+// Steps about what is around the controls: files, dialogs, the clipboard, windows.
+QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
+{
+    const QString verb = step.head();
+    const auto argument = [&](int i) { return step.items.value(i); };
+    known = true;
+    if (verb == "await-work")
+        return {}; // the steps after it wait by themselves
+
+    if (verb == "files" || verb == "folder" || verb == "save-file-at") {
+        QList<QUrl> files;
+        if (const QString problem = testFiles(step, 1, files); !problem.isEmpty())
+            return problem;
+        retry = true; // the window may not be there yet
+        return uidialogs::answer(verb == "files" ? uidialogs::OpenFiles : verb == "folder" ? uidialogs::Folder : uidialogs::SaveFile, files);
+    }
+    if (verb == "drop-files-outside") {
+        QList<QUrl> files;
+        if (const QString problem = testFiles(step, 1, files); !problem.isEmpty())
+            return problem;
+        QQuickWindow *window = appWindow();
+        if (!window) {
+            retry = true;
+            return "the app has no window";
+        }
+        drop(window, QPointF(2, 2), files);
+        return {};
+    }
+    if (verb == "write-file" || verb == "delete-file" || verb == "expect-file") {
+        const QString path = testFile(argument(1).text);
+        if (path.isEmpty())
+            return '"' + argument(1).text + "\" isn't in the test's folder";
+        QFile file(path);
+        if (verb == "delete-file")
+            return file.remove() ? QString() : "can't delete " + path;
+        if (verb == "expect-file") {
+            retry = true;
+            if (!file.open(QIODevice::ReadOnly))
+                return "there is no " + path;
+            const QString text = QString::fromUtf8(file.readAll());
+            return text == argument(2).text ? QString() : path + " has \"" + text + '"';
+        }
+        const QByteArray text = argument(2).text.toUtf8();
+        return QDir().mkpath(QFileInfo(path).path()) && file.open(QIODevice::WriteOnly) && file.write(text) == text.size() ? QString() : "can't write " + path;
+    }
+
+    if (verb == "set-clipboard-text" || verb == "set-clipboard-image") {
+        // Not the real one: without a window, Qt has a clipboard of its own.
+        if (QGuiApplication::platformName() != "offscreen")
+            return "tests don't use the real clipboard";
+        const bool isImage = verb == "set-clipboard-image";
+        const QImage image = isImage ? QImage(testFile(argument(1).text)) : QImage();
+        if (isImage && image.isNull())
+            return "can't read the image " + argument(1).text;
+        m_settingClipboard = true;
+        if (isImage)
+            QGuiApplication::clipboard()->setImage(image);
+        else
+            QGuiApplication::clipboard()->setText(argument(1).text);
+        m_settingClipboard = false;
+        return {};
+    }
+    if (verb == "expect-clipboard") {
+        retry = true;
+        const QString text = QGuiApplication::clipboard()->text();
+        if (m_copies != argument(1).text.toInt())
+            return QString("the app copied %1 times").arg(m_copies);
+        return text == argument(2).text ? QString() : "the clipboard has \"" + text + '"';
+    }
+
+    const Spec target = argument(1);
+    const bool aboutWindow = target.head() == "window" && target.items.size() == 2;
+    if (aboutWindow && (verb == "close-window" || verb == "expect-visible" || verb == "expect-absent")) {
+        retry = true;
+        const QString title = target.items[1].text;
+        QQuickWindow *window = windowTitled(title);
+        if (verb == "expect-absent")
+            return window ? "the window \"" + title + "\" is still there" : QString();
+        if (!window)
+            return "there is no window \"" + title + '"';
+        if (verb == "close-window")
+            window->close();
+        return {};
+    }
+    if (verb == "expect-exit") {
+        retry = true;
+        return m_closed && !appWindow() ? QString() : "the last window wasn't closed";
+    }
+    known = false;
+    return {};
+}
+
 QString UiScript::run(const Spec &step, bool &retry)
 {
     const QString verb = step.head();
@@ -365,6 +627,10 @@ QString UiScript::run(const Spec &step, bool &retry)
             return "can't write " + file.fileName();
         return {};
     }
+    bool known = false;
+    const QString outside = runOutside(step, retry, known);
+    if (known)
+        return outside;
     QQuickWindow *window = appWindow();
     if (!window) {
         retry = true;
@@ -381,15 +647,21 @@ QString UiScript::run(const Spec &step, bool &retry)
     }
 
     static const QStringList verbs{"click", "hold", "set-slider", "toggle", "fill", "type", "expect-visible", "expect-absent",
-                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text"};
-    const Spec which = argument(1);
+                                   "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text",
+                                   "select", "select-row", "expect-selection", "expect-list-rows", "expand", "collapse", "expect-expanded",
+                                   "drop-files"};
+    Spec which = argument(1);
+    QString title;
+    if (which.head() == "within" && which.items.size() == 3 && which.items[1].head() == "window") {
+        title = which.items[1].items.value(1).text;
+        which = Spec(which.items[2]);
+    }
     if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
         return "don't know the step (" + verb + " ...)";
     const QString role = which.head(), name = which.items[1].text;
     const QString label = QString("(%1 \"%2\")").arg(role, name);
-    const QList<Control> controls = screen();
-    const auto found = std::find_if(controls.begin(), controls.end(),
-                                    [&](const Control &c) { return c.role == role && c.name == name; });
+    const QList<Control> controls = screen(title);
+    const auto found = std::find_if(controls.begin(), controls.end(), [&](const Control &c) { return matches(c, role, name); });
     retry = true;
     if (verb == "expect-absent")
         return found == controls.end() ? QString() : label + " is still there";
@@ -404,8 +676,54 @@ QString UiScript::run(const Spec &step, bool &retry)
     if (verb == "expect-text")
         return found->value == argument(2).text ? QString() : QString("%1 is \"%2\"").arg(label, found->value);
 
+    if (verb == "expect-list-rows" || verb == "expect-selection") {
+        QList<QQuickItem *> entries;
+        QStringList expected;
+        for (int i = 2; i < step.items.size(); ++i)
+            if (verb == "expect-list-rows" || !argument(i).text.isEmpty())
+                expected.append('"' + argument(i).text + '"');
+        for (QQuickItem *entry : entriesOf(found->item))
+            if (verb == "expect-list-rows" || entry->property("checked").toBool() || entry->property("highlighted").toBool())
+                entries.append(entry);
+        const QString keys = keysOf(entries);
+        return keys == expected.join(' ') ? QString() : label + (verb == "expect-list-rows" ? " has the rows " : " has selected ") + (keys.isEmpty() ? "none" : keys);
+    }
     if (!found->enabled)
         return label + " is disabled";
+    window = found->item->window();
+    if (role == "combo-box" && verb == "select") {
+        // As if picked from the list.
+        int index = -1;
+        QMetaObject::invokeMethod(found->item, "indexOfValue", Q_RETURN_ARG(int, index), Q_ARG(QVariant, argument(2).text));
+        if (index < 0)
+            return label + " has no choice \"" + argument(2).text + '"';
+        found->item->setProperty("currentIndex", index);
+        QMetaObject::invokeMethod(found->item, "activated", Q_ARG(int, index));
+        return {};
+    }
+    if (verb == "select" || verb == "select-row" || verb == "expand" || verb == "collapse" || verb == "expect-expanded") {
+        const QString key = argument(2).text;
+        QQuickItem *entry = entryOf(found->item, key);
+        if (!entry)
+            return label + " has no \"" + key + "\", only " + keysOf(entriesOf(found->item));
+        if (verb == "select" || verb == "select-row")
+            return clickOn(entry, '"' + key + '"');
+        const bool expanded = entry->property("expanded").toBool();
+        if (verb == "expect-expanded")
+            return expanded == (argument(3).text != "false") ? QString() : '"' + key + (expanded ? "\" is expanded" : "\" isn't expanded");
+        if (expanded == (verb == "expand"))
+            return {};
+        auto *expander = entry->findChild<QQuickItem *>("expander");
+        return expander ? clickOn(expander, '"' + key + "\"'s expander") : '"' + key + "\" can't be expanded";
+    }
+    if (verb == "drop-files") {
+        retry = false;
+        QList<QUrl> files;
+        if (const QString problem = testFiles(step, 2, files); !problem.isEmpty())
+            return problem;
+        drop(window, found->item->mapToScene(QPointF(found->item->width() / 2, found->item->height() / 2)), files);
+        return {};
+    }
     if (verb == "set-slider") {
         retry = false;
         // As if dragged: the value changes, then the slider says so.
@@ -419,11 +737,7 @@ QString UiScript::run(const Spec &step, bool &retry)
         const QPointF center = found->item->mapToScene(QPointF(found->item->width() / 2, found->item->height() / 2));
         if (!QRectF(QPointF(), window->size()).contains(center))
             return label + " is outside the window";
-        const auto send = [&](QEvent::Type type) {
-            QMouseEvent event(type, center, window->mapToGlobal(center), Qt::LeftButton,
-                              type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
-            QCoreApplication::sendEvent(window, &event);
-        };
+        const auto send = [&](QEvent::Type type) { mouse(window, type, center); };
         if (!m_holding) {
             send(QEvent::MouseButtonPress);
             m_holding = true;

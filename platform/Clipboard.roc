@@ -2,7 +2,7 @@ import QtValue
 import Service
 import Slots
 
-## The text on the system's clipboard.
+## What is on the system's clipboard.
 Clipboard := [].{
 	read! : {} => Str
 	read! = |{}| {
@@ -23,6 +23,28 @@ Clipboard := [].{
 	watch! = |address, id|
 		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "ClipboardChanged", id, request: [] })
 
+	## Something that was copied.
+	##
+	## - `Image` is a `data:` URL, which QML's `Image` can show.
+	## - `Private`: the app it comes from asked clipboard histories to skip it,
+	##   as password managers do.
+	## - `TooLarge`: text over 1 MiB, or an image over 32 MiB.
+	## - `source` is the app it comes from (`"notepad.exe"`), `""` if not known.
+	## - `html`: it has formatting. `own`: this app put it there with `write!`.
+	Copied : {
+		content : [Text(Str), Image(Str), Private, TooLarge, Other],
+		html : Bool,
+		own : Bool,
+		source : Str,
+	}
+
+	## Like `watch!`, but for images too: a message `Copied({ id, answer })`
+	## each time.
+	watch_all! : Slots.Address([Copied({ id : U64, answer : Clipboard.Copied }), ..others]), U64 => {}
+	watch_all! = |address, id|
+		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "Copied", id, request: [QtValue.str("all")] })
+
+	## Stops either kind.
 	unwatch! : U64 => {}
 	unwatch! = |id| Service.stop!("clipboard", id)
 }

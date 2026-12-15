@@ -177,6 +177,29 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.
   `Host.wait!` and `logger.log_error!` are also available.
+- **drawing**: a prop of type `List(Drawing.Shape)` is a picture, which QML shows with the
+  type `Drawing`:
+
+  ```roc
+  shapes: [
+  	Polyline({ xs: [0, 100], ys: [0, 50] }, [Stroke("axis", 2)]),
+  	Circle({ x: 100, y: 50, r: 13 }, [Fill("#009a70"), Mark({ layer: "nodes", id: 1, label: "Parser" })]),
+  ]
+  ```
+
+  ```qml
+  Drawing {
+      shapes: Graph.shapes
+      colors: ({ axis: palette.mid })
+      onInput: event => Graph.canvas(event)
+  }
+  ```
+
+  Clicks, drags, the wheel and keys arrive in the slot `Canvas(Drawing.Event)`, with the mark they
+  are on. `Drawing.navigate` turns them into panning and zooming (the `view` property), and
+  `Drawing.to_svg` makes an SVG file of the same shapes. `platform/Drawing.roc` describes all shapes
+  and events; `examples/native-windows-apps-comparison/graphics` uses them and has measurements. An
+  app whose `qmldir` is older needs the line `depends QtQuick` in it for `roc-qt build` to know the type.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

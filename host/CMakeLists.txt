@@ -36,6 +36,8 @@ set(HOST_SOURCES
     src/Clipboard.h
     src/Sqlite.cpp
     src/Sqlite.h
+    src/Drawing.cpp
+    src/Drawing.h
     src/RocGroup.cpp
     src/RocGroup.h
     src/RocListModel.cpp
@@ -57,7 +59,7 @@ target_include_directories(host PRIVATE src)
 # The generated ABI header has fields named `signals`; Qt's keyword macros
 # would rewrite them.
 target_compile_definitions(host PRIVATE QT_NO_KEYWORDS)
-target_link_libraries(host PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Sql)
+target_link_libraries(host PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
 # /Zl: don't embed default-library directives; the platform lists the CRT
 # libraries explicitly and lld-link runs with /nodefaultlib anyway.
 target_compile_options(host PRIVATE /Zl /utf-8 /permissive- /Zc:__cplusplus)
@@ -81,7 +83,7 @@ foreach(lib IN LISTS SYSTEM_LIBS)
     endif()
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different "${${var}}" "${TARGET_DIR}/${lib}")
 endforeach()
-foreach(qt IN ITEMS Core Gui Network Qml Sql)
+foreach(qt IN ITEMS Core Gui Network Qml Quick Sql)
     list(APPEND COPY_COMMANDS COMMAND ${CMAKE_COMMAND} -E copy_if_different
         "$<TARGET_LINKER_FILE:Qt6::${qt}>" "${TARGET_DIR}/Qt6${qt}.lib")
 endforeach()
@@ -117,5 +119,5 @@ add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/D
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
 target_compile_options(roc_qt_dev PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
-target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
+target_link_libraries(roc_qt_dev PRIVATE Qt6::Core Qt6::CorePrivate Qt6::Gui Qt6::GuiPrivate Qt6::Network Qt6::Qml Qt6::Quick Qt6::Sql)
 set_target_properties(roc_qt_dev PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${DEV_TARGET_DIR}")

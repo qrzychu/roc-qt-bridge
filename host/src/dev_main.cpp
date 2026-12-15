@@ -426,9 +426,11 @@ int main(int argc, char **argv)
         if (std::strcmp(argv[i], "--test") == 0)
             UiScript::prepare();
     QGuiApplication app(argc, argv);
-    // Without a window, Qt takes the first font it finds.
-    if (QGuiApplication::platformName() == "offscreen")
+    if (QGuiApplication::platformName() == "offscreen") {
+        UiScript::setTheme();
+        // Without a window, Qt takes the first font it finds.
         QGuiApplication::setFont(QFont("Segoe UI", 9));
+    }
     QCommandLineParser parser;
     parser.setApplicationDescription("Roc + Qt Quick dev host with hot reload (run by `roc-qt dev`)");
     parser.addHelpOption();

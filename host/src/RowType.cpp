@@ -9,7 +9,7 @@
 
 namespace {
 
-constexpr const char *Module = "Roc";
+constexpr const char *Module = RowType::Module;
 
 using Interface = QtPrivate::QMetaTypeInterface;
 

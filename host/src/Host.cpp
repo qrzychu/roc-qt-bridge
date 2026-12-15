@@ -21,6 +21,7 @@
 
 #include <algorithm>
 
+#include "Drawing.h"
 #include "QmlTypes.h"
 #include "QtValue.h"
 #include "RocListModel.h"
@@ -98,6 +99,7 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
 {
     qRegisterMetaType<QJSValue>();
     RowType::registerModule();
+    Drawing::registerType(RowType::Module);
     g_host = this;
 }
 

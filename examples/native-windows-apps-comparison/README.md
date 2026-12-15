@@ -22,7 +22,7 @@ unchanged. They are under the Universal Permissive License, see
 | tcp | | TCP connections, background work |
 | [system-monitor](system-monitor) | done | |
 | fluent | | a gallery of their controls; mostly QML work here |
-| business-dashboard | | charts, a table model; large |
+| [business-dashboard](business-dashboard) | the game, investment priorities, finance and the log | the order investigation, the pilot charts, exports other than CSV |
 | media-player | | audio |
 | graphics | | drawing from Roc |
 | shaders | | shaders in QML; little Roc in it |

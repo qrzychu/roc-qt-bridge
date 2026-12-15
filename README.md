@@ -103,6 +103,10 @@ matches on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
 integer write `0.I64`, or annotate the state (`initial : Model`).
 
+A `Dec` stays exact in Roc, also across a hot reload and in messages between
+objects. QML only gets a `double`, so do the arithmetic in Roc, and for long
+results give QML a text prop: `display: state.value.to_str()`.
+
 To lock the types in, annotate them. The signals then include `NoSignals`:
 `QtObject(Model, _, Slots, _, [NoSignals, Saved(U64)], _)`.
 

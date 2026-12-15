@@ -388,8 +388,10 @@ QtValue := [].{
 		encode_f64 : F64, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
 		encode_f64 = |value, nodes| Ok(nodes.append(QtValue.float(value)))
 
+		## A Float for QML, which has no decimal type, with the exact value as text
+		## for Roc: hot reload and messages between objects keep every digit.
 		encode_dec : Dec, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_dec = |value, nodes| Ok(nodes.append(QtValue.float(value.to_f64())))
+		encode_dec = |value, nodes| Ok(nodes.append({ ..QtValue.float(value.to_f64()), text: value.to_str() }))
 
 		encode_null : List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
 		encode_null = |nodes| Ok(nodes.append(QtValue.null))
@@ -461,15 +463,15 @@ QtValue := [].{
 			Ok({ value: taken.value.to_f32_wrap(), rest: taken.rest })
 		}
 
-		## Fractions come as F64 (see `encode_dec`; QML has no decimal type), and
-		## Roc only turns those into a Dec through text.
+		## From `encode_dec` with its exact text. From QML as an F64, which Roc only
+		## turns into a Dec through text: 0.1 becomes exactly 0.1.
 		parse_dec : Format, QtValue.Cursor -> Try({ value : Dec, rest : QtValue.Cursor }, [InvalidQtValue])
 		parse_dec = |_, cursor| {
 			n = QtValue.current(cursor)?
 			if n.kind == QtValue.kind_int {
 				Ok({ value: n.int.to_dec(), rest: QtValue.advance(cursor) })
 			} else if n.kind == QtValue.kind_float {
-				match Dec.from_str(QtValue.float_of(n).to_str()) {
+				match Dec.from_str(if n.text.is_empty() { QtValue.float_of(n).to_str() } else { n.text }) {
 					Ok(value) => Ok({ value, rest: QtValue.advance(cursor) })
 					Err(_) => Err(InvalidQtValue)
 				}
@@ -723,4 +725,20 @@ expect {
 	parsed : Try([Add(Dec)], _)
 	parsed = QtValue.parse([QtValue.tag("Add", 1), QtValue.int(2)])
 	parsed == Ok(Add(2))
+}
+
+# More digits than an F64 holds.
+expect {
+	exact : Dec
+	exact = 1234567890123.123456789012345678
+	parsed : Try(Dec, _)
+	parsed = QtValue.parse(QtValue.encode(exact))
+	parsed == Ok(exact)
+}
+
+# 0.1 from QML is a double.
+expect {
+	parsed : Try(Dec, _)
+	parsed = QtValue.parse([QtValue.float(0.1)])
+	parsed == Ok(0.1)
 }

@@ -1,7 +1,9 @@
 // Every service by the name Roc uses (Service.h). One line each.
 #include "Clipboard.h"
 #include "Files.h"
+#include "Http.h"
 #include "Service.h"
+#include "Tcp.h"
 
 std::unique_ptr<Service> makeService(const QString &name)
 {
@@ -9,5 +11,9 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makeClipboard();
     if (name == "files")
         return makeFiles();
+    if (name == "http")
+        return makeHttp();
+    if (name == "tcp")
+        return makeTcp();
     return nullptr;
 }

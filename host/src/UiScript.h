@@ -42,6 +42,10 @@
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the
 //   last one is closed.
 // await-work does nothing here; it is for the original's tests.
+//   press-enter <control>, expect-progress <progress-bar> idle or indeterminate.
+//   advance-time <ms>: moves the clock that time limits and durations of Http and Tcp go by, which
+//   stands still otherwise (Clock.h).
+// The network: there is none; see TestServer.h for what there is instead.
 // Setup: (setup (window-size 420 236))
 //
 // Expectations wait up to 10 s. Each test gets a fresh app and an empty database.
@@ -51,6 +55,7 @@
 #include <QElapsedTimer>
 #include <QHash>
 #include <QList>
+#include <QLocalSocket>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
@@ -78,6 +83,10 @@ public:
     // Call before the QGuiApplication exists: no window.
     static void prepare();
 
+    // Call after that, before the app starts: no internet (TestServer.h), and
+    // the clock stands still.
+    static void useTestServer();
+
     // Runs one test with the event loop, then exits the app. `project`: the
     // folder `edit-file` paths are relative to.
     UiScript(const QString &test, const QDir &project);
@@ -91,6 +100,7 @@ private:
     QString runOutside(const Spec &step, bool &retry, bool &known);
     // The paths in `step` from `first` on.
     QString testFiles(const Spec &step, int first, QList<QUrl> &files) const;
+    QString askServer(bool &retry);
 
     QString m_file;
     int m_index = 0;
@@ -103,5 +113,6 @@ private:
     bool m_settingClipboard = false;
     int m_copies = 0; // by the app
     QTimer m_timer;
+    QLocalSocket m_server;
     QHash<QString, QByteArray> m_originals; // files `edit-file` changed
 };

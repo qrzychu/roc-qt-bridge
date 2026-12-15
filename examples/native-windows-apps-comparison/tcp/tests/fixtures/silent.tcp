@@ -1,0 +1,8 @@
+# The first connection is never answered, the second never answers a request.
+roc-spec-io 1 tcp
+
+connection
+connect hold
+
+connection
+tls ok

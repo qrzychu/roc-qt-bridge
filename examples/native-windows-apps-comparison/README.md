@@ -25,10 +25,10 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | --- | --- | --- |
 | [counter](counter) | done | |
 | [database-browser](database-browser) | done | |
-| http | | HTTP requests that can be cancelled |
+| [http](http) | done | |
 | [files](files) | done, without printing and command line files | |
 | [clipboard-history](clipboard-history) | done; the tray icon and the real clipboard are not tested | |
-| tcp | | TCP connections, background work |
+| [tcp](tcp) | done | |
 | system-monitor | | system measurements, timers, charts |
 | fluent | | a gallery of their controls; mostly QML work here |
 | business-dashboard | | charts, a table model; large |

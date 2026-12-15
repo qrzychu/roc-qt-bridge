@@ -1,0 +1,13 @@
+# The server never finishes the first answer.
+roc-spec-io 1 tcp
+
+connection
+tls ok
+send text "GET / HTTP/1.1\r\nHost: example.com\r\nUser-Agent: roc-native-windows-tcp-example\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+recv text "first 1\r\n"
+
+connection
+tls ok
+send text "GET / HTTP/1.1\r\nHost: example.com\r\nUser-Agent: roc-native-windows-tcp-example\r\nAccept: */*\r\nConnection: close\r\n\r\n"
+recv text "second 1"
+end clean

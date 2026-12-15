@@ -25,6 +25,6 @@ unchanged. They are under the Universal Permissive License, see
 | business-dashboard | | charts, a table model; large |
 | media-player | | audio |
 | graphics | | drawing from Roc |
-| shaders | | shaders in QML; little Roc in it |
+| [shaders](shaders) | done, except uncapped rendering | |
 | device-configurator | | serial ports and USB devices |
 | terminal-workspace | | a terminal (Windows pseudoconsole) |

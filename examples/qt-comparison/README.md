@@ -10,7 +10,7 @@ tests.
 
 | App | C++ | Roc | QML | Shows |
 | --- | --- | --- | --- | --- |
-| [calculator](calculator) | 343 | 117 | 55 | a state machine, errors, exact decimals |
+| [calculator](calculator) | 343 | 117 | 55 | a state machine and errors, against Qt Widgets |
 | [contactlist](contactlist) | 104 | 59 | 263 (Qt's) | a list model, and a bug in the original |
 | [subscription](subscription) | 179 or 148 | 55 | 54 | values that depend on each other |
 

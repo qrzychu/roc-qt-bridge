@@ -170,6 +170,9 @@ void collect(QQuickItem *item, QList<Control> &out)
         // What is inside a control (a button's label) is part of it.
         return;
     }
+    if (QAccessibleInterface *accessible = QAccessible::queryAccessibleInterface(item))
+        if (const QString name = accessible->text(QAccessible::Name); !name.isEmpty())
+            out.append({"item", name, {}, false, item->isEnabled(), item});
     for (QQuickItem *child : item->childItems())
         collect(child, out);
 }
@@ -361,13 +364,17 @@ QString UiScript::run(const Spec &step, bool &retry)
         retry = true;
         return "the app has no window";
     }
+    if (verb == "screenshot") {
+        const QString path = QDir::current().absoluteFilePath(argument(1).text);
+        return window->grabWindow().save(path) ? QString() : "can't write " + path;
+    }
     if (verb == "key-press") {
         const QKeyCombination key = QKeySequence::fromString(argument(1).text)[0];
         press(window, key.key(), key.keyboardModifiers(), key.key() == Qt::Key_Return ? "\r" : QString());
         return {};
     }
 
-    static const QStringList verbs{"click", "hold", "toggle", "fill", "type", "expect-visible", "expect-absent",
+    static const QStringList verbs{"click", "hold", "set-slider", "toggle", "fill", "type", "expect-visible", "expect-absent",
                                    "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text"};
     const Spec which = argument(1);
     if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
@@ -393,6 +400,13 @@ QString UiScript::run(const Spec &step, bool &retry)
 
     if (!found->enabled)
         return label + " is disabled";
+    if (verb == "set-slider") {
+        retry = false;
+        // As if dragged: the value changes, then the slider says so.
+        found->item->setProperty("value", argument(2).text.toDouble());
+        QMetaObject::invokeMethod(found->item, "moved");
+        return {};
+    }
     if (verb == "click" || verb == "toggle" || verb == "hold") {
         // Real mouse events, so something on top of the control gets them
         // instead, as it would for a user.

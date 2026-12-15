@@ -24,6 +24,8 @@ class RocListModel final : public QAbstractListModel
 {
     Q_OBJECT
     Q_PROPERTY(int count READ count NOTIFY countChanged)
+    // All rows as a JS array, for components that take one (`BarSet.values`).
+    Q_PROPERTY(QVariantList values READ toList NOTIFY valuesChanged)
 
 public:
     // `rowTypeName`: what QML calls the type of a record row.
@@ -53,6 +55,7 @@ public:
 
 Q_SIGNALS:
     void countChanged();
+    void valuesChanged();
 
 private:
     struct Row

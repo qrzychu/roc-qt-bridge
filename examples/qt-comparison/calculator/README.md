@@ -3,8 +3,9 @@
 Qt's [calculator example](https://doc.qt.io/qt-6/qtwidgets-widgets-calculator-example.html):
 a pocket calculator where `1 + 2 × 3` is 7.
 
-The 343 lines of C++ include about 80 that create and lay out the buttons, so compare them
-with Roc and QML together: 117 + 55.
+The original uses Qt Widgets: the buttons and their layout are C++ as well, about 80 of its
+343 lines. Ours are QML, so compare those 343 lines with Roc and QML together: 117 + 55.
+(Qt's own QML calculator, Calqlatr, has its logic in JavaScript.)
 
 ## What waits for the next number
 
@@ -50,27 +51,11 @@ finish_product = |pending, right|
 sum waits, ...", and reset the variables in the right order. In Roc that is one
 function, `total`, and a failure is a value that travels up to `show_result`.
 
-## The numbers
-
-| Keys | C++ | Roc |
-| --- | --- | --- |
-| `.1 + .2 - .3 =` | `5.55112e-17` | `0` |
-| `1234567 =` | `1.23457e+06` | `1234567` |
-| then `- 1234567 =` | `3` | `0` |
-| `5 = 0 7` | `07` | `7` |
-| `1 ÷ 3 × 3 =` | `1` | `0.999999999999999999` |
-| fifteen 9s, squared | `1e+30` | `####` |
-
-**The last two are better in C++.** Doubles round a third back to 1, and reach far larger
-numbers. A Roc `Dec` ends at about 1.7 × 10²⁰ and stops the program past that, so `checked`
-in `main.roc` has to ask first. That is easy to forget.
-
-**Rows two and three are the display, not the doubles:** `QString::number(x)` shows six
-digits, and the calculator reads its own display back. `QString::number(x, 'g', 15)` fixes
-them. The first row stays wrong even then.
-
 ## To be fair
 
+- The numbers differ, but that is a choice of type and not of language: the original uses
+  `double`, this uses `Dec`. Roc has `F64` too. A `Dec` has a smaller range and stops the
+  program past it, which is what `checked` in `main.roc` is for.
 - The C++ is old widgets code. `std::variant` and `enum class` come close to the Roc types.
 - Simple slots such as `pointClicked` are as clear in C++.
 - The Roc tests press keys on a plain value, without a window. The C++ class can only be

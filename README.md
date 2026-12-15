@@ -138,7 +138,7 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   | integers | `qlonglong` |
   | `F32`/`F64`/`Dec` | `double` |
   | `Str` | `QString` |
-  | `List(_)` | a list model: `count`, `get(i)`, and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
+  | `List(_)` | a list model: `count`, `get(i)`, `values` (a JS array that stays up to date), and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
 - **list rows**: the records of a list prop get a QML type named after the Roc

@@ -117,6 +117,7 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
         endResetModel();
         if (oldCount != newCount)
             Q_EMIT countChanged();
+        Q_EMIT valuesChanged();
         return;
     }
 
@@ -156,4 +157,6 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
 
     if (oldCount != newCount)
         Q_EMIT countChanged();
+    if (oldMiddle > 0 || newMiddle > 0)
+        Q_EMIT valuesChanged();
 }

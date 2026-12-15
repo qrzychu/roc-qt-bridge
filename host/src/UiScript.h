@@ -11,10 +11,12 @@
 //
 // Controls: (button "..") (checkbox "..") (toggle-switch "..") (radio-button "..")
 //   (text-field "..") (text-area "..") (combo-box "..") (slider "..") (spin-box "..")
-//   (progress-bar "..") (text ".."), by accessible name, else by their text or
+//   (progress-bar "..") (text ".."), and (item "..") for anything else with an
+//   `Accessible.name`; by accessible name, else by their text or
 //   placeholder.
 // Steps: click, hold (press for a second), toggle, fill <control> "text", type <control> "text" (adds to
-//   what is there), key-press "Return", wait <ms>, show (prints the screen);
+//   what is there), set-slider <control> 20, key-press "Return", wait <ms>, show (prints the screen),
+//   screenshot "file.png";
 //   expect-visible, expect-absent, expect-checked, expect-unchecked,
 //   expect-enabled, expect-disabled, expect-text <control> "value".
 //   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot

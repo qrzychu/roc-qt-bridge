@@ -30,6 +30,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFileSystemWatcher>
+#include <QFont>
 #include <QGuiApplication>
 #include <QKeyEvent>
 #include <QProcess>
@@ -417,6 +418,9 @@ int main(int argc, char **argv)
         if (std::strcmp(argv[i], "--test") == 0)
             UiScript::prepare();
     QGuiApplication app(argc, argv);
+    // Without a window, Qt takes the first font it finds.
+    if (QGuiApplication::platformName() == "offscreen")
+        QGuiApplication::setFont(QFont("Segoe UI", 9));
     QCommandLineParser parser;
     parser.setApplicationDescription("Roc + Qt Quick dev host with hot reload (run by `roc-qt dev`)");
     parser.addHelpOption();

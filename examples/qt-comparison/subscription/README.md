@@ -40,3 +40,11 @@ is_valid = |model| model.country != NoCountry and model.age > 12
 - A new interval without a discount is a compile error in Roc, and a compiler warning at best in
   C++.
 - The currency is formatted in QML in both. Roc itself has nothing like `QLocale`.
+
+## Running it
+
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/subscription
+    roc cli/roc-qt.roc -- package examples/qt-comparison/subscription
+
+`package` makes `examples\qt-comparison\subscription\build\package\subscription\`, a folder that runs on a Windows computer
+without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).

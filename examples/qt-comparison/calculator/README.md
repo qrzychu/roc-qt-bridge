@@ -57,3 +57,11 @@ plus = |model, wait|
   languages: Roc has `F64` too. `Dec` is why the Roc has `checked`.
 - Roc tests the logic directly (`expect press([...]) == "7"`). C++ can too, with Qt Test; that
   needs a project of its own, so it isn't here.
+
+## Running it
+
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/calculator
+    roc cli/roc-qt.roc -- package examples/qt-comparison/calculator
+
+`package` makes `examples\qt-comparison\calculator\build\package\calculator\`, a folder that runs on a Windows computer
+without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).

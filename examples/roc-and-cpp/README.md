@@ -4,6 +4,12 @@ A savings calculator. Roc works out the numbers, and [Qt Graphs](https://doc.qt.
 a C++ library with QML components, draws them.
 
     roc cli/roc-qt.roc -- dev examples/roc-and-cpp
+    roc cli/roc-qt.roc -- package examples/roc-and-cpp
+
+`package` makes `examples\roc-and-cpp\build\package\roc-and-cpp\`, a folder that runs on a Windows
+computer without Qt (71 MB). Qt Graphs is under the GPL or a commercial licence, with no LGPL
+option, and so is such a package: see
+[Licences](../../README.md#licences-before-you-give-a-package-to-anyone).
 
 This one isn't based on an existing sample.
 

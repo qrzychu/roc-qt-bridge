@@ -55,3 +55,11 @@ do, and moving it needs `beginMoveRows`.
 - **Control over rows.** The host compares whole lists and only keeps the start and end that
   stayed the same. Moving a contact far updates every row in between, and the view can't
   animate it as a move.
+
+## Running it
+
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- package examples/qt-comparison/contactlist
+
+`package` makes `examples\qt-comparison\contactlist\build\package\contactlist\`, a folder that runs on a Windows computer
+without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).

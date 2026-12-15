@@ -7,6 +7,12 @@ Look around in a SQLite file: its tables, pages of rows, and queries of your own
 `Browser.roc`, the sample data and the tests follow it.
 
     roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/database-browser
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/database-browser
+
+`package` makes `examples\native-windows-apps-comparison\database-browser\build\package\database-browser\`,
+a folder that runs on a Windows computer without Qt; see
+[the main README](../../../README.md#giving-an-app-to-someone-package). The sample database in
+`assets\` goes along.
 
 ## Queries in the background
 

@@ -59,16 +59,149 @@ Roc diffs the props, and only changed fields cross into Qt. See
 Run the CLI from anywhere inside this folder (or set `ROC_QT_HOME`):
 
 ```
-roc cli/roc-qt.roc -- run examples/counter     build host.lib if missing, build, run
-roc cli/roc-qt.roc -- dev examples/counter     run with hot reload
+roc cli/roc-qt.roc -- run examples/todos       build host.lib if missing, build, run
+roc cli/roc-qt.roc -- dev examples/todos       run with hot reload
+roc cli/roc-qt.roc -- build examples/todos     check the QML, build examples/todos/build/todos.exe
+roc cli/roc-qt.roc -- package examples/todos   a folder that runs on a computer without Qt (see below)
 roc cli/roc-qt.roc -- new examples/mine        scaffold an app
-roc cli/roc-qt.roc -- types examples/counter   describe the Roc objects to QML editors
-roc cli/roc-qt.roc -- test examples/counter    roc test
+roc cli/roc-qt.roc -- types examples/todos     describe the Roc objects to QML editors
+roc cli/roc-qt.roc -- test examples/todos      roc test
 roc cli/roc-qt.roc -- host [--clean]           rebuild host.lib after C++ changes
 roc cli/roc-qt.roc -- glue                     regenerate the host's ABI header after platform type changes
 ```
 
 `roc build cli/roc-qt.roc --output=roc-qt.exe` gives a standalone `roc-qt`.
+
+The examples each give their own `dev` and `package` command in their README.
+
+### The exe that `build` and `run` leave
+
+`<app>\build\<name>.exe` starts by itself on this computer: from Explorer, a
+debugger or a terminal, whatever the working directory. `build` puts the DLLs it
+needs next to it, as hard links to Qt's files, so they take no space (copies if
+Qt is on another drive). A build with nothing new to link skips this step;
+`build\qt-dlls.txt` is the list. Plugins and QML modules stay in the Qt install:
+`build\qt.conf` names it with absolute paths, so this exe is for this computer
+only. It finds the app's QML, `assets\` and database one folder up, as `run`
+does. It is a console program, so a double click also opens a console with its
+log.
+
+`dev` has no exe to start: the hot-reload build is `build\dev\app.dll`, which
+`roc_qt_dev.exe` loads. Use `dev` to run it.
+
+## Giving an app to someone: `package`
+
+    roc cli/roc-qt.roc -- package examples/todos
+
+makes `examples\todos\build\package\todos\`, replacing the one from last time.
+Zip that folder, unzip it on another Windows 10 or 11 x64 computer, and start
+`todos.exe` there. Nothing has to be installed: not Qt, Roc or Visual Studio.
+
+The command checks the QML like `build` (problems fail it), builds the Roc code
+with `--opt=speed`, and then finds what the app needs from Qt:
+
+- **QML modules** with `qmlimportscanner`, from the app's QML files and what
+  the modules import in turn (dialogs, effects, Qt Graphs, Qt Multimedia).
+  Of the control styles it keeps the ones the app names, the two Qt picks on
+  Windows when the app names none (FluentWinUI3 on Windows 11, Windows on 10),
+  and the styles those fall back on. An app that picks another style at run
+  time (`QT_QUICK_CONTROLS_STYLE`) has to import it somewhere.
+- **Plugins** by the Qt libraries in use, because Qt loads them by name:
+  `qwindows` (and `qoffscreen`, for the check below), all image formats, the
+  SQLite driver, Windows' own TLS (schannel; not OpenSSL), and for Qt Multimedia
+  both backends. The table is `plugins_for!` in `cli/roc-qt.roc`.
+- **DLLs** from the import tables (`dumpbin`) of the exe, the QML modules and
+  the plugins, and of every DLL found that way. A DLL that is in neither Qt's
+  folder nor Windows stops the command, with its name and who needs it. The
+  MSVC runtime comes from Qt's folder or from Visual Studio, whichever is newer.
+
+What is in the folder:
+
+| | |
+| --- | --- |
+| `todos.exe` | the app; no console window opens behind it |
+| `qml\`, `assets\`, `schema.sql` | the app's own files (the last two if it has them) |
+| `roc.types.json` | the app's Roc types: slot methods and typed rows in QML |
+| `*.dll` | Qt, what Qt needs, and the MSVC runtime |
+| `qt\plugins\`, `qt\qml\` | Qt's plugins and QML modules |
+| `qt.conf` | where those two are, relative to the exe |
+| `THIRD-PARTY-LICENSES.txt` | the licence of every DLL, see below |
+
+Not in it: the source, tests, `roc.qmltypes`, the hot-reload build, and the
+`roc_qt.sqlite` of your own runs.
+
+**Size.** `examples/todos` is 60 MB in about 1100 files, of which the app is
+1 MB. Qt Graphs adds 11 MB, Qt Multimedia with ffmpeg about 120 MB.
+
+**The app's database.** A packaged app may be in a folder it can't write to
+(Program Files), so `roc_qt.sqlite` is in the user's local app data:
+`%LOCALAPPDATA%\<exe name>\roc_qt.sqlite`. Two apps with the same exe name share
+it. In development it stays next to `main.roc`. `ROC_QT_SQLITE` overrides both.
+An app counts as packaged when its QML folder is next to the exe and `main.roc`
+isn't; then it takes `qml\`, `assets\` and `schema.sql` from the exe's folder,
+whatever the working directory and whatever `ROC_QT_PROJECT` says. Paths in Roc
+that aren't absolute are relative to that folder, so use them for reading.
+
+**The check.** The command ends by starting the packaged exe with
+`--roc-qt-check`, with only Windows on `PATH`, no Qt or roc-qt variables, and
+another working directory. That runs the app for half a second without a window
+and with a temporary database, and reports whether the QML loaded without
+warnings, what the Roc objects answered, and whether every DLL in the folder
+loads, `qwindows.dll` included. It fails the command if not. On the other
+computer the same check is:
+
+    todos.exe --roc-qt-check | more
+
+The check can't see what the app only uses later (a file it opens on a click),
+and "only Windows on `PATH`" still means this computer's Windows.
+
+**Options.** `--console` keeps the console window, to read the app's log.
+`--no-ffmpeg` leaves out Qt Multimedia's ffmpeg backend, so that Qt uses
+Windows Media Foundation: smaller and without the GPL, but other formats, and
+not tried with a real app here.
+
+**Not solved.**
+
+- No installer, no Start menu entry, no uninstaller, no updates: it is a folder.
+- No signature. Windows SmartScreen may warn about an unknown publisher, and a
+  zip from the internet is marked as such. A code-signing certificate fixes the
+  first.
+- No icon in the exe, and no version information.
+- A packaged app that can't start (a missing QML file) shows nothing. Run the
+  check above, or package with `--console`.
+- `windeployqt` isn't used: with this Qt it leaves out every DLL that isn't
+  Qt's own (zlib, pcre2, sqlite3, ffmpeg) and takes all styles and SQL drivers.
+- Only the conda-forge layout of Qt (`lib\qt6\plugins`), like the rest of the CLI.
+
+### Licences, before you give a package to anyone
+
+The package contains other people's software. `THIRD-PARTY-LICENSES.txt` in it
+lists every DLL with its licence, as the Qt install records it (Qt's SBOM files
+and conda's package records), and the command prints the summary. These are
+facts to check, not legal advice.
+
+- **Qt is LGPL-3.0** for most modules (or GPL, or commercial): Core, Gui, Qml,
+  Quick, Quick Controls, Network, Sql, Svg, Multimedia, and by this build's SBOM
+  also ShaderTools (check that one against Qt's licensing page). The LGPL
+  lets you keep your app's licence if you say that the app uses Qt under the
+  LGPL, include the licence text, say where Qt's source is, and let people
+  replace the Qt DLLs with their own build. A package has Qt as separate DLLs,
+  so that last point holds.
+- **Some Qt modules have no LGPL option:** Qt Graphs and Qt Quick 3D (which
+  Qt Graphs loads) are GPL-3.0 or commercial. A package with them, such as
+  `examples/roc-and-cpp`, can only be given away under the GPL, source of the
+  app included, or with a commercial Qt licence. Qt Charts, Data Visualization,
+  Virtual Keyboard and a few more are the same; they aren't installed here.
+- **conda-forge's ffmpeg is a GPL build** (GPL-2.0-or-later, with x264 and
+  x265). Qt Multimedia uses it, so a package of an app that imports
+  `QtMultimedia` is under the GPL too, unless it is made with `--no-ffmpeg`.
+- **The rest** (zlib, libpng, freetype, pcre2, sqlite, OpenSSL's libcrypto,
+  libjpeg, libtiff, libwebp, zstd and others) have permissive licences that
+  ask for their text and copyright notice to come along. The MSVC runtime may
+  be redistributed under Microsoft's terms for it.
+- **The licence texts are not in the package.** The conda environment doesn't
+  have most of them, so add them yourself.
+- The app's own Roc code and the roc-qt host are compiled into the exe.
 
 ## Editor support
 
@@ -92,8 +225,8 @@ arguments of slot methods, signal payloads, or the row fields behind `model.` in
 a delegate (use `modelData`, see below).
 
 The slot methods and row types come from the app's Roc types, which roc-qt reads
-with `roc docs` on every build and saves in `build/roc.types.json`. Ship that file
-next to the exe. Objects have to be written as `qt_todos = QtObject.create(todos, ...)`,
+with `roc docs` on every build and saves in `build/roc.types.json`. It has to be
+next to the exe; `package` puts it there. Objects have to be written as `qt_todos = QtObject.create(todos, ...)`,
 with `todos = QtObject.address(Todos)`, at the top level of `main.roc` for this; others only have `send`. Plain
 `roc build` doesn't update the file.
 
@@ -172,7 +305,7 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   writable. For a slot with another name, use
   `with_writable([("draft", EditDraft(""))])`. See `examples/todos`.
 - **effects**: slots run effects directly. `SQLite.query!` runs a query with typed values
-  and parameters, on the app's own database (`roc_qt.sqlite` next to the app, made when it is first
+  and parameters, on the app's own database (`roc_qt.sqlite` next to the app, or in `%LOCALAPPDATA%` for a packaged app; made when it is first
   used, after running `schema.sql` if present) or read-only on any other file. `SQLite.start!` does
   it in the background: the answer is a message `QueryDone`, and `SQLite.cancel!` stops it.
   `Files.write!` writes a text file. See `examples/native-windows-apps-comparison/database-browser`.

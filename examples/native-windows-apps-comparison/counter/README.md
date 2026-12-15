@@ -30,3 +30,11 @@ Increase => Ok(({ count: state.count + 1 }, []))
 
 **What the original has and this doesn't:** the window's Mica background, the app icon, icons and
 tooltips on the buttons, and buttons that stack in a narrow window.
+
+## Running it
+
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/counter
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/counter
+
+`package` makes `examples\native-windows-apps-comparison\counter\build\package\counter\`, a folder that runs on a Windows computer
+without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).

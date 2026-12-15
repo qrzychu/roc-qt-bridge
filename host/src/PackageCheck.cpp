@@ -91,6 +91,8 @@ int packageCheck(int argc, char **argv)
     qputenv("QT_QPA_PLATFORM", "offscreen");
     if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
         qputenv("QT_QPA_FONTDIR", qgetenv("SystemRoot") + "\\Fonts");
+    // Leave nothing behind: no compiled QML in the user's cache folder.
+    qputenv("QML_DISABLE_DISK_CACHE", "1");
     qInstallMessageHandler(onMessage);
 
     QGuiApplication app(argc, argv);

@@ -1,0 +1,53 @@
+# Contact List
+
+Qt's [contact list example](https://doc.qt.io/qt-6/qtquickcontrols-contactlist-example.html):
+contacts grouped by first letter, with add, edit and remove.
+
+**The QML is Qt's own.** Seven places changed: the calls go to `Contacts` instead of the model,
+and one missing contact is handled. Five more lines give controls a name for the tests.
+(`.ui.qml` files are renamed to `.qml`, and Qt Design Studio's mock model is left out.)
+
+What differs is the model: 104 lines of C++ (`contactmodel.h`, `contactmodel.cpp`) against
+59 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
+includes 13 lines of `main`, which C++ has in a file of its own.
+
+## What C++ needs to show a list
+
+```cpp
+enum ContactRole { FullNameRole = Qt::DisplayRole, AddressRole = Qt::UserRole, CityRole, NumberRole };
+int rowCount(const QModelIndex & = QModelIndex()) const;
+QVariant data(const QModelIndex &index, int role = Qt::DisplayRole) const;
+QHash<int, QByteArray> roleNames() const;
+```
+
+Each field appears in the enum, `data`, `roleNames`, `get`, `append` and `set`, and every change
+needs the right `beginInsertRows`, `endInsertRows` or `dataChanged`. In Roc:
+
+```roc
+.with_public_props(|list| { items: list })
+```
+
+The host compares the lists and tells the view which rows changed.
+
+## A bug in the original
+
+`append` puts a contact where its name belongs. `set` replaces it where it is, so after renaming
+Angel Hogan to Zoe Hogan, Zoe is still the first row (checked by running `contactmodel.cpp`). In
+Roc both go through `insert`:
+
+```roc
+Append(fullName, address, city, number) => insert(list, contact(...))
+Set(row, fullName, address, city, number) => insert(list.drop_at(row), contact(...))
+```
+
+Nothing about C++ makes this bug necessary. But there, replacing one row is the easy thing to
+do, and moving it needs `beginMoveRows`.
+
+## Where C++ does better
+
+- **Sorting text.** `fullName > other.fullName` is one operator, and Qt has
+  `localeAwareCompare`. Roc 0.1.0 has no order for text, so `before` compares bytes: it
+  puts `É` after `Z`.
+- **Control over rows.** The host compares whole lists and only keeps the start and end that
+  stayed the same. Moving a contact far updates every row in between, and the view can't
+  animate it as a move.

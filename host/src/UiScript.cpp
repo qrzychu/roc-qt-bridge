@@ -20,6 +20,7 @@ namespace {
 
 constexpr int StepMs = 40;
 constexpr int PatienceMs = 10000;
+constexpr int HoldMs = 1000; // longer than Qt's 800 ms for a press and hold
 
 void print(const QString &line)
 {
@@ -135,6 +136,7 @@ QString roleOf(const QQuickItem *item)
     static constexpr std::pair<const char *, const char *> roles[] = {
         {"QQuickCheckBox", "checkbox"},     {"QQuickCheckDelegate", "checkbox"}, {"QQuickSwitch", "toggle-switch"},
         {"QQuickRadioButton", "radio-button"}, {"QQuickAbstractButton", "button"}, {"QQuickComboBox", "combo-box"},
+        {"QQuickSpinBox", "spin-box"},
         {"QQuickSlider", "slider"},         {"QQuickProgressBar", "progress-bar"}, {"QQuickTextField", "text-field"},
         {"QQuickTextArea", "text-area"},    {"QQuickTextInput", "text-field"},   {"QQuickTextEdit", "text-area"},
         {"QQuickText", "text"}};
@@ -159,7 +161,11 @@ void collect(QQuickItem *item, QList<Control> &out)
         if (control.name.isEmpty())
             control.name = item->property(field ? "placeholderText" : role == "combo-box" ? "displayText" : "text").toString();
         control.value = item->property(role == "combo-box" ? "displayText"
-                                           : role == "slider" || role == "progress-bar" ? "value" : "text").toString();
+                                           : role == "slider" || role == "progress-bar" || role == "spin-box" ? "value" : "text").toString();
+        // Its text is edited in an item of its own.
+        if (role == "spin-box")
+            if (auto *editor = item->property("contentItem").value<QQuickItem *>())
+                control.item = editor;
         out.append(control);
         // What is inside a control (a button's label) is part of it.
         return;
@@ -361,7 +367,7 @@ QString UiScript::run(const Spec &step, bool &retry)
         return {};
     }
 
-    static const QStringList verbs{"click", "toggle", "fill", "type", "expect-visible", "expect-absent",
+    static const QStringList verbs{"click", "hold", "toggle", "fill", "type", "expect-visible", "expect-absent",
                                    "expect-checked", "expect-unchecked", "expect-enabled", "expect-disabled", "expect-text"};
     const Spec which = argument(1);
     if (!verbs.contains(verb) || !which.list || which.items.size() != 2)
@@ -387,18 +393,26 @@ QString UiScript::run(const Spec &step, bool &retry)
 
     if (!found->enabled)
         return label + " is disabled";
-    if (verb == "click" || verb == "toggle") {
+    if (verb == "click" || verb == "toggle" || verb == "hold") {
         // Real mouse events, so something on top of the control gets them
         // instead, as it would for a user.
         const QPointF center = found->item->mapToScene(QPointF(found->item->width() / 2, found->item->height() / 2));
         if (!QRectF(QPointF(), window->size()).contains(center))
             return label + " is outside the window";
-        retry = false;
-        for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
+        const auto send = [&](QEvent::Type type) {
             QMouseEvent event(type, center, window->mapToGlobal(center), Qt::LeftButton,
                               type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
             QCoreApplication::sendEvent(window, &event);
+        };
+        if (!m_holding) {
+            send(QEvent::MouseButtonPress);
+            m_holding = true;
+            m_waiting.restart();
         }
+        if (verb == "hold" && m_waiting.elapsed() < HoldMs)
+            return "holding"; // come back later
+        m_holding = false;
+        send(QEvent::MouseButtonRelease);
         return {};
     }
     // fill, type

@@ -10,10 +10,10 @@
 //       (expect-visible (text "2 remaining"))))
 //
 // Controls: (button "..") (checkbox "..") (toggle-switch "..") (radio-button "..")
-//   (text-field "..") (text-area "..") (combo-box "..") (slider "..")
+//   (text-field "..") (text-area "..") (combo-box "..") (slider "..") (spin-box "..")
 //   (progress-bar "..") (text ".."), by accessible name, else by their text or
 //   placeholder.
-// Steps: click, toggle, fill <control> "text", type <control> "text" (adds to
+// Steps: click, hold (press for a second), toggle, fill <control> "text", type <control> "text" (adds to
 //   what is there), key-press "Return", wait <ms>, show (prints the screen);
 //   expect-visible, expect-absent, expect-checked, expect-unchecked,
 //   expect-enabled, expect-disabled, expect-text <control> "value".
@@ -71,6 +71,7 @@ private:
     QList<Spec> m_steps;
     qsizetype m_next = 0;
     QElapsedTimer m_waiting;
+    bool m_holding = false;
     QTimer m_timer;
     QHash<QString, QByteArray> m_originals; // files `edit-file` changed
 };

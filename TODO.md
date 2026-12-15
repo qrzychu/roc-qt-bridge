@@ -23,8 +23,17 @@ objects got addresses and groups.
 The compiler is built: `..\..\spike-reify\toolchain\roc-reify\bin\roc.exe`. Put that
 folder first on `PATH` for the commands above. Keep `spike-reify` until this is done.
 
+## Linux
+
+The apps have nothing Windows-specific in them; the platform does. Not tried yet.
+
+- [ ] A Linux target in `platform/main.roc` and `dev.roc`
+- [ ] `cli/roc-qt.roc`: finding the compiler and Qt, paths, file names
+- [ ] `host/src/dev_main.cpp`: loading and reloading the app as a shared library
+- [ ] `host/src/runtime.cpp`: memory allocation
+
 ## Comparison apps
 
-- [ ] Qt's Calculator, Contact List and Bindable Properties, next to their C++
+- [ ] More Qt examples next to their C++: Hangman is the next best
       (notes: `..\..\spike-examples\EXAMPLES.md`)
 - [ ] The rest of `examples/native-windows-apps-comparison`

@@ -11,6 +11,8 @@ tests.
 | App | C++ | Roc | QML | Shows |
 | --- | --- | --- | --- | --- |
 | [calculator](calculator) | 343 | 117 | 55 | a state machine, errors, exact decimals |
+| [contactlist](contactlist) | 104 | 59 | 263 (Qt's) | a list model, and a bug in the original |
+| [subscription](subscription) | 179 or 148 | 55 | 54 | values that depend on each other |
 
     roc cli/roc-qt.roc -- dev examples/qt-comparison/calculator
     roc cli/roc-qt.roc -- ui-test examples/qt-comparison/calculator

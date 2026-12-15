@@ -2,7 +2,7 @@ platform ""
 	requires {
 		main : {} -> { qml : Str, entities : List(Entity) }
 	}
-	exposes [Entity, Files, Host, Logger, QApp, QtObject, QtValue, SQLite, Slots]
+	exposes [Clipboard, Entity, Files, Host, Logger, QApp, QtObject, QtValue, SQLite, Service, Slots]
 	packages {}
 	provides {
 		"roc_qt_describe": describe_for_host,
@@ -20,6 +20,10 @@ platform ""
 		"roc_qt_sqlite_start": SQLite.start_host!,
 		"roc_qt_sqlite_cancel": SQLite.cancel!,
 		"roc_qt_file_write": Files.write_host!,
+		"roc_qt_service_call": Service.call!,
+		"roc_qt_service_start": Service.start_host!,
+		"roc_qt_service_tell": Service.tell!,
+		"roc_qt_service_stop": Service.stop!,
 	}
 	## The hot-reload build (`roc-qt dev`): the app becomes a DLL that the dev
 	## host (`roc_qt_dev.exe`, which owns Qt) loads, and loads again after
@@ -49,6 +53,8 @@ import Slots
 import Logger
 import Host
 import Files
+import Service
+import Clipboard
 import SQLite
 import Bridge
 

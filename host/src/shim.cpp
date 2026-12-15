@@ -32,6 +32,13 @@ void roc_qt_sqlite_start(RocStr object, RocList path, uint64_t id, RocStr file, 
 }
 void roc_qt_sqlite_cancel(uint64_t id) { g_api->sqlite_cancel(id); }
 RocStr roc_qt_file_write(RocStr path, RocStr text) { return g_api->file_write(path, text); }
+RocList roc_qt_service_call(RocStr service, RocList request) { return g_api->service_call(service, request); }
+void roc_qt_service_start(RocStr service, RocStr object, RocList path, RocStr tag, uint64_t id, RocList request)
+{
+    g_api->service_start(service, object, path, tag, id, request);
+}
+void roc_qt_service_tell(RocStr service, uint64_t id, RocList input) { g_api->service_tell(service, id, input); }
+void roc_qt_service_stop(RocStr service, uint64_t id) { g_api->service_stop(service, id); }
 
 __declspec(dllexport) const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
 {

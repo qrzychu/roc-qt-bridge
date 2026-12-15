@@ -25,6 +25,7 @@
 #include "QtValue.h"
 #include "RocListModel.h"
 #include "RowType.h"
+#include "Service.h"
 #include "Sqlite.h"
 #include "roc_rt.h"
 
@@ -103,6 +104,7 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
 Host::~Host()
 {
     sqlite::shutDown();
+    Services::instance().shutDown();
     // The roots first: they bind to the objects.
     if (m_retiring)
         delete m_retiring->root.data();

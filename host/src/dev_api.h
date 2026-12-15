@@ -16,7 +16,7 @@
 
 // Bump when either table or the platform's host-facing types change; the exe
 // refuses a DLL built against another version.
-#define ROC_QT_DEV_API_VERSION 3u
+#define ROC_QT_DEV_API_VERSION 4u
 
 struct RocQtHostApi
 {
@@ -36,6 +36,10 @@ struct RocQtHostApi
                          uint64_t skip, uint64_t limit);
     void (*sqlite_cancel)(uint64_t id);
     RocStr (*file_write)(RocStr path, RocStr text);
+    RocList (*service_call)(RocStr service, RocList request);
+    void (*service_start)(RocStr service, RocStr object, RocList path, RocStr tag, uint64_t id, RocList request);
+    void (*service_tell)(RocStr service, uint64_t id, RocList input);
+    void (*service_stop)(RocStr service, uint64_t id);
 };
 
 struct RocQtAppApi

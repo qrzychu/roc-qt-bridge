@@ -13,6 +13,7 @@
 
 #include "Host.h"
 #include "QtValue.h"
+#include "Service.h"
 #include "Sqlite.h"
 #include "roc_rt.h"
 
@@ -189,3 +190,28 @@ extern "C" RocStr roc_qt_file_write(RocStr path, RocStr text)
     const bool ok = file.open(QIODevice::WriteOnly) && file.write(bytes) == bytes.size() && file.commit();
     return roc::strFromQString(ok ? QString() : file.errorString());
 }
+
+extern "C" RocList roc_qt_service_call(RocStr service, RocList request)
+{
+    const RocList answer = Services::instance().call(takeStr(service), qtvalue::Nodes(request));
+    qtvalue::release(request);
+    return answer;
+}
+
+extern "C" void roc_qt_service_start(RocStr service, RocStr object, RocList path, RocStr tag, uint64_t id,
+                                     RocList request)
+{
+    std::vector<qtvalue::OwnedNode> prefix = qtvalue::copy(qtvalue::Nodes(path));
+    qtvalue::release(path);
+    const QString name = takeStr(service), target = takeStr(object), message = takeStr(tag);
+    Services::instance().start(name, target, std::move(prefix), message, id, qtvalue::Nodes(request));
+    qtvalue::release(request);
+}
+
+extern "C" void roc_qt_service_tell(RocStr service, uint64_t id, RocList input)
+{
+    Services::instance().tell(takeStr(service), id, qtvalue::Nodes(input));
+    qtvalue::release(input);
+}
+
+extern "C" void roc_qt_service_stop(RocStr service, uint64_t id) { Services::instance().stop(takeStr(service), id); }

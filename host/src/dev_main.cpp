@@ -85,6 +85,10 @@ const RocQtHostApi g_hostApi = {
     roc_qt_sqlite_start,
     roc_qt_sqlite_cancel,
     roc_qt_file_write,
+    roc_qt_service_call,
+    roc_qt_service_start,
+    roc_qt_service_tell,
+    roc_qt_service_stop,
 };
 
 struct Options

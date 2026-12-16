@@ -11,26 +11,21 @@ import Queue
 
 inspector = QtObject.address(Inspector)
 
-# What can run in the background at the same time.
-picked = 1.U64 # looking up the files that were picked or dropped
-
-folder = 2.U64
-
-# About the selected file:
-text = 3.U64
-
-bytes = 4.U64
-
-digest = 5.U64
-
-watch = 6.U64
-
-changed = 7.U64 # looking it up again after it changed
-
-# About the file in the second window:
-other_text = 8.U64
-
-other_digest = 9.U64
+# What can run in the background at the same time. Each has a number, and the
+# answer comes with it.
+job = {
+	picked: 1.U64, # looking up the files that were picked or dropped
+	folder: 2.U64,
+	# About the selected file:
+	text: 3.U64,
+	bytes: 4.U64,
+	digest: 5.U64,
+	watch: 6.U64,
+	changed: 7.U64, # looking it up again after it changed
+	# About the file in the second window:
+	other_text: 8.U64,
+	other_digest: 9.U64,
+}
 
 text_limit = 65536.U64
 
@@ -61,8 +56,7 @@ new_view = |file| { file, text: "Reading…", more: Bool.False, hex: "", digest:
 # 	group : Str,
 # 	refused : Bool,
 # 	reading_folder : Bool,
-# 	notice : Str,
-# 	warning : Bool,
+# 	notice : [Quiet, Info(Str), Warning(Str)],
 # 	copy_status : Str,
 # }
 initial = {
@@ -75,8 +69,7 @@ initial = {
 	group: "",
 	refused: Bool.False,
 	reading_folder: Bool.False,
-	notice: "",
-	warning: Bool.False,
+	notice: Quiet,
 	copy_status: "",
 }
 
@@ -101,18 +94,18 @@ with_found = |model, { files, refused }| {
 	} else if files.is_empty() {
 		{ ..next, refused: Bool.True }
 	} else {
-		{ ..next, notice: "${refused.len().to_str()} selected files could not be opened.", warning: Bool.True }
+		{ ..next, notice: Warning("${refused.len().to_str()} selected files could not be opened.") }
 	}
 }
 
 with_listing = |model, { files, more, name, folders: _ }| {
 	next = with_files(model, files)
 	if files.is_empty() {
-		{ ..next, notice: "${name} contains no files." }
+		{ ..next, notice: Info("${name} contains no files.") }
 	} else if more {
-		{ ..next, notice: "Opened ${files.len().to_str()} files from ${name}. Some entries were omitted.", warning: Bool.True }
+		{ ..next, notice: Warning("Opened ${files.len().to_str()} files from ${name}. Some entries were omitted.") }
 	} else {
-		{ ..next, notice: "Opened ${files.len().to_str()} files from ${name}." }
+		{ ..next, notice: Info("Opened ${files.len().to_str()} files from ${name}.") }
 	}
 }
 
@@ -123,11 +116,10 @@ with_changed = |model, { files, refused: _ }|
 			..model,
 			items: model.items.map(|item| if item.key == key { { ..item, file } } else { item }),
 			selected: Showing({ key, view: { ..view, file, digest: Hashing, version: view.version + 1 } }),
-			notice: "${file.name} changed on disk.",
-			warning: Bool.False,
+			notice: Info("${file.name} changed on disk."),
 			copy_status: "",
 		}
-		(Showing({ view, .. }), Err(_)) => { ..model, notice: "${view.file.name} was moved or deleted.", warning: Bool.True }
+		(Showing({ view, .. }), Err(_)) => { ..model, notice: Warning("${view.file.name} was moved or deleted.") }
 		(NoFile, _) => model
 	}
 
@@ -146,7 +138,7 @@ update_other = |model, change|
 
 with_text = |view, answer|
 	match answer {
-		Text({ more, text: content }) => { ..view, text: Queue.display(content), more }
+		Text({ more, text }) => { ..view, text: Queue.display(text), more }
 		Failed(why) => { ..view, text: "Read failed: ${why}", more: Bool.False }
 	}
 
@@ -156,23 +148,25 @@ with_digest = |view, answer|
 		Failed(why) => { ..view, digest: NoDigest(why) }
 	}
 
-## The numbers of the files of the queue are text in QML, like the groups.
-toggle = |keys, key| if List.contains(keys, key) { keys.drop_if(|k| k == key) } else { keys.append(key) }
+## Opens a group that is closed, and closes one that is open.
+toggle = |expanded, group| if List.contains(expanded, group) { expanded.drop_if(|open| open == group) } else { expanded.append(group) }
 
-stop_all! = || [picked, folder, text, bytes, digest, watch, changed].for_each!(|id| Files.stop!(id))
+## Everything but what the second window reads.
+stop_all! = || [job.picked, job.folder, job.text, job.bytes, job.digest, job.watch, job.changed].for_each!(|id| Files.stop!(id))
 
-## Starts reading the selected file. QML reads pictures by itself.
+## Starts reading the selected file, and gives the model back. QML reads
+## pictures by itself.
 read! = |model| {
 	match model.selected {
 		Showing({ view: { file, .. }, .. }) => {
 			if Queue.is_photo(file.name) {
-				Files.stop!(text)
-				Files.stop!(bytes)
+				Files.stop!(job.text)
+				Files.stop!(job.bytes)
 			} else {
-				Files.read_text!(inspector, text, { path: file.path, limit: text_limit })
-				Files.read_bytes!(inspector, bytes, { path: file.path, limit: hex_limit })
+				Files.read_text!(inspector, job.text, { path: file.path, limit: text_limit })
+				Files.read_bytes!(inspector, job.bytes, { path: file.path, limit: hex_limit })
 			}
-			Files.sha256!(inspector, digest, file.path)
+			Files.sha256!(inspector, job.digest, file.path)
 		}
 		NoFile => {}
 	}
@@ -183,7 +177,7 @@ read! = |model| {
 inspect! = |model| {
 	stop_all!()
 	match model.selected {
-		Showing({ view, .. }) => Files.watch!(inspector, watch, view.file.path)
+		Showing({ view, .. }) => Files.watch!(inspector, job.watch, view.file.path)
 		NoFile => {}
 	}
 	read!(model)
@@ -239,8 +233,15 @@ qt_inspector = QtObject.create(inspector, "/inspector")
 				count: Queue.count(model.items),
 				queue_size: if model.items.is_empty() { "" } else { "Queue size: ${Queue.total_size(model.items)}" },
 				reading_folder: model.reading_folder,
-				notice: model.notice,
-				warning: model.warning,
+				notice: match model.notice {
+					Quiet => ""
+					Info(message) => message
+					Warning(message) => message
+				},
+				warning: match model.notice {
+					Warning(_) => Bool.True
+					_ => Bool.False
+				},
 				status: if model.items.is_empty() { "Ready — drop files or choose from disk" } else { "${Queue.count(model.items)} in queue (${Queue.total_size(model.items)})" },
 				idle: if model.refused { "Could not open the selected file." } else { "Choose a file to preview its contents." },
 				refused: model.refused,
@@ -264,80 +265,80 @@ qt_inspector = QtObject.create(inspector, "/inspector")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
+		|{ state, .. }, slot| {
+			next = match slot {
 				# Paths or URLs, from the dialog or a drop.
-				Open([]) => Ok((state, []))
+				Open([]) => state
 				Open(paths) => {
-					Files.stop!(folder)
-					Files.describe!(inspector, picked, paths)
-					Ok(({ ..state, reading_folder: Bool.False }, []))
+					Files.stop!(job.folder)
+					Files.describe!(inspector, job.picked, paths)
+					{ ..state, reading_folder: Bool.False }
 				}
 				FilesFound({ id, answer }) =>
-					if id == changed {
-						next = with_changed(state, answer)
-						if answer.files.is_empty() {
-							Ok((next, []))
-						} else {
-							Ok((read!(next), []))
-						}
+					if id != job.changed {
+						inspect!(with_found(state, answer))
+					} else if answer.files.is_empty() {
+						with_changed(state, answer)
 					} else {
-						Ok((inspect!(with_found(state, answer)), []))
+						read!(with_changed(state, answer))
 					}
 
 				OpenFolder(path) => {
-					Files.stop!(picked)
-					Files.list!(inspector, folder, { folder: path, limit: folder_limit })
-					Ok(({ ..state, reading_folder: Bool.True, notice: "Reading the folder…", warning: Bool.False }, []))
+					Files.stop!(job.picked)
+					Files.list!(inspector, job.folder, { folder: path, limit: folder_limit })
+					{ ..state, reading_folder: Bool.True, notice: Info("Reading the folder…") }
 				}
-				FolderListed({ id: _, answer }) =>
+				FolderListed({ answer, .. }) =>
 					match answer {
-						Listing(listing) => Ok((inspect!(with_listing(state, listing)), []))
-						Failed(_) => Ok(({ ..state, reading_folder: Bool.False, notice: "Could not open the selected folder.", warning: Bool.True }, []))
+						Listing(listing) => inspect!(with_listing(state, listing))
+						Failed(_) => { ..state, reading_folder: Bool.False, notice: Warning("Could not open the selected folder.") }
 					}
 
 				TextRead({ id, answer }) =>
-					if id == other_text {
-						Ok((update_other(state, |view| with_text(view, answer)), []))
+					if id == job.other_text {
+						update_other(state, |view| with_text(view, answer))
 					} else {
-						Ok((update_view(state, |view| with_text(view, answer)), []))
+						update_view(state, |view| with_text(view, answer))
 					}
-				BytesRead({ id: _, answer }) =>
-					match answer {
-						Bytes(raw) => Ok((update_view(state, |view| { ..view, hex: Queue.hex(raw) }), []))
-						Failed(why) => Ok((update_view(state, |view| { ..view, hex: "Read failed: ${why}" }), []))
+				BytesRead({ answer, .. }) => {
+					hex = match answer {
+						Bytes(raw) => Queue.hex(raw)
+						Failed(why) => "Read failed: ${why}"
 					}
+					update_view(state, |view| { ..view, hex })
+				}
 				Hashed({ id, answer }) =>
-					if id == other_digest {
-						Ok((update_other(state, |view| with_digest(view, answer)), []))
+					if id == job.other_digest {
+						update_other(state, |view| with_digest(view, answer))
 					} else {
-						Ok((update_view(state, |view| with_digest(view, answer)), []))
+						update_view(state, |view| with_digest(view, answer))
 					}
-				FileChanged({ id: _, answer: path }) => {
-					Files.describe!(inspector, changed, [path])
-					Ok((state, []))
+				FileChanged({ answer: path, .. }) => {
+					Files.describe!(inspector, job.changed, [path])
+					state
 				}
 
-				# A row: a file or a group.
+				# A row: a file or a group. QML has the number of a file as text,
+				# like the key of a group.
 				Select(key) =>
 					match state.items.find_first(|item| item.key.to_str() == key) {
-						Ok(item) => Ok((inspect!({ ..state, selected: Showing({ key: item.key, view: new_view(item.file) }), group: "", notice: "", copy_status: "" }), []))
-						Err(_) => Ok(({ ..state, group: key }, []))
+						Ok(item) => inspect!({ ..state, selected: Showing({ key: item.key, view: new_view(item.file) }), group: "", notice: Quiet, copy_status: "" })
+						Err(_) => { ..state, group: key }
 					}
-				ToggleGroup(key) => Ok(({ ..state, expanded: toggle(state.expanded, key) }, []))
+				ToggleGroup(key) => { ..state, expanded: toggle(state.expanded, key) }
+				# The group of the selected file is open in the tree.
 				ToggleGrouped => {
-					expanded =
-						match state.selected {
-							Showing({ view, .. }) if !List.contains(state.expanded, group_of(view.file)) => state.expanded.append(group_of(view.file))
-							_ => state.expanded
-						}
-					Ok(({ ..state, grouped: !state.grouped, group: "", expanded }, []))
+					expanded = match state.selected {
+						Showing({ view, .. }) if !List.contains(state.expanded, group_of(view.file)) => state.expanded.append(group_of(view.file))
+						_ => state.expanded
+					}
+					{ ..state, grouped: !state.grouped, group: "", expanded }
 				}
-				Clear => Ok((inspect!(with_files(state, [])), []))
-				CloseNotice => Ok(({ ..state, notice: "" }, []))
+				Clear => inspect!(with_files(state, []))
+				CloseNotice => { ..state, notice: Quiet }
 				CopyDigest => {
 					Clipboard.write!(checksum(state))
-					Ok(({ ..state, copy_status: "SHA-256 copied." }, []))
+					{ ..state, copy_status: "SHA-256 copied." }
 				}
 
 				# The second window keeps its file when another one is selected.
@@ -345,19 +346,21 @@ qt_inspector = QtObject.create(inspector, "/inspector")
 					match state.selected {
 						Showing({ view: { file, .. }, .. }) => {
 							if !Queue.is_photo(file.name) {
-								Files.read_text!(inspector, other_text, { path: file.path, limit: text_limit })
+								Files.read_text!(inspector, job.other_text, { path: file.path, limit: text_limit })
 							}
-							Files.sha256!(inspector, other_digest, file.path)
-							Ok(({ ..state, other: Open(new_view(file)) }, []))
+							Files.sha256!(inspector, job.other_digest, file.path)
+							{ ..state, other: Open(new_view(file)) }
 						}
-						NoFile => Ok((state, []))
+						NoFile => state
 					}
 				CloseOther => {
-					Files.stop!(other_text)
-					Files.stop!(other_digest)
-					Ok(({ ..state, other: Closed }, []))
+					Files.stop!(job.other_text)
+					Files.stop!(job.other_digest)
+					{ ..state, other: Closed }
 				}
-			},
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
@@ -377,7 +380,7 @@ file_named = |name| { name, path: name, size: 1.U64, url: "file:///${name}" }
 two = with_found(initial, { files: [file_named("a.txt"), file_named("b.png")], refused: ["gone.txt"] })
 
 expect two.items.map(|item| item.key) == [1, 2] and two.next_key == 3 and two.expanded == ["type:txt"]
-expect two.notice == "1 selected files could not be opened."
+expect two.notice == Warning("1 selected files could not be opened.")
 # Nothing could be opened: the queue is empty, and says so.
 expect {
 	model = with_found(two, { files: [], refused: ["gone.txt"] })
@@ -392,5 +395,5 @@ expect {
 		Showing({ view, .. }) => shown(view).picture
 		NoFile => ""
 	}
-	picture == "file:///b.png#1" and Queue.total_size(after.items) == "5 B" and gone.items.len() == 1 and gone.warning
+	picture == "file:///b.png#1" and Queue.total_size(after.items) == "5 B" and gone.items.len() == 1 and gone.notice == Warning("b.png was moved or deleted.")
 }

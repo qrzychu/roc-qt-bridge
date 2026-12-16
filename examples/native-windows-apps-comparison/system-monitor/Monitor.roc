@@ -10,8 +10,8 @@ Monitor := [].{
 	## Part of the name, in any case, or the whole number.
 	matches : Telemetry.Process, Str -> Bool
 	matches = |process, query| {
-		wanted = lower(query.trim())
-		wanted.is_empty() or lower(process.name).contains(wanted) or process.pid.to_str() == wanted
+		wanted = query.trim().with_ascii_lowercased()
+		wanted.is_empty() or process.name.with_ascii_lowercased().contains(wanted) or process.pid.to_str() == wanted
 	}
 
 	Column : [Pid, Cpu, Working, Private, Threads, Handles]
@@ -72,7 +72,7 @@ Monitor := [].{
 	## move with every sample.
 	axis_end : List(F64) -> F64
 	axis_end = |values| {
-		highest = values.fold(0, |a, b| if b > a { b } else { a })
+		highest = values.max() ?? 0
 		grow = |end|
 			if highest <= end {
 				end
@@ -97,16 +97,17 @@ decimal = |value| {
 	if tenths % 10 == 0 { (tenths // 10).to_str() } else { "${(tenths // 10).to_str()}.${(tenths % 10).to_str()}" }
 }
 
-lower : Str -> Str
-lower = |text| Str.from_utf8_lossy(text.to_utf8().map(|byte| if byte >= 'A' and byte <= 'Z' { byte + 32 } else { byte }))
-
 # The 61st sample pushes out the oldest.
 expect Monitor.append_sample([0.I64].concat(List.repeat(1, 59)), 2) == List.repeat(1, 59).append(2)
 
 roc_exe : Telemetry.Process
 roc_exe = { pid: 23, name: "Roc.EXE", cpu: 2.5, working_set: 20, private_bytes: 40, threads: 2, handles: 17 }
 
-expect ["  rOc ", "23", "2", "missing", ""].map(|query| Monitor.matches(roc_exe, query)) == [Bool.True, Bool.True, Bool.False, Bool.False, Bool.True]
+expect Monitor.matches(roc_exe, "  rOc ")
+expect Monitor.matches(roc_exe, "23")
+expect !Monitor.matches(roc_exe, "2")
+expect !Monitor.matches(roc_exe, "missing")
+expect Monitor.matches(roc_exe, "")
 
 expect {
 	rows = [{ ..roc_exe, pid: 3 }, { ..roc_exe, pid: 2, cpu: 9 }, { ..roc_exe, pid: 1 }]

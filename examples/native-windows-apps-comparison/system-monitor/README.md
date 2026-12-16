@@ -20,7 +20,7 @@ load, memory and handles show as 0. A process has no load until it was seen twic
 ```roc
 Telemetry.watch!(computer, watch, { every_ms: 1000, processes: Bool.True })
 
-Measured({ answer, .. }) => Ok(({ ..state, history: Monitor.append_sample(state.history, answer.system), ... }, []))
+Measured({ answer, .. }) => { ..state, history: Monitor.append_sample(state.history, answer.system), ... }
 ```
 
 Pause is `Telemetry.stop!`, and watching again with the same number replaces the watch before, so

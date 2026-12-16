@@ -60,29 +60,58 @@ nothing_frozen = { caption: "", csv: "", rows: [] }
 ## Each forecast runs 40 scenarios, so only when the plan changes.
 with_plan = |model, plan| { ..model, plan, report: Harbourline.forecast(model.game, plan) }
 
+## A plan can only change while there are weeks left.
+change_plan = |model, plan| if model.game.finished { model } else { with_plan(model, plan) }
+
+can_advance = |model| !model.game.finished and model.report.approval == Approved
+
 ## Close the week. The policy stays for the next one, a purchase is made once.
-advance = |model| {
-	game = Harbourline.advance(model.game, model.plan)
-	if game.history.len() == model.game.history.len() {
-		model
-	} else {
-		next = {
+advance = |model|
+	if can_advance(model) {
+		game = Harbourline.advance(model.game, model.plan)
+		closed = {
 			..model,
 			game,
 			outlook: Harbourline.outlook(game),
 			week: model.game.week,
 			section: if game.finished { "history" } else { "overview" },
 		}
-		with_plan(next, if game.finished { model.plan } else { { ..model.plan, project: "none" } })
+		with_plan(closed, if game.finished { model.plan } else { { ..model.plan, project: "none" } })
+	} else {
+		model
 	}
-}
 
 ## Any change of the ledger's scenario is a new revision of it.
 revise = |model, scenario| { ..model, scenario: { ..scenario, revision: model.scenario.revision + 1 } }
 
+## The ledger's sources, by the names QML has for them.
+source_name = |source|
+	match source {
+		Posted => "posted"
+		MissingFreight => "missing"
+		BadTotal => "bad"
+	}
+
+source_named = |name|
+	match name {
+		"missing" => MissingFreight
+		"bad" => BadTotal
+		_ => Posted
+	}
+
 review_of = |model| Ledger.for_week(model.game, model.report, model.scenario)
 
 selected_rows = |model| if model.subset { Only(model.driver) } else { All }
+
+## Keep a copy of the ledger as it is now, or say why not.
+freeze = |model|
+	match Accounts.freeze(review_of(model), selected_rows(model)) {
+		Ok(frozen) => { ..model, frozen, status: "Snapshot ready. Changes to the ledger will leave this export unchanged." }
+		Err(ReconcileFirst) => { ..model, status: "Cannot freeze until the ledger adds up." }
+		Err(NoSelection) => { ..model, status: "Select a driver to freeze." }
+	}
+
+file_name = |path| path.split_last("/").map_ok(|parts| parts.after) ?? path
 
 qt_quarter = QtObject.create(quarter, "/quarter")
 	.with_public_props(
@@ -102,9 +131,9 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				week_label: if game.finished { "Quarter complete" } else { "Week ${game.week.to_str()} of 13" },
 				to_date: Desk.to_date(game),
 				capital: Desk.money(game.budget),
-				scenario_label: "Scenario ${game.seed.to_str()}  ·  ${game.history.len().to_str()} ${if game.history.len() == 1 { "week" } else { "weeks" }} closed",
+				scenario_label: Desk.scenario_label(game),
 				seed: game.seed,
-				can_advance: !game.finished and report.approval == Approved,
+				can_advance: can_advance(model),
 				# Weekly plan
 				metrics: Desk.metrics(report),
 				weeks: Desk.weeks(game, outlook),
@@ -112,17 +141,7 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				week_note: Desk.week_note(game, report, outlook, model.week),
 				capacity: report.capacity,
 				capacity_label: "Capacity    ${Desk.number(report.capacity)} pallets",
-				depots: report.routes.map(
-					|r| {
-						key: r.key,
-						name: r.name,
-						demand: r.demand,
-						delivered: r.delivered,
-						capacity: r.capacity,
-						service: Desk.percent(r.service),
-						met: r.service >= Harbourline.service_target,
-					},
-				),
+				depots: Desk.depots(report),
 				depot: model.depot,
 				depot_note: Desk.depot_note(report, model.depot),
 				incident: report.incident,
@@ -135,7 +154,7 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				projects: Desk.projects(game),
 				project: plan.project,
 				project_note: Desk.project_note(plan.project),
-				capital_after: "Capital after close    ${Desk.money(if game.finished { game.budget } else { game.budget - report.spend })}",
+				capital_after: Desk.capital_after(game, report),
 				problem: Desk.problem(report),
 				quarter_title: Desk.quarter_title(game),
 				goals: Desk.goals(game),
@@ -167,13 +186,9 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				ledger_problem: Accounts.problem(review),
 				ledger: Accounts.lines(review.rows),
 				bridge: Accounts.bridge(review) ?? [],
-				source: match scenario.source {
-					Posted => "posted"
-					MissingFreight => "missing"
-					BadTotal => "bad"
-				},
+				source: source_name(scenario.source),
 				recovery: scenario.recovery,
-				recovery_label: "${Desk.money(scenario.recovery * 100)} recovered",
+				recovery_label: Accounts.recovered(review),
 				by_impact: scenario.order == ImpactOrder,
 				driver: model.driver,
 				driver_heading: source.heading,
@@ -190,61 +205,47 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 	)
 	.with_slots(
 		|{ state, .. }, slot| {
-			open = !state.game.finished
-			# A plan can only change while there are weeks left.
-			plan = |changed| Ok((if open { with_plan(state, changed) } else { state }, []))
-			settings = |changed| Ok(({ ..state, settings: changed }, []))
-			scenario = |changed| Ok((revise(state, changed), []))
-			match slot {
-				SetSection(section) => Ok(({ ..state, section }, []))
-				Advance => Ok((advance(state), []))
-				Replay => Ok((start(state.game.seed), []))
-				NewScenario => Ok((start(state.game.seed + 1), []))
+			next = match slot {
+				SetSection(section) => { ..state, section }
+				Advance => advance(state)
+				Replay => start(state.game.seed)
+				NewScenario => start(state.game.seed + 1)
 
-				SetResponse(response) => plan({ ..state.plan, response })
-				SetPriority(priority) => plan({ ..state.plan, priority })
-				SetOvertime(overtime) => plan({ ..state.plan, overtime })
-				SetProject(project) => plan({ ..state.plan, project })
-				ClearPlan => plan(Harbourline.default_plan)
-				SetPickedWeek(week) => Ok(({ ..state, week }, []))
-				SetDepot(depot) => Ok(({ ..state, depot }, []))
+				SetResponse(response) => change_plan(state, { ..state.plan, response })
+				SetPriority(priority) => change_plan(state, { ..state.plan, priority })
+				SetOvertime(overtime) => change_plan(state, { ..state.plan, overtime })
+				SetProject(project) => change_plan(state, { ..state.plan, project })
+				ClearPlan => change_plan(state, Harbourline.default_plan)
+				SetPickedWeek(week) => { ..state, week }
+				SetDepot(depot) => { ..state, depot }
 
-				SetLens(lens) => Ok(({ ..state, lens }, []))
-				SetWeight(weight) => settings({ ..state.settings, weight })
-				SetThreshold(threshold) => settings({ ..state.settings, threshold })
-				SetFilter(filter) => settings({ ..state.settings, filter })
-				ResetWeights => Ok(({ ..state, settings: Investment.initial, project: "routing" }, []))
-				SetProposal(project) => Ok(({ ..state, project }, []))
-				AddToPlan => Ok((if open { with_plan({ ..state, section: "overview" }, { ..state.plan, project: state.project }) } else { state }, []))
-
-				SetSource(source) =>
-					scenario(
-						{
-							..state.scenario,
-							source: match source {
-								"missing" => MissingFreight
-								"bad" => BadTotal
-								_ => Posted
-							},
-						},
-					)
-				SetRecovery(recovery) => scenario({ ..state.scenario, recovery })
-				SetByImpact(by_impact) => scenario({ ..state.scenario, order: if by_impact { ImpactOrder } else { LedgerOrder } })
-				ResetLedger => Ok(({ ..revise(state, Ledger.no_changes), driver: "freight", subset: Bool.False, status: "Ledger reset. Any frozen export is unchanged." }, []))
-				SetDriver(driver) => Ok(({ ..state, driver }, []))
-				SetSubset(subset) => Ok(({ ..state, subset }, []))
-				Freeze =>
-					match Accounts.freeze(review_of(state), selected_rows(state)) {
-						Ok(frozen) => Ok(({ ..state, frozen, status: "Snapshot ready. Changes to the ledger will leave this export unchanged." }, []))
-						Err(ReconcileFirst) => Ok(({ ..state, status: "Cannot freeze until the ledger adds up." }, []))
-						Err(NoSelection) => Ok(({ ..state, status: "Select a driver to freeze." }, []))
+				SetLens(lens) => { ..state, lens }
+				SetWeight(weight) => { ..state, settings: { ..state.settings, weight } }
+				SetThreshold(threshold) => { ..state, settings: { ..state.settings, threshold } }
+				SetFilter(filter) => { ..state, settings: { ..state.settings, filter } }
+				ResetWeights => { ..state, settings: Investment.initial, project: "routing" }
+				SetProposal(project) => { ..state, project }
+				AddToPlan =>
+					if state.game.finished {
+						state
+					} else {
+						with_plan({ ..state, section: "overview" }, { ..state.plan, project: state.project })
 					}
+
+				SetSource(name) => revise(state, { ..state.scenario, source: source_named(name) })
+				SetRecovery(recovery) => revise(state, { ..state.scenario, recovery })
+				SetByImpact(by_impact) => revise(state, { ..state.scenario, order: if by_impact { ImpactOrder } else { LedgerOrder } })
+				ResetLedger => { ..revise(state, Ledger.no_changes), driver: "freight", subset: Bool.False, status: "Ledger reset. Any frozen export is unchanged." }
+				SetDriver(driver) => { ..state, driver }
+				SetSubset(subset) => { ..state, subset }
+				Freeze => freeze(state)
 				ExportCsv(path) => {
 					Files.write!(path, state.frozen.csv)?
-					Ok(({ ..state, status: "Saved ${path.split_last("/").map_ok(|parts| parts.after) ?? path}" }, []))
+					{ ..state, status: "Saved ${file_name(path)}" }
 				}
-				ShowStatus(status) => Ok(({ ..state, status }, []))
+				ShowStatus(status) => { ..state, status }
 			}
+			Ok((next, []))
 		},
 	)
 	.handle_errors(
@@ -267,3 +268,42 @@ main = |{}|
 				},
 		)
 		.run()
+
+# Closing a week keeps the policy, drops the purchase, and picks the week that closed.
+expect {
+	planned = with_plan(start(2026), { ..Harbourline.default_plan, response: "reroute", project: "fleet" })
+	next = advance(planned)
+	next.game.week == 2 and next.week == 1 and next.game.funded == ["fleet"] and next.plan == { ..planned.plan, project: "none" }
+}
+
+# A plan that costs more than there is doesn't close the week.
+expect {
+	bought = advance(with_plan(start(2026), { ..Harbourline.default_plan, project: "fleet" }))
+	too_much = with_plan(bought, { ..bought.plan, project: "chillers" })
+	!can_advance(too_much) and advance(too_much) == too_much
+}
+
+# After 13 weeks the log opens, and nothing changes any more.
+expect {
+	var $model = start(2026)
+	for _ in 1.I32..<14 {
+		$model = advance($model)
+	}
+	done = $model
+	done.game.finished and done.section == "history" and advance(done) == done
+		and change_plan(done, { ..done.plan, overtime: 3 }) == done
+}
+
+# Freezing copies the rows that are selected; a ledger that doesn't add up can't be frozen.
+expect {
+	model = start(2026)
+	one = freeze({ ..model, subset: Bool.True })
+	bad = freeze(revise(model, { ..model.scenario, source: BadTotal }))
+	one.frozen.rows.map(|row| row.key) == ["freight"] and freeze(model).frozen.rows.len() == 4
+		and bad.scenario.revision == 2 and bad.frozen == nothing_frozen and bad.status == "Cannot freeze until the ledger adds up."
+}
+
+expect ["posted", "missing", "bad", "other"].map(|name| source_name(source_named(name))) == ["posted", "missing", "bad", "posted"]
+
+expect file_name("C:/Users/me/week 1.csv") == "week 1.csv"
+expect file_name("week 1.csv") == "week 1.csv"

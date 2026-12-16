@@ -25,12 +25,12 @@ Investment := [].{
 
 	summary : Investment.Settings -> Str
 	summary = |settings| {
-		leads = |project| "${project.name} leads at ${Investment.points(Harbourline.score(project, settings.weight))}/100"
+		score = |project| "${Investment.points(Harbourline.score(project, settings.weight))}/100"
 		ranked = Harbourline.ranked(settings)
 		match ranked {
 			[] => "No proposal in this quadrant. Try another threshold."
-			[only] => "1 proposal · ${only.name} at ${Investment.points(Harbourline.score(only, settings.weight))}/100"
-			[leader, ..] => "${ranked.len().to_str()} proposals · ${leads(leader)}"
+			[only] => "1 proposal · ${only.name} at ${score(only)}"
+			[leader, ..] => "${ranked.len().to_str()} proposals · ${leader.name} leads at ${score(leader)}"
 		}
 	}
 
@@ -41,11 +41,11 @@ Investment := [].{
 	## The best first. `low_change` and `high_change` are what the score does
 	## with the other weights, in points; `per_pallet` is in dollars.
 	proposals : Investment.Settings, Harbourline.Game, Harbourline.Plan -> List({ key : Str, name : Str, score : Str, impact : I32, readiness : I32, cost : Str, status : Str, low_change : F64, high_change : F64, per_pallet : F64 })
-	proposals = |settings, game, plan|
+	proposals = |settings, game, plan| {
+		weights = Investment.other_weights(settings)
 		Harbourline.ranked(settings).map(
 			|p| {
 				score = Harbourline.score(p, settings.weight)
-				weights = Investment.other_weights(settings)
 				change = |weight| (Harbourline.score(p, weight) - score).to_f64() / 100
 				{
 					key: p.key,
@@ -54,13 +54,14 @@ Investment := [].{
 					impact: p.impact,
 					readiness: p.readiness,
 					cost: Desk.money(p.cost),
-					status: status(p, game, plan),
+					status: status_text(status_of(p, game, plan)),
 					low_change: change(weights.low),
 					high_change: change(weights.high),
 					per_pallet: p.cost.to_f64() / annual_pallets(p.key),
 				}
 			},
 		)
+	}
 
 	## About the project that was picked, if it is among those shown.
 	picked : Investment.Settings, Harbourline.Game, Harbourline.Plan, Str -> { note : Str, can_add : Bool }
@@ -68,25 +69,36 @@ Investment := [].{
 		match Harbourline.ranked(settings).find_first(|p| p.key == key) {
 			Err(_) => { note: "Select a proposal to review its cost and effect.", can_add: Bool.False }
 			Ok(p) => {
-				state = status(p, game, plan)
+				status = status_of(p, game, plan)
 				{
-					note: "${p.name}  ·  ${p.owner}  ·  ${Desk.money(p.cost)}  ·  ${state}    ${p.effect}",
-					can_add: !game.finished and state == "Available",
+					note: "${p.name}  ·  ${p.owner}  ·  ${Desk.money(p.cost)}  ·  ${status_text(status)}    ${p.effect}",
+					can_add: !game.finished and status == Available,
 				}
 			}
 		}
 }
 
-status : Harbourline.Initiative, Harbourline.Game, Harbourline.Plan -> Str
-status = |project, game, plan|
+Status : [Funded, InWeeklyPlan, OverBudget, Available]
+
+status_of : Harbourline.Initiative, Harbourline.Game, Harbourline.Plan -> Status
+status_of = |project, game, plan|
 	if game.funded.contains(project.key) {
-		"Funded"
+		Funded
 	} else if plan.project == project.key {
-		"In weekly plan"
+		InWeeklyPlan
 	} else if game.budget < project.cost {
-		"Over budget"
+		OverBudget
 	} else {
-		"Available"
+		Available
+	}
+
+status_text : Status -> Str
+status_text = |status|
+	match status {
+		Funded => "Funded"
+		InWeeklyPlan => "In weekly plan"
+		OverBudget => "Over budget"
+		Available => "Available"
 	}
 
 ## Pallets a year in the original's pilot study.

@@ -51,12 +51,12 @@ ApplicationWindow {
         Label { text: Computer.status; color: theLook.quiet }
 
         TabBar {
-            currentIndex: Computer.page === "processes" ? 1 : 0
+            currentIndex: Computer.page === "Processes" ? 1 : 0
             TabButton { text: "Performance"; width: implicitWidth; onClicked: Computer.show("Performance") }
             TabButton { text: "Processes"; width: implicitWidth; onClicked: Computer.show("Processes") }
         }
         StackLayout {
-            currentIndex: Computer.page === "processes" ? 1 : 0
+            currentIndex: Computer.page === "Processes" ? 1 : 0
             PerformancePage { look: theLook }
             ProcessesPage { look: theLook }
         }

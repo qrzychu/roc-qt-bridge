@@ -16,7 +16,7 @@ Looking files up, listing a folder, reading and hashing run in other threads. Th
 messages, and a number says what each is for:
 
 ```roc
-Files.sha256!(inspector, digest, file.path)
+Files.sha256!(inspector, job.digest, file.path)
 ...
 Hashed({ id, answer }) => ...
 ```

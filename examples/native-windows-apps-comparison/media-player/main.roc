@@ -37,19 +37,25 @@ collection = [
 sync_test = film("A/V sync", "Beep at zero  ·  60 fps", "sync-test.mp4", { from: "#137275", to: "#bc8731" }, "Beep left of zero: the sound is early. Right: it is late.")
 
 # from_file : Files.File -> Try(Song, _)
-from_file = |file|
-	Player.kind(file.name).map_ok(
-		|kind| {
+from_file = |file| {
+	kind = Player.kind(file.name)?
+	(artist, colors) = match kind {
+		Film => ("Local video", sync_test.colors)
+		Music => ("Local audio", { from: "#207199", to: "#5043a0" })
+	}
+	Ok(
+		{
 			title: file.name,
-			artist: if kind == Film { "Local video" } else { "Local audio" },
+			artist,
 			source: file.url,
 			kind,
 			peaks: [],
-			colors: if kind == Film { sync_test.colors } else { { from: "#207199", to: "#5043a0" } },
+			colors,
 			note: "${U64.to_str(file.size)} bytes, a file on this computer.",
 			link: "",
 		},
 	)
+}
 
 ## Folders are read up to this many files, without what is in folders in them.
 folder_limit = 256.U64
@@ -143,6 +149,9 @@ play_added = |model, songs| choose({ ..model, songs: model.songs.concat(songs) }
 
 silent = |model| { ..model, tone: { ..model.tone, on: Bool.False } }
 
+## Pauses what plays, and leaves the rest as it is.
+interrupted = |model| { ..model, action: if model.action == Play { Pause } else { model.action } }
+
 go_to = |model, position| ({ ..model, position, action: if model.action == Stop { Pause } else { model.action } }, [SeekTo(position)])
 
 ## The new state and the signals for the player.
@@ -182,7 +191,11 @@ update = |model, slot|
 		ReplaceFolder(_) => (model, [])
 		FilesFound({ answer: { files, .. }, .. }) => {
 			songs = List.keep_oks(files, from_file)
-			(if songs.is_empty() { { ..model, problem: "No supported audio or video files selected." } } else { play_added(model, songs) }, [])
+			if songs.is_empty() {
+				({ ..model, problem: "No supported audio or video files selected." }, [])
+			} else {
+				(play_added(model, songs), [])
+			}
 		}
 		FolderListed({ answer: Failed(reason), .. }) => ({ ..model, problem: "Cannot list the folder. ${reason}" }, [])
 		FolderListed({ id, answer: Listing({ files, more, .. }) }) => {
@@ -223,10 +236,8 @@ update = |model, slot|
 		Show(panel) => {
 			# A tone only sounds while its panel is open, and not over music.
 			quiet = match panel {
-				Tone => { ..model, action: if model.action == Play { Pause } else { model.action } }
-				Closed => silent(model)
-				Details => silent(model)
-				Output => silent(model)
+				Tone => interrupted(model)
+				Closed | Details | Output => silent(model)
 			}
 			({ ..quiet, panel }, [])
 		}
@@ -237,7 +248,7 @@ update = |model, slot|
 				({ ..model, outputs }, [])
 			} else {
 				# Don't go on in a loudspeaker when the headphones are pulled out.
-				({ ..silent(model), outputs, output: "", action: if model.action == Play { Pause } else { model.action }, problem: "The chosen output was disconnected. Play goes on with the Windows default." }, [])
+				({ ..interrupted(silent(model)), outputs, output: "", problem: "The chosen output was disconnected. Play goes on with the Windows default." }, [])
 			}
 		SetOutput(output) => ({ ..model, output }, [])
 
@@ -261,21 +272,22 @@ update = |model, slot|
 		Start => (model, [])
 	}
 
+## What fills the middle of the window.
 stage = |model| {
 	song = current(model)
 	if song.kind == Film {
-		"Film"
+		Film
 	} else if model.trails {
-		"Trails"
+		Trails
 	} else if song.peaks.is_empty() {
-		"Cover"
+		Cover
 	} else {
-		"Waveform"
+		Waveform
 	}
 }
 
 ## For the taskbar button.
-progress = |model|
+taskbar = |model|
 	if model.action == Play and model.duration > 0 {
 		Normal(model.position.min(model.duration).to_f64() / model.duration.to_f64())
 	} else {
@@ -290,14 +302,16 @@ rate_label = |rate|
 		_ => "1×"
 	}
 
+## The rows of the queue.
+queue = |songs, selected|
+	songs.map_with_index(|{ title, artist, kind, colors, .. }, index| { title, artist, colors, film: kind == Film, selected: index == selected })
+
 props = |model| {
 	song = current(model)
 	clock = if song.kind == Film { Player.film_clock } else { Player.clock }
-	showing = stage(model)
 	# Like the original, the trails stand still when Windows' animations are off.
-	moving = showing == "Trails" and model.action == Play and !model.reduced
+	moving = stage(model) == Trails and model.action == Play and !model.reduced
 	{
-		songs: model.songs.map_with_index(|{ title, artist, kind, colors, .. }, index| { title, artist, colors, film: kind == Film, selected: index == model.index }),
 		place: "${(model.index + 1).to_str()}  /  ${model.songs.len().to_str()}",
 		can_remove: model.songs.len() > 1,
 		title: song.title,
@@ -320,7 +334,7 @@ props = |model| {
 		total: clock(model.duration),
 		rate_label: rate_label(model.rate),
 		resolution: if model.size.width == 0 { "" } else { "${model.size.width.to_str()} × ${model.size.height.to_str()}" },
-		stage: showing,
+		stage: stage(model),
 		view_label: if !model.trails { "Visualize" } else if song.peaks.is_empty() { "Cover" } else { "Waveform" },
 		listening: moving,
 		following: model.heard != Player.silence,
@@ -334,7 +348,6 @@ props = |model| {
 		tone_on: model.tone.on,
 		frequency: model.tone.frequency,
 		wave: model.tone.wave,
-		tone_shape: Player.shape(model.tone.wave, model.tone.frequency),
 		full: model.full,
 		problem: model.problem,
 	}
@@ -342,6 +355,9 @@ props = |model| {
 
 qt_aurora = QtObject.create(aurora, "/aurora")
 	.with_public_props(props)
+	# `Frame` comes 60 times a second, and changes neither of these.
+	.with_computed(|{ songs, index, .. }| (songs, index), |_model, (songs, index)| { songs: queue(songs, index) })
+	.with_computed(|model| model.tone, |_model, { wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
 	.with_signals([SeekTo(0.U64)])
 	.with_slots(
 		|{ state, .. }, slot| {
@@ -353,8 +369,8 @@ qt_aurora = QtObject.create(aurora, "/aurora")
 				_ => {}
 			}
 			(next, signals) = update(state, slot)
-			if progress(next) != progress(state) {
-				Taskbar.show!(progress(next))
+			if taskbar(next) != taskbar(state) {
+				Taskbar.show!(taskbar(next))
 			}
 			Ok((next, signals))
 		},
@@ -383,6 +399,9 @@ expect {
 	done = last |> after([Loaded(10_000), Moved(10_000), Ended])
 	current(last).title == "Signal" and last.action == Play and last.position == 0 and done.index == 4 and done.action == Pause
 }
+
+# The queue shows which item is chosen, and which are films.
+expect queue(collection, 4).map(|row| (row.title, row.film, row.selected)).take_last(2) == [("Afterglow", Bool.False, Bool.False), ("Signal", Bool.True, Bool.True)]
 
 # Next goes round; volume and mute stay.
 expect {
@@ -477,5 +496,5 @@ expect {
 # The taskbar shows progress only while something plays.
 expect {
 	playing = initial |> after([Toggle, Loaded(8000), Moved(2000)])
-	progress(playing) == Normal(0.25) and progress(playing |> after([Toggle])) == None
+	taskbar(playing) == Normal(0.25) and taskbar(playing |> after([Toggle])) == None
 }

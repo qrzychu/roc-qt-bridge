@@ -61,6 +61,18 @@ pages share:
 They talk with messages: the command palette (`Gallery`) sends `SetTheme` to `Look`, and any of
 them sends `ShowToast` to `Gallery`. Roc checks that the other one has that slot.
 
+What a message does to an object's state is a function without effects, `change_overlays` and
+the like, with tests at the end of `main.roc`. The handler next to it only says what is sent or
+written (`Gallery`'s does both in one place):
+
+```roc
+match slot {
+	Copy(text) => Clipboard.write!(text)
+	_ => {}
+}
+Ok((change_pickers(state, slot), []))
+```
+
 What doesn't need an object is in plain modules with their own tests: `Theme.roc` (colors),
 `Catalog.roc` (pages, search, commands, queue of toasts), `Forms.roc` (validation, dates, masks,
 undo), `Format.roc` (numbers, sums) and `Data.roc` (sorting, trees, the table). Some things Roc does
@@ -78,7 +90,7 @@ that a toast is on screen (`Toast` counts them and then tells Roc).
 
 | | Here | Original |
 | --- | --- | --- |
-| Size | 1,090 lines of Roc in `main.roc`, 920 in modules, 3,200 of QML | 5,200 lines of Roc |
+| Size | 1,130 lines of Roc in `main.roc`, 930 in modules, 3,200 of QML | 5,200 lines of Roc |
 | Interface | 13 QML files for the app, 24 components, 5 for charts | `src/main.roc` |
 | State | nine objects | one store of some 100 cells |
 | Controls | Qt's, plus the components here | a library with all of them, made for Fluent |

@@ -35,13 +35,17 @@ Wire := [].{
 		if $line.len() > Wire.longest_line { Err(TooLong) } else { Ok({ found: $found, rest: $line }) }
 	}
 
+	## A response's head may have this many lines.
+	longest_head : U64
+	longest_head = 200
+
 	## The status line and headers are all there once an empty line came.
 	head : List(Str) -> [Complete(List(Str)), Incomplete, HeadTooLong]
 	head = |so_far| {
-		before = so_far.take_first(200)
+		before = so_far.take_first(Wire.longest_head)
 		match before.find_first_index(|line| line.is_empty()) {
 			Ok(end) => Complete(before.take_first(end))
-			Err(_) => if so_far.len() > 200 { HeadTooLong } else { Incomplete }
+			Err(_) => if so_far.len() > Wire.longest_head { HeadTooLong } else { Incomplete }
 		}
 	}
 

@@ -27,11 +27,11 @@ History := [].{
 			match history.entries.find_first(same) {
 				Ok(found) => {
 					..history,
-					entries: [{ ..found, number, source, format }].concat(history.entries.drop_if(|entry| entry.key == found.key)),
+					entries: history.entries.drop_if(|entry| entry.key == found.key).prepend({ ..found, number, source, format }),
 				}
 				Err(_) => {
 					entry = { key: "clip-${history.next_key.to_str()}", number, content, source, format, pinned: Bool.False }
-					{ ..history, entries: [entry].concat(history.entries), next_key: history.next_key + 1 }
+					{ ..history, entries: history.entries.prepend(entry), next_key: history.next_key + 1 }
 				}
 			}
 		{ ..next, copies: number, entries: within(next.entries, history.limit) }
@@ -83,7 +83,7 @@ mentions = |entry, wanted| {
 			Text(text) => text
 			Image(_) => "image"
 		}
-	[body, History.app_name(entry), entry.format].any(|text| text.with_ascii_lowercased().contains(wanted))
+	wanted.is_empty() or [body, History.app_name(entry), entry.format].any(|text| text.with_ascii_lowercased().contains(wanted))
 }
 
 ## Drops the oldest that isn't pinned, or the oldest if all are.

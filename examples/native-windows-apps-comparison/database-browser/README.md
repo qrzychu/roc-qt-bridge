@@ -22,7 +22,7 @@ read, and get told when it is done.
 Here the answer is a message to the object, handled like any other:
 
 ```roc
-Run => Ok((read_page!(state, state.sql, state.parameter, 0), []))
+Run => read_page!(state, state.sql, state.parameter, 0)
 Cancel => { SQLite.cancel!(rows_query) ... }
 QueryDone({ id, answer }) => ...
 ```

@@ -51,7 +51,9 @@ gallery_start = {
 	toasts: { next_id: 1.U64, waiting: [] },
 }
 
-all_commands = Catalog.commands(Theme.all.map(|t| { key: t.key, label: t.label }))
+theme_names = Theme.all.map(|{ key, label, .. }| { key, label })
+
+all_commands = Catalog.commands(theme_names)
 
 qt_gallery = QtObject.create(gallery, "/gallery")
 	.with_public_props(
@@ -105,13 +107,13 @@ qt_gallery = QtObject.create(gallery, "/gallery")
 					}
 				}
 
-				ShowToast(shown) => Ok(({ ..state, toasts: state.toasts |> Catalog.push(shown) }, []))
-				DismissToast(id) => Ok(({ ..state, toasts: state.toasts |> Catalog.dismiss(id) }, []))
+				ShowToast(shown) => Ok(({ ..state, toasts: Catalog.push(state.toasts, shown) }, []))
+				DismissToast(id) => Ok(({ ..state, toasts: Catalog.dismiss(state.toasts, id) }, []))
 				# Undo is the only button a toast has so far.
-				DismissUndo => Ok(({ ..state, toasts: state.toasts |> Catalog.dismiss_actions }, []))
+				DismissUndo => Ok(({ ..state, toasts: Catalog.dismiss_actions(state.toasts) }, []))
 				PressToastButton(id) => {
 					slots.send!(look, UndoTheme)
-					Ok(({ ..state, toasts: state.toasts |> Catalog.dismiss(id) }, []))
+					Ok(({ ..state, toasts: Catalog.dismiss(state.toasts, id) }, []))
 				}
 			},
 	)
@@ -227,7 +229,7 @@ qt_look = QtObject.create(look, "/look")
 				mode: choice.mode,
 				mode_label: Theme.mode_label(choice.mode),
 				dark: is_dark(model),
-				themes: Theme.all.map(|t| { key: t.key, label: t.label }),
+				themes: theme_names,
 				theme: choice.theme,
 				theme_label: Theme.find(choice.theme).label,
 				summary: Theme.summary(choice),
@@ -299,6 +301,29 @@ samples_start = {
 	high: 75.I64,
 }
 
+change_samples = |model, slot|
+	match slot {
+		SetSwatchOpen(open) => {
+			..model,
+			swatch_open: open,
+			swatch_count: if open {
+				model.swatch_count + 1
+			} else {
+				model.swatch_count
+			},
+		}
+		SetPreviews(previews) => { ..model, previews }
+		SetNotifications(notifications) => { ..model, notifications }
+		SetVolume(volume) => { ..model, volume }
+		SetTab(tab) => { ..model, tab }
+		SetRecent(recent) => { ..model, recent }
+		SetSyncing(syncing) => { ..model, syncing }
+		SetAnimate(animate) => { ..model, animate }
+		SetBanner(banner) => { ..model, banner }
+		SetLow(low) => { ..model, low }
+		SetHigh(high) => { ..model, high }
+	}
+
 qt_samples = QtObject.create(samples, "/samples")
 	.with_public_props(
 		|model| {
@@ -317,33 +342,7 @@ qt_samples = QtObject.create(samples, "/samples")
 			range_note: "Selected window: ${model.low.to_str()}% to ${model.high.to_str()}%",
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetSwatchOpen(open) => Ok((
-					{
-						..state,
-						swatch_open: open,
-						swatch_count: if open {
-							state.swatch_count + 1
-						} else {
-							state.swatch_count
-						},
-					},
-					[],
-				))
-				SetPreviews(previews) => Ok(({ ..state, previews }, []))
-				SetNotifications(notifications) => Ok(({ ..state, notifications }, []))
-				SetVolume(volume) => Ok(({ ..state, volume }, []))
-				SetTab(tab) => Ok(({ ..state, tab }, []))
-				SetRecent(recent) => Ok(({ ..state, recent }, []))
-				SetSyncing(syncing) => Ok(({ ..state, syncing }, []))
-				SetAnimate(animate) => Ok(({ ..state, animate }, []))
-				SetBanner(banner) => Ok(({ ..state, banner }, []))
-				SetLow(low) => Ok(({ ..state, low }, []))
-				SetHigh(high) => Ok(({ ..state, high }, []))
-			},
-	)
+	.with_slots(|{ state, .. }, slot| Ok((change_samples(state, slot), [])))
 
 # ---- Basic Input
 
@@ -388,10 +387,57 @@ step_is_good = |wizard|
 		_ => Bool.True
 	}
 
+last_step = 2.U64
+
+change_basics = |model, slot| {
+	wizard = model.wizard
+	in_wizard = |next| { ..model, wizard: next }
+	match slot {
+		Press(name) => { ..model, note: "Pressed ${name}.", clicks: model.clicks + 1 }
+		ResetClicks => { ..model, note: "Counter reset to 0.", clicks: 0 }
+		SetRole(role) => { ..model, role }
+		SetRadius(radius) => { ..model, radius }
+		SetLow(low) => { ..model, low }
+		SetHigh(high) => { ..model, high }
+		SetRounded(rounded) => { ..model, rounded }
+		SetMotion(motion) => { ..model, motion }
+		SetFocus(focus) => { ..model, focus }
+		# All on, unless all are on already.
+		ToggleEffects => {
+			on = !(model.rounded and model.motion and model.focus)
+			{ ..model, rounded: on, motion: on, focus: on }
+		}
+		SetAdaptive(adaptive) => { ..model, adaptive }
+		SetCompactRows(compact_rows) => { ..model, compact_rows }
+		SetSeats(text) => { ..model, seats: Forms.number(model.seats, text, seat_limits) }
+		SetPrice(text) => { ..model, price: Forms.number(model.price, text, price_limits) }
+		AddSeats(by) => { ..model, seats: Forms.step(model.seats, by, seat_limits) }
+
+		SetProject(text) => in_wizard({ ..wizard, project: Forms.edit(wizard.project, text) })
+		PauseProject => in_wizard({ ..wizard, project: Forms.pause(wizard.project) })
+		UndoProject => in_wizard({ ..wizard, project: Forms.undo(wizard.project) })
+		RedoProject => in_wizard({ ..wizard, project: Forms.redo(wizard.project) })
+		SetEmail(email) => in_wizard({ ..wizard, email })
+		SetBudget(text) => in_wizard({ ..wizard, budget: Forms.number(wizard.budget, text, budget_limits) })
+		Back => in_wizard({ ..wizard, step: wizard.step.minus_saturated(1) })
+		Next =>
+			if !step_is_good(wizard) {
+				model
+			} else if wizard.step < last_step {
+				in_wizard({ ..wizard, step: wizard.step + 1 })
+			} else {
+				# Finish: a new wizard, for a project of the same name.
+				project = wizard.project.text.trim()
+				in_wizard({ ..wizard_start, project: Forms.history(project), note: "Provisioned workspace: ${project}." })
+			}
+	}
+}
+
 qt_basics = QtObject.create(basics, "/basics")
 	.with_public_props(
 		|model| {
 			wizard = model.wizard
+			email = Forms.email(wizard.email)
 			checked = [model.rounded, model.motion, model.focus].count_if(|on| on)
 			{
 				note: "${model.note} (${model.clicks.to_str()} clicks)",
@@ -427,8 +473,8 @@ qt_basics = QtObject.create(basics, "/basics")
 				can_undo: !wizard.project.past.is_empty(),
 				can_redo: !wizard.project.future.is_empty(),
 				email: wizard.email,
-				email_tone: Forms.email(wizard.email).tone,
-				email_note: Forms.email(wizard.email).text,
+				email_tone: email.tone,
+				email_note: email.text,
 				budget: wizard.budget.draft,
 				budget_problem: wizard.budget.problem,
 				allocation: "Allocation: ${Format.fixed(wizard.budget.value, 0, Format.us)} credits",
@@ -438,47 +484,10 @@ qt_basics = QtObject.create(basics, "/basics")
 	)
 	.with_slots(
 		|{ state, slots, .. }, slot| {
-			wizard = state.wizard
-			in_wizard = |next| Ok(({ ..state, wizard: next }, []))
-			match slot {
-				Press(name) => Ok(({ ..state, note: "Pressed ${name}.", clicks: state.clicks + 1 }, []))
-				ResetClicks => Ok(({ ..state, note: "Counter reset to 0.", clicks: 0 }, []))
-				SetRole(role) => Ok(({ ..state, role }, []))
-				SetRadius(radius) => Ok(({ ..state, radius }, []))
-				SetLow(low) => Ok(({ ..state, low }, []))
-				SetHigh(high) => Ok(({ ..state, high }, []))
-				SetRounded(rounded) => Ok(({ ..state, rounded }, []))
-				SetMotion(motion) => Ok(({ ..state, motion }, []))
-				SetFocus(focus) => Ok(({ ..state, focus }, []))
-				# All on, unless all are on already.
-				ToggleEffects => {
-					on = !(state.rounded and state.motion and state.focus)
-					Ok(({ ..state, rounded: on, motion: on, focus: on }, []))
-				}
-				SetAdaptive(adaptive) => Ok(({ ..state, adaptive }, []))
-				SetCompactRows(compact_rows) => Ok(({ ..state, compact_rows }, []))
-				SetSeats(text) => Ok(({ ..state, seats: Forms.number(state.seats, text, seat_limits) }, []))
-				SetPrice(text) => Ok(({ ..state, price: Forms.number(state.price, text, price_limits) }, []))
-				AddSeats(by) => Ok(({ ..state, seats: Forms.step(state.seats, by, seat_limits) }, []))
-
-				SetProject(text) => in_wizard({ ..wizard, project: wizard.project |> Forms.edit(text) })
-				PauseProject => in_wizard({ ..wizard, project: wizard.project |> Forms.pause })
-				UndoProject => in_wizard({ ..wizard, project: wizard.project |> Forms.undo })
-				RedoProject => in_wizard({ ..wizard, project: wizard.project |> Forms.redo })
-				SetEmail(email) => in_wizard({ ..wizard, email })
-				SetBudget(text) => in_wizard({ ..wizard, budget: Forms.number(wizard.budget, text, budget_limits) })
-				Back => in_wizard({ ..wizard, step: wizard.step.minus_saturated(1) })
-				Next =>
-					if !step_is_good(wizard) {
-						Ok((state, []))
-					} else if wizard.step < 2 {
-						in_wizard({ ..wizard, step: wizard.step + 1 })
-					} else {
-						project = wizard.project.text.trim()
-						slots.send!(gallery, toast("Workspace provisioned", "Created ${project}.", "success"))
-						in_wizard({ ..wizard_start, project: Forms.history(project), note: "Provisioned workspace: ${project}." })
-					}
+			if slot == Next and state.wizard.step == last_step {
+				slots.send!(gallery, toast("Workspace provisioned", "Created ${state.wizard.project.text.trim()}.", "success"))
 			}
+			Ok((change_basics(state, slot), []))
 		},
 	)
 
@@ -546,6 +555,12 @@ date_problem = |text| if Forms.parse_date(text).is_ok() {
 	"Enter a date like 2027-03-15"
 }
 
+time_problem = |text| if Forms.parse_time(text).is_ok() {
+	""
+} else {
+	"Enter a time like 14:30"
+}
+
 lookup_matches = |text| {
 	needle = text.trim().with_ascii_lowercased()
 	if needle.is_empty() or lookup_options.any(|option| option.label == text) {
@@ -555,83 +570,84 @@ lookup_matches = |text| {
 	}
 }
 
+change_pickers = |model, slot|
+	match slot {
+		SetName(name) => { ..model, name }
+		SetPassphrase(passphrase) => { ..model, passphrase }
+		SetNotes(notes) => { ..model, notes }
+		SetCommand(command) => { ..model, command }
+		Submit => {
+			command = model.command.trim()
+			{
+				..model,
+				submitted: if command.is_empty() {
+					"Cleared command query."
+				} else {
+					"Submitted command: ${command}"
+				},
+			}
+		}
+		SetRelease(release) => { ..model, release }
+		SetDeploy(deploy) => { ..model, deploy }
+		Copy(_) => { ..model, copied: "Copied token string to clipboard." }
+		SetOwnerEmail(owner_email) => { ..model, owner_email }
+		SetPhone(text) => { ..model, phone: Forms.phone_digits(text) }
+		SetSku(text) => { ..model, sku: Forms.sku_raw(text) }
+		SetLookup(lookup) => { ..model, lookup }
+		ChooseLookup(label) => { ..model, lookup: label, found: "Selected control: ${label}" }
+		SetRegion(region) => { ..model, region }
+		AddTag(key) => { ..model, tags: model.tags.append(key) }
+		RemoveTag(key) => { ..model, tags: model.tags.drop_if(|tag| tag == key) }
+		SetFirstDay(first_day) => { ..model, first_day }
+		SetLastDay(last_day) => { ..model, last_day }
+	}
+
 qt_pickers = QtObject.create(pickers, "/pickers")
 	.with_public_props(
 		|model| {
-			name: model.name,
-			passphrase: model.passphrase,
-			passphrase_problem: Forms.passphrase(model.passphrase).text,
-			notes: model.notes,
-			notes_note: "${plural(model.notes.count_utf8_bytes(), "byte")}, ${plural(model.notes.split_on("\n").len(), "line")}",
-			command: model.command,
-			submitted: model.submitted,
-			release: model.release,
-			release_problem: date_problem(model.release),
-			deploy: model.deploy,
-			deploy_problem: if Forms.parse_time(model.deploy).is_ok() {
-				""
-			} else {
-				"Enter a time like 14:30"
-			},
-			schedule: schedule(model),
-			copied: model.copied,
-			owner_email: model.owner_email,
-			owner_tone: Forms.email(model.owner_email).tone,
-			owner_note: Forms.email(model.owner_email).text,
-			phone: Forms.phone(model.phone),
-			sku: Forms.sku(model.sku),
-			masked: "Masked raw: phone=${model.phone} · sku=${model.sku}",
-			lookup: model.lookup,
-			lookup_matches: lookup_matches(model.lookup),
-			found: model.found,
-			region: model.region,
-			tags: tag_options.keep_if(|tag| List.contains(model.tags, tag.key)),
-			more_tags: tag_options.drop_if(|tag| List.contains(model.tags, tag.key)),
-			first_day: model.first_day,
-			first_day_problem: date_problem(model.first_day),
-			last_day: model.last_day,
-			last_day_problem: date_problem(model.last_day),
-			sprint: sprint(model),
+			owner = Forms.email(model.owner_email)
+			{
+				name: model.name,
+				passphrase: model.passphrase,
+				passphrase_problem: Forms.passphrase(model.passphrase).text,
+				notes: model.notes,
+				notes_note: "${plural(model.notes.count_utf8_bytes(), "byte")}, ${plural(model.notes.split_on("\n").len(), "line")}",
+				command: model.command,
+				submitted: model.submitted,
+				release: model.release,
+				release_problem: date_problem(model.release),
+				deploy: model.deploy,
+				deploy_problem: time_problem(model.deploy),
+				schedule: schedule(model),
+				copied: model.copied,
+				owner_email: model.owner_email,
+				owner_tone: owner.tone,
+				owner_note: owner.text,
+				phone: Forms.phone(model.phone),
+				sku: Forms.sku(model.sku),
+				masked: "Masked raw: phone=${model.phone} · sku=${model.sku}",
+				lookup: model.lookup,
+				lookup_matches: lookup_matches(model.lookup),
+				found: model.found,
+				region: model.region,
+				tags: tag_options.keep_if(|tag| List.contains(model.tags, tag.key)),
+				more_tags: tag_options.drop_if(|tag| List.contains(model.tags, tag.key)),
+				first_day: model.first_day,
+				first_day_problem: date_problem(model.first_day),
+				last_day: model.last_day,
+				last_day_problem: date_problem(model.last_day),
+				sprint: sprint(model),
+			}
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
+		|{ state, .. }, slot| {
 			match slot {
-				SetName(name) => Ok(({ ..state, name }, []))
-				SetPassphrase(passphrase) => Ok(({ ..state, passphrase }, []))
-				SetNotes(notes) => Ok(({ ..state, notes }, []))
-				SetCommand(command) => Ok(({ ..state, command }, []))
-				Submit => {
-					command = state.command.trim()
-					Ok((
-						{
-							..state,
-							submitted: if command.is_empty() {
-								"Cleared command query."
-							} else {
-								"Submitted command: ${command}"
-							},
-						},
-						[],
-					))
-				}
-				SetRelease(release) => Ok(({ ..state, release }, []))
-				SetDeploy(deploy) => Ok(({ ..state, deploy }, []))
-				Copy(text) => {
-					Clipboard.write!(text)
-					Ok(({ ..state, copied: "Copied token string to clipboard." }, []))
-				}
-				SetOwnerEmail(owner_email) => Ok(({ ..state, owner_email }, []))
-				SetPhone(text) => Ok(({ ..state, phone: Forms.phone_digits(text) }, []))
-				SetSku(text) => Ok(({ ..state, sku: Forms.sku_raw(text) }, []))
-				SetLookup(lookup) => Ok(({ ..state, lookup }, []))
-				ChooseLookup(label) => Ok(({ ..state, lookup: label, found: "Selected control: ${label}" }, []))
-				SetRegion(region) => Ok(({ ..state, region }, []))
-				AddTag(key) => Ok(({ ..state, tags: state.tags.append(key) }, []))
-				RemoveTag(key) => Ok(({ ..state, tags: state.tags.drop_if(|tag| tag == key) }, []))
-				SetFirstDay(first_day) => Ok(({ ..state, first_day }, []))
-				SetLastDay(last_day) => Ok(({ ..state, last_day }, []))
-			},
+				Copy(text) => Clipboard.write!(text)
+				_ => {}
+			}
+			Ok((change_pickers(state, slot), []))
+		},
 	)
 
 # ---- Collections & Data
@@ -652,42 +668,75 @@ collections_start = {
 	flyout: Bool.False,
 }
 
+control_row = |{ key, name, category, status, version }| { key, name, category, status, version, tone: Data.status_tone(status) }
+
+## A score that wasn't accepted stays in its cell, as it was typed.
+metric_row = |row| {
+	health = Data.health(row.score)
+	{
+		id: row.id,
+		component: row.component,
+		group: row.group,
+		score: if row.problem == "" {
+			row.score.to_str()
+		} else {
+			row.draft
+		},
+		problem: row.problem,
+		coverage: row.coverage,
+		health: health.label,
+		tone: health.tone,
+	}
+}
+
+average_score = |metrics| metrics.fold(0.Dec, |sum, row| sum + row.score.to_dec()) / metrics.len().to_dec()
+
+change_collections = |model, slot|
+	match slot {
+		SetPalette(palette) => { ..model, palette }
+		SetControl(control) => { ..model, control }
+		SortControls(column) => { ..model, control_sort: Data.next_sort(model.control_sort, column) }
+		SetNode(node) => { ..model, node }
+		ToggleNode(key) => { ..model, open: Data.toggle(model.open, key) }
+		SetSystemNode(system_node) => { ..model, system_node }
+		ToggleSystemNode(key) => { ..model, system_open: Data.toggle(model.system_open, key) }
+		EditScore(id, text) => { ..model, metrics: Data.edit_score(model.metrics, id, text) }
+		SortMetrics(column) => { ..model, metric_sort: Data.next_sort(model.metric_sort, column) }
+		Export(_) => { ..model, export_note: "Saved ${plural(model.metrics.len(), "row")}." }
+		ExportFailed(problem) => { ..model, export_note: "Couldn't export: ${problem}" }
+		MoveInQueue(key, target) =>
+			if key == target {
+				model
+			} else {
+				{ ..model, queue: Data.move(model.queue, key, target), queue_note: "Moved ${key} to the place of ${target}." }
+			}
+		StepInQueue(key, by) => {
+			direction = if by < 0 {
+				"up"
+			} else {
+				"down"
+			}
+			{ ..model, queue: Data.step(model.queue, key, by), queue_note: "Moved ${key} ${direction}." }
+		}
+		SetFlyout(flyout) => { ..model, flyout }
+	}
+
 qt_collections = QtObject.create(collections, "/collections")
 	.with_public_props(
 		|model| {
 			palette: model.palette,
 			control: model.control,
-			controls: Data.sorted(Data.controls, model.control_sort, Data.compare_controls).map(
-				|{ key, name, category, status, version }| { key, name, category, status, version, tone: Data.status_tone(status) },
-			),
+			controls: Data.sorted(Data.controls, model.control_sort, Data.compare_controls).map(control_row),
 			control_sort: model.control_sort.column,
 			control_order: model.control_sort.order,
 			node: model.node,
 			nodes: Data.visible(Data.project, model.open),
 			system_node: model.system_node,
 			system_nodes: Data.visible(Data.system, model.system_open),
-			metrics: Data.sorted(model.metrics, model.metric_sort, Data.compare_metrics).map(
-				|row| {
-					health = Data.health(row.score)
-					{
-						id: row.id,
-						component: row.component,
-						group: row.group,
-						score: if row.problem == "" {
-							row.score.to_str()
-						} else {
-							row.draft
-						},
-						problem: row.problem,
-						coverage: row.coverage,
-						health: health.label,
-						tone: health.tone,
-					}
-				},
-			),
+			metrics: Data.sorted(model.metrics, model.metric_sort, Data.compare_metrics).map(metric_row),
 			metric_sort: model.metric_sort.column,
 			metric_order: model.metric_sort.order,
-			average: "Average score ${Format.fixed(model.metrics.fold(0.Dec, |sum, row| sum + row.score.to_dec()) / model.metrics.len().to_dec(), 1, Format.us)}",
+			average: "Average score ${Format.fixed(average_score(model.metrics), 1, Format.us)}",
 			export_note: model.export_note,
 			queue: model.queue,
 			queue_order: "Queue order: ${Str.join_with(model.queue.map(|row| row.key), " > ")}",
@@ -696,44 +745,13 @@ qt_collections = QtObject.create(collections, "/collections")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
+		|{ state, .. }, slot| {
 			match slot {
-				SetPalette(palette) => Ok(({ ..state, palette }, []))
-				SetControl(control) => Ok(({ ..state, control }, []))
-				SortControls(column) => Ok(({ ..state, control_sort: state.control_sort |> Data.next_sort(column) }, []))
-				SetNode(node) => Ok(({ ..state, node }, []))
-				ToggleNode(key) => Ok(({ ..state, open: state.open |> Data.toggle(key) }, []))
-				SetSystemNode(system_node) => Ok(({ ..state, system_node }, []))
-				ToggleSystemNode(key) => Ok(({ ..state, system_open: state.system_open |> Data.toggle(key) }, []))
-				EditScore(id, text) => Ok(({ ..state, metrics: state.metrics |> Data.edit_score(id, text) }, []))
-				SortMetrics(column) => Ok(({ ..state, metric_sort: state.metric_sort |> Data.next_sort(column) }, []))
-				Export(path) => {
-					Files.write!(path, Data.csv(state.metrics))?
-					Ok(({ ..state, export_note: "Saved ${plural(state.metrics.len(), "row")}." }, []))
-				}
-				ExportFailed(problem) => Ok(({ ..state, export_note: "Couldn't export: ${problem}" }, []))
-				MoveInQueue(key, target) =>
-					if key == target {
-						Ok((state, []))
-					} else {
-						Ok(({ ..state, queue: state.queue |> Data.move(key, target), queue_note: "Moved ${key} to the place of ${target}." }, []))
-					}
-				StepInQueue(key, by) => Ok((
-					{
-						..state,
-						queue: state.queue |> Data.step(key, by),
-						queue_note: "Moved ${key} ${
-							if by < 0 {
-								"up"
-							} else {
-								"down"
-							}
-						}.",
-					},
-					[],
-				))
-				SetFlyout(flyout) => Ok(({ ..state, flyout }, []))
-			},
+				Export(path) => Files.write!(path, Data.csv(state.metrics))?
+				_ => {}
+			}
+			Ok((change_collections(state, slot), []))
+		},
 	)
 	.handle_errors(
 		|{ slots, .. }, err|
@@ -794,10 +812,17 @@ close_doc = |model, key| {
 	}
 }
 
+## "file:///C:/a/sample.txt" is sample.txt.
+file_name = |url|
+	match Str.split_last(url, "/") {
+		Ok({ after, .. }) => after
+		Err(_) => url
+	}
+
 change_layouts = |model, slot|
 	match slot {
 		SetPeriod(period) => { ..model, period }
-		ToggleChip(key) => { ..model, chips: model.chips |> Data.toggle(key) }
+		ToggleChip(key) => { ..model, chips: Data.toggle(model.chips, key) }
 		SetPage(page) => if page < 1 or page > last_page {
 			model
 		} else {
@@ -837,22 +862,12 @@ change_layouts = |model, slot|
 		Refresh => { ..model, refreshes: model.refreshes + 1, note: "Refreshed preview (#${(model.refreshes + 1).to_str()})." }
 		SetExpanded(expanded) => { ..model, expanded }
 		Drop(urls) => {
-			names = List.map(
-				urls,
-				|url|
-					match Str.split_last(url, "/") {
-						Ok({ after, .. }) => after
-						Err(_) => url
-					},
-			)
-			{
-				..model,
-				dropped: if List.is_empty(urls) {
-					"No files dropped."
-				} else {
-					"Received ${urls.len().to_str()} file(s): ${Str.join_with(names, ", ")}"
-				},
-			}
+			..model,
+			dropped: if List.is_empty(urls) {
+				"No files dropped."
+			} else {
+				"Received ${urls.len().to_str()} file(s): ${Str.join_with(List.map(urls, file_name), ", ")}"
+			},
 		}
 	}
 
@@ -909,6 +924,31 @@ overlays_start = {
 	alert: "",
 }
 
+change_overlays = |model, slot|
+	match slot {
+		SetBanner(banner) => { ..model, banner }
+		SetProgress(progress) => { ..model, progress }
+		SetAnimate(animate) => { ..model, animate }
+		SetKeepRounded(keep_rounded) => { ..model, keep_rounded }
+		PushSuccess => { ..model, note: "Pushed passive Success toast." }
+		TriggerAlert => { ..model, alert: "Alert: Contrast check failed on custom override." }
+		SetTip(tip) => {
+			..model,
+			tip,
+			note: if tip {
+				"Opened TeachingTip."
+			} else {
+				"Closed TeachingTip."
+			},
+		}
+		OpenDialog => { ..model, dialog: Bool.True }
+		CancelDialog => { ..model, dialog: Bool.False, note: "ContentDialog cancelled." }
+		ApplyDialog => { ..model, dialog: Bool.False, note: "Applied Fluent 2 preset from ContentDialog." }
+		# From the menus.
+		ChooseTheme(theme) => { ..model, note: "Menu: ${Theme.find(theme).label}." }
+		ChooseMode(mode) => { ..model, note: "Context menu: ${Theme.mode_label(mode)} mode." }
+	}
+
 qt_overlays = QtObject.create(overlays, "/overlays")
 	.with_public_props(
 		|model| {
@@ -924,48 +964,18 @@ qt_overlays = QtObject.create(overlays, "/overlays")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot|
+		|{ state, slots, .. }, slot| {
+			# What the others are told.
 			match slot {
-				SetBanner(banner) => Ok(({ ..state, banner }, []))
-				SetProgress(progress) => Ok(({ ..state, progress }, []))
-				SetAnimate(animate) => Ok(({ ..state, animate }, []))
-				SetKeepRounded(keep_rounded) => Ok(({ ..state, keep_rounded }, []))
-				PushSuccess => {
-					slots.send!(gallery, toast("Tokens synchronized", "Applied Fluent 2 tokens across surfaces.", "success"))
-					Ok(({ ..state, note: "Pushed passive Success toast." }, []))
-				}
-				TriggerAlert => {
-					slots.send!(gallery, toast("Contrast violation", "Override contrast dropped below 4.5:1.", "critical"))
-					Ok(({ ..state, alert: "Alert: Contrast check failed on custom override." }, []))
-				}
-				SetTip(tip) => Ok((
-					{
-						..state,
-						tip,
-						note: if tip {
-							"Opened TeachingTip."
-						} else {
-							"Closed TeachingTip."
-						},
-					},
-					[],
-				))
-				OpenDialog => Ok(({ ..state, dialog: Bool.True }, []))
-				CancelDialog => Ok(({ ..state, dialog: Bool.False, note: "ContentDialog cancelled." }, []))
-				ApplyDialog => {
-					slots.send!(gallery, toast("Preset applied", "Updated active Fluent 2 preset.", "success"))
-					Ok(({ ..state, dialog: Bool.False, note: "Applied Fluent 2 preset from ContentDialog." }, []))
-				}
-				# From the menus.
-				ChooseTheme(theme) => {
-					slots.send!(look, ApplyTheme(theme))
-					Ok(({ ..state, note: "Menu: ${Theme.find(theme).label}." }, []))
-				}
-				ChooseMode(mode) => {
-					slots.send!(look, SetMode(mode))
-					Ok(({ ..state, note: "Context menu: ${Theme.mode_label(mode)} mode." }, []))
-				}
-			},
+				PushSuccess => slots.send!(gallery, toast("Tokens synchronized", "Applied Fluent 2 tokens across surfaces.", "success"))
+				TriggerAlert => slots.send!(gallery, toast("Contrast violation", "Override contrast dropped below 4.5:1.", "critical"))
+				ApplyDialog => slots.send!(gallery, toast("Preset applied", "Updated active Fluent 2 preset.", "success"))
+				ChooseTheme(theme) => slots.send!(look, ApplyTheme(theme))
+				ChooseMode(mode) => slots.send!(look, SetMode(mode))
+				_ => {}
+			}
+			Ok((change_overlays(state, slot), []))
+		},
 	)
 
 # ---- Graphics & Surfaces
@@ -1059,10 +1069,12 @@ main = |{}|
 		)
 		.run()
 
+# Revert goes back to what was saved, not to the defaults.
 expect {
-	next = look_start |> change_look(SetTheme("library")) |> change_look(Save) |> change_look(SetHue(120)) |> change_look(SetBorder("custom"))
-	reverted = next |> change_look(Revert)
-	next.note == "Saved Library for this session." and frame_of(next).border == "#38C838" and frame_of(reverted).border == "" and reverted.choice.theme == "library"
+	saved = look_start |> change_look(SetTheme("library")) |> change_look(Save)
+	changed = saved |> change_look(SetHue(120)) |> change_look(SetBorder("custom"))
+	reverted = changed |> change_look(Revert)
+	saved.note == "Saved Library for this session." and frame_of(changed).border == "#38C838" and frame_of(reverted).border == "" and reverted.choice.theme == "library"
 }
 
 # Undo brings back the theme from before `ApplyTheme`, once.
@@ -1071,6 +1083,35 @@ expect {
 	undone.choice.theme == "forest" and (undone |> change_look(SetTheme("rose")) |> change_look(UndoTheme)).choice.theme == "rose"
 }
 
+# The swatch counts how often it was opened, not closed.
+expect {
+	twice = samples_start |> change_samples(SetSwatchOpen(Bool.True)) |> change_samples(SetSwatchOpen(Bool.False)) |> change_samples(SetSwatchOpen(Bool.True))
+	twice.swatch_count == 2
+}
+
+# The wizard stays on a step until it is good, and Finish starts it again.
+expect {
+	stuck = basics_start |> change_basics(SetEmail("nobody")) |> change_basics(Next)
+	finished = basics_start |> change_basics(SetProject(" Fluent 0.4 ")) |> change_basics(Next) |> change_basics(Next) |> change_basics(Next)
+	stuck.wizard.step == 0 and finished.wizard.step == 0 and finished.wizard.note == "Provisioned workspace: Fluent 0.4." and finished.wizard.project.text == "Fluent 0.4"
+}
+
+expect (basics_start |> change_basics(ToggleEffects) |> change_basics(SetMotion(Bool.False)) |> change_basics(ToggleEffects)).motion
+
+expect lookup_matches("gr").map(|option| option.label) == ["DataGrid", "TreeGrid"]
+expect sprint(pickers_start) == "Selected window: 2026-12-01 to 2026-12-15 (15 days)"
+expect sprint({ ..pickers_start, last_day: "2026-11-30" }) == "The last day is before the first"
+expect (pickers_start |> change_pickers(SetCommand("  open  ")) |> change_pickers(Submit)).submitted == "Submitted command: open"
+expect (pickers_start |> change_pickers(AddTag("dcomp")) |> change_pickers(RemoveTag("fluent2"))).tags == ["uia", "dcomp"]
+
+expect {
+	moved = collections_start |> change_collections(StepInQueue("default", 1))
+	moved.queue_note == "Moved default down." and moved.queue.map(|row| row.key) == ["iris", "default", "forest", "amber"]
+}
+
+expect average_score(Data.metrics) == 80
+
+# Closing the document on screen shows its neighbour.
 expect {
 	closed = layouts_start |> change_layouts(SetDoc("doc-shell")) |> change_layouts(CloseDoc("doc-shell"))
 	none = closed |> change_layouts(CloseDoc("doc-tokens")) |> change_layouts(CloseDoc("doc-charts"))
@@ -1079,10 +1120,9 @@ expect {
 
 expect (layouts_start |> change_layouts(Drop(["file:///C:/a/sample.txt"]))).dropped == "Received 1 file(s): sample.txt"
 
+expect (overlays_start |> change_overlays(OpenDialog) |> change_overlays(ApplyDialog)).dialog == Bool.False
+
 expect {
 	view = graphics_start |> change_graphics(ZoomTo(1.5))
 	(view.x, view.y) == (-90, -36) and (view |> change_graphics(ResetView)) == graphics_start
 }
-
-expect lookup_matches("gr").map(|option| option.label) == ["DataGrid", "TreeGrid"]
-expect sprint(pickers_start) == "Selected window: 2026-12-01 to 2026-12-15 (15 days)"

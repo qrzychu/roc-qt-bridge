@@ -21,7 +21,13 @@ Desk := [].{
 	number = |value| Ledger.group_digits(value.to_i64())
 
 	project_name : Str -> Str
-	project_name = |key| Harbourline.initiatives.find_first(|i| i.key == key).map_ok(|i| i.name) ?? "No purchase"
+	project_name = |key| initiative(key).map_ok(|i| i.name) ?? "No purchase"
+
+	scenario_label : Harbourline.Game -> Str
+	scenario_label = |game| {
+		closed = game.history.len()
+		"Scenario ${game.seed.to_str()}  ·  ${closed.to_str()} ${if closed == 1 { "week" } else { "weeks" }} closed"
+	}
 
 	metrics : Harbourline.Report -> List({ name : Str, value : Str, note : Str })
 	metrics = |r| [
@@ -46,6 +52,20 @@ Desk := [].{
 			(_, Ok(b)) => "Week ${b.week.to_str()}    ${Desk.number(b.demand)} booked   ·   P10–P90    ${Desk.number(b.low)}–${Desk.number(b.high)} pallets"
 			_ => "40 scenarios    ·    P10–P90    ${Desk.number(report.low)}–${Desk.number(report.high)} pallets   ·   SD ${Desk.number(report.deviation)}"
 		}
+
+	depots : Harbourline.Report -> List({ key : Str, name : Str, demand : I32, delivered : I32, capacity : I32, service : Str, met : Bool })
+	depots = |report|
+		report.routes.map(
+			|r| {
+				key: r.key,
+				name: r.name,
+				demand: r.demand,
+				delivered: r.delivered,
+				capacity: r.capacity,
+				service: Desk.percent(r.service),
+				met: r.service >= Harbourline.service_target,
+			},
+		)
 
 	depot_note : Harbourline.Report, Str -> Str
 	depot_note = |report, key|
@@ -72,7 +92,15 @@ Desk := [].{
 	}
 
 	project_note : Str -> Str
-	project_note = |key| Harbourline.initiatives.find_first(|i| i.key == key).map_ok(|i| i.effect) ?? "Invest once for benefits from this week through quarter end."
+	project_note = |key| initiative(key).map_ok(|i| i.effect) ?? "Invest once for benefits from this week through quarter end."
+
+	## Once the quarter is over nothing is spent, though the plan still names
+	## the last purchase.
+	capital_after : Harbourline.Game, Harbourline.Report -> Str
+	capital_after = |game, report| {
+		spend = if game.finished { 0 } else { report.spend }
+		"Capital after close    ${Desk.money(game.budget - spend)}"
+	}
 
 	## Why the plan can't go ahead, or nothing.
 	problem : Harbourline.Report -> Str
@@ -129,15 +157,14 @@ Desk := [].{
 	## The closed week that was clicked, or else the last one.
 	review : Harbourline.Game, I32 -> { week : I32, title : Str, detail : Str, choices : Str, result : Str }
 	review = |game, week|
-		match game.history.find_first(|r| r.week == week) {
-			Ok(r) => week_review(r)
-			Err(_) =>
-				match game.history.last() {
-					Ok(r) => week_review(r)
-					Err(_) => { week: 0, title: "", detail: "", choices: "", result: "" }
-				}
+		match game.history.last() {
+			Ok(last) => week_review(game.history.find_first(|r| r.week == week) ?? last)
+			Err(_) => { week: 0, title: "", detail: "", choices: "", result: "" }
 		}
 }
+
+initiative : Str -> Try(Harbourline.Initiative, [NotFound])
+initiative = |key| Harbourline.initiatives.find_first(|i| i.key == key)
 
 week_review : Harbourline.Report -> { week : I32, title : Str, detail : Str, choices : Str, result : Str }
 week_review = |r| {
@@ -165,4 +192,14 @@ expect {
 expect {
 	next = Harbourline.advance(Harbourline.start(2026), { ..Harbourline.default_plan, project: "fleet" })
 	Desk.projects(next).map(|p| p.key) == ["none", "chillers", "routing", "standby"]
+}
+
+expect Desk.scenario_label(Harbourline.start(2026)) == "Scenario 2026  ·  0 weeks closed"
+expect Desk.scenario_label(Harbourline.advance(Harbourline.start(2026), Harbourline.default_plan)) == "Scenario 2026  ·  1 week closed"
+
+# The log shows the week that was clicked, or else the last one.
+expect {
+	one = Harbourline.advance(Harbourline.start(2026), Harbourline.default_plan)
+	two = Harbourline.advance(one, Harbourline.default_plan)
+	[0, 1, 2, 9].map(|week| Desk.review(two, week).week) == [2, 1, 2, 2] and Desk.review(Harbourline.start(2026), 1).title == ""
 }

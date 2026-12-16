@@ -35,8 +35,8 @@ Studio := [].{
 		}
 
 	## Reduced motion stops only the ambient mesh. Pause stops every study.
-	playback : { paused : Bool, reduced : Bool, study : Study } -> [Running, Paused, Reduced]
-	playback = |{ paused, reduced, study }|
+	playback : { paused : Bool, reduced : Bool, study : Study, .. } -> [Running, Paused, Reduced]
+	playback = |{ paused, reduced, study, .. }|
 		if reduced and study == Mesh {
 			Reduced
 		} else if paused {
@@ -72,24 +72,25 @@ Studio := [].{
 		measured = now.measured + ms
 		# A frame may come a little early, or a 60 Hz display would show 30 fps
 		# instead of 60. What it was early by counts for the next one.
-		(draw, rest) =
+		frame =
 			match pacing {
-				DisplaySync => (Bool.True, 0)
+				DisplaySync => Draw(0)
 				Cap(fps) => {
 					interval = 1000 / fps.to_f64()
 					left = credit - interval
-					if left < -1 { (Bool.False, credit) } else if left > interval { (Bool.True, 0) } else { (Bool.True, left) }
+					if left < -1 { Skip } else if left > interval { Draw(0) } else { Draw(left) }
 				}
 			}
-		if draw {
-			next = { ..now, time: now.time + waiting / 1000, waiting: 0, credit: rest, frames: now.frames + 1, measured }
-			if measured >= 500 {
-				{ ..next, frames: 0, measured: 0, rate: rate_label(next.frames, measured) }
-			} else {
-				next
+		match frame {
+			Skip => { ..now, waiting, credit, measured }
+			Draw(left) => {
+				next = { ..now, time: now.time + waiting / 1000, waiting: 0, credit: left, frames: now.frames + 1, measured }
+				if measured >= 500 {
+					{ ..next, frames: 0, measured: 0, rate: rate_label(next.frames, measured) }
+				} else {
+					next
+				}
 			}
-		} else {
-			{ ..now, waiting, credit: rest, measured }
 		}
 	}
 
@@ -102,12 +103,9 @@ Studio := [].{
 	## At most `places` decimals, without zeros at the end.
 	decimals : F64, U64 -> Str
 	decimals = |value, places| {
-		scale = if places == 1 { 10.U64 } else { 100 }
-		scaled = (value * scale.to_f64()).round_to_u64_try() ?? 0
-		rest = scaled % scale
-		digits = if places == 2 and rest < 10 { "0${rest.to_str()}" } else { rest.to_str() }
-		whole = (scaled // scale).to_str()
-		if rest == 0 { whole } else if places == 2 and rest % 10 == 0 { "${whole}.${(rest // 10).to_str()}" } else { "${whole}.${digits}" }
+		scale = 10.U64.pow(places).to_f64()
+		rounded = (value * scale).round_to_u64_try() ?? 0
+		(rounded.to_f64() / scale).to_str()
 	}
 }
 

@@ -33,37 +33,47 @@ initial = {
 	clock: Studio.clock,
 }
 
-playback = |model| Studio.playback({ paused: model.paused, reduced: model.reduced, study: model.study })
-
-## The sample so far was for something else.
-measure_again = |model| { ..model, clock: Studio.measure_again(model.clock) }
+## What the meter measures. The sliders aren't part of it.
+# sampled : Model -> _
+sampled = |model| (model.study, model.pacing, model.paused, model.reduced, model.pointer)
 
 # update : Model, _ -> Model
-update = |model, slot|
-	match slot {
-		Select(study) => if study == model.study { model } else { measure_again({ ..model, study }) }
-		ChoosePacing(pacing) => if pacing == model.pacing { model } else { measure_again({ ..model, pacing }) }
-		TogglePlay => measure_again({ ..model, paused: !model.paused })
-		SetPointer(pointer) => measure_again({ ..model, pointer })
+update = |model, slot| {
+	next = match slot {
+		Select(study) => { ..model, study }
+		ChoosePacing(pacing) => { ..model, pacing }
+		TogglePlay => { ..model, paused: !model.paused }
+		SetPointer(pointer) => { ..model, pointer }
 		# Windows' setting for animations, at the start and when it changes.
-		MotionChanged({ answer, .. }) => if answer == model.reduced { model } else { measure_again({ ..model, reduced: answer }) }
+		MotionChanged({ answer, .. }) => { ..model, reduced: answer }
 		Start => model
 		SetSpeed(speed) => { ..model, speed }
 		SetGloss(gloss) => { ..model, gloss }
 		SetHue(hue) => { ..model, hue }
 		# A frame can still arrive after Pause.
-		Frame(ms) => if playback(model) == Running { { ..model, clock: Studio.tick(model.clock, model.pacing, ms) } } else { model }
+		Frame(ms) => if Studio.playback(model) == Running {
+			{ ..model, clock: Studio.tick(model.clock, model.pacing, ms) }
+		} else {
+			model
+		}
 	}
+	# The sample so far was for something else.
+	if sampled(next) == sampled(model) {
+		next
+	} else {
+		{ ..next, clock: Studio.measure_again(next.clock) }
+	}
+}
 
 # The uniforms of the shaders are among the props: `time`, and the sliders
 # as `uniforms`.
 props = |model| {
-	about = Studio.about(model.study)
-	state = playback(model)
+	{ title, shader, hint } = Studio.about(model.study)
+	state = Studio.playback(model)
 	{
-		study: about.title,
-		shader: about.shader,
-		hint: about.hint,
+		study: title,
+		shader,
+		hint,
 		studies: Studio.studies.map(|study| { study, title: Studio.about(study).title, selected: study == model.study }),
 		pacing: Studio.pacing_label(model.pacing),
 		pacing_hint: Studio.pacing_hint(model.pacing),

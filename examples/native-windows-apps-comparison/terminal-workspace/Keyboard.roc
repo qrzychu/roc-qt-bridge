@@ -12,11 +12,11 @@ Keyboard := [].{
 		letter = |end| if modifiers == 1 { "\u(1B)[${end}" } else { "\u(1B)[1;${modifiers.to_str()}${end}" }
 		code = |n| if modifiers == 1 { "\u(1B)[${n}~" } else { "\u(1B)[${n};${modifiers.to_str()}~" }
 		match key {
-			0x01000000 => "\u(1B)"
+			0x01000000 => "\u(1B)" # Escape
 			0x01000001 => "\t"
 			0x01000002 => "\u(1B)[Z" # Shift+Tab
 			0x01000003 => if ctrl { "\u(8)" } else { "\u(7F)" } # Backspace
-			0x01000004 | 0x01000005 => "\r"
+			0x01000004 | 0x01000005 => "\r" # Return and Enter
 			0x01000006 => code("2") # Insert
 			0x01000007 => code("3") # Delete
 			0x01000010 => letter("H") # Home

@@ -83,10 +83,20 @@ Limits that follow from it:
 
 - With more than about 500 shapes that all change at once, it is no longer smooth. Points of a line are much
   cheaper than shapes, so put many values in one `Polyline`.
-- Roc makes the whole list for every message to the object, also for a moving pointer. Optimized,
-  a message to the time series takes 1 to 2 ms. In `dev` and `ui-test`, which don't optimize, it is
-  about 20 ms, so it can feel slow there. `dev --opt=speed` optimizes, but a build then takes most of
-  a minute.
+- Props from `with_public_props` are made again for every message to the object. So the time series
+  and the map have their shapes in `with_computed`, which makes them again only when its key changed:
+
+  ```roc
+  	.with_computed(
+  		|{ view, .. }| view,
+  		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
+  	)
+  ```
+
+  A moving pointer then leaves the chart alone. Panning and zooming change the view, so they still
+  make it: optimized, such a message to the time series takes 1 to 2 ms. In `dev` and `ui-test`,
+  which don't optimize, it is about 20 ms, so dragging can feel slow there. `dev --opt=speed`
+  optimizes, but a build then takes most of a minute.
 
 ## What differs
 
@@ -96,7 +106,7 @@ Limits that follow from it:
 | Panning | a message to Roc for every movement | previewed by the host, then told to Roc |
 | Charts, map | made from shapes in this app (`Charts.roc`, `Regions.roc`) | ready in the platform (`Charts`, `GeoMap`) |
 | Interface | QML, seven files | in `src/main.roc` |
-| Roc | 1,170 lines | 2,541 lines |
+| Roc | 1,230 lines | 2,541 lines |
 | QML | 480 lines | none |
 
 A list of shapes is easier to write, and columns are more compact for many marks. The original's

@@ -25,42 +25,41 @@ programs = |profile|
 		_ => [{ program: "cmd.exe", arguments: ["/d"] }]
 	}
 
-## `fallbacks` are the programs to try if the one that is starting doesn't exist.
-## `back` is how many lines the user scrolled back.
+## `Starting` has the programs that are still to try, should the one that is
+## starting not exist. `back` is how many lines the user scrolled back.
 # Tab : {
 # 	id : U64,
 # 	profile : Str,
-# 	status : [Starting, Running, Ended(Str)],
-# 	fallbacks : List({ program : Str, arguments : List(Str) }),
+# 	status : [Starting(List({ program : Str, arguments : List(Str) })), Running, Ended(Str)],
 # 	screen : Screen.State,
 # 	back : U64,
 # }
 
-# Model : { tabs : List(Tab), current : U64, next_id : U64, profile : Str, columns : U64, rows : U64, message : Str }
+# Model : { tabs : List(Tab), current : U64, next_id : U64, profile : Str, size : { columns : U64, rows : U64 }, message : Str }
 initial = {
 	tabs: [],
 	current: 0.U64,
 	next_id: 1.U64,
 	profile: "Command Prompt",
-	columns: 100.U64,
-	rows: 30.U64,
+	size: { columns: 100.U64, rows: 30.U64 },
 	message: "",
 }
 
 empty_screen = Screen.new({ columns: 1, rows: 1 })
 
-new_tab = |id, profile, columns, rows| {
+new_tab = |id, profile, size| {
 	id,
 	profile,
-	status: Starting,
-	fallbacks: programs(profile).drop_first(1),
-	screen: Screen.new({ columns, rows }),
+	status: Starting(programs(profile)),
+	screen: Screen.new(size),
 	back: 0.U64,
 }
 
 find_tab = |model, id| model.tabs.find_first(|tab| tab.id == id)
 
-current = |model| find_tab(model, model.current)
+current_tab = |model| find_tab(model, model.current)
+
+can_open = |model| model.tabs.len() < max_tabs
 
 is_active = |tab|
 	match tab.status {
@@ -70,7 +69,7 @@ is_active = |tab|
 
 describe = |status|
 	match status {
-		Starting => "Starting"
+		Starting(_) => "Starting"
 		Running => "Running"
 		Ended(why) => why
 	}
@@ -79,6 +78,8 @@ bounded : { columns : U64, rows : U64 } -> { columns : U64, rows : U64 }
 bounded = |{ columns, rows }| { columns: columns.max(2).min(320), rows: rows.max(2).min(120) }
 
 update_tab = |model, id, change| { ..model, tabs: model.tabs.map(|tab| if tab.id == id { change(tab) } else { tab }) }
+
+ended = |model, id, why| update_tab(model, id, |tab| { ..tab, status: Ended(why) })
 
 ## Without the tab; if it was the current one, the last one is now.
 without = |model, id| {
@@ -100,12 +101,26 @@ show_output = |tab, text| {
 	{ ..tab, screen, back: if tab.back == 0 { 0 } else { (tab.back + new_lines).min(screen.above.len()) } }
 }
 
-start! = |model, id, { program, arguments }|
-	Pty.start!(terminal, id, { program, arguments, folder: "", columns: model.columns, rows: model.rows })
+## Starts the next program of a tab that is starting. If none is left, it has ended.
+start_next! = |model, id|
+	match find_tab(model, id).map_ok(|tab| tab.status) {
+		Ok(Starting([{ program, arguments }, .. as rest])) => {
+			Pty.start!(terminal, id, { program, arguments, folder: "", columns: model.size.columns, rows: model.size.rows })
+			update_tab(model, id, |tab| { ..tab, status: Starting(rest) })
+		}
+		_ => ended(model, id, "Could not start: not installed")
+	}
+
+## A new tab for the chosen profile, which is the current one from now on.
+open_tab! = |model| {
+	id = model.next_id
+	tab = new_tab(id, model.profile, model.size)
+	start_next!({ ..model, tabs: model.tabs.append(tab), current: id, next_id: id + 1, message: "" }, id)
+}
 
 ## To the program of the current tab, if it runs.
 send! = |model, text|
-	match current(model) {
+	match current_tab(model) {
 		Ok(tab) if is_active(tab) and !text.is_empty() => {
 			Pty.write!(tab.id, text)
 			update_tab(model, tab.id, |t| { ..t, back: 0 })
@@ -115,8 +130,7 @@ send! = |model, text|
 
 ## What the program of a tab did.
 # on_event! : Model, U64, Pty.Event => Model
-on_event! = |model, id, event| {
-	end = |why| update_tab(model, id, |tab| { ..tab, status: Ended(why) })
+on_event! = |model, id, event|
 	match event {
 		Started => update_tab(model, id, |tab| { ..tab, status: Running })
 		Output(text) => {
@@ -128,25 +142,18 @@ on_event! = |model, id, event| {
 			}
 			next
 		}
-		Exited(code) => end("Exited (${code.to_str()})")
-		Failed(message) => end("Could not start: ${message}")
-		NotFound =>
-			match find_tab(model, id).map_ok(|tab| tab.fallbacks) {
-				Ok([other, .. as rest]) => {
-					start!(model, id, other)
-					update_tab(model, id, |tab| { ..tab, fallbacks: rest })
-				}
-				_ => end("Could not start: not installed")
-			}
+		Exited(code) => ended(model, id, "Exited (${code.to_str()})")
+		Failed(message) => ended(model, id, "Could not start: ${message}")
+		NotFound => start_next!(model, id)
 	}
-}
 
 qt_terminal = QtObject.create(terminal, "/terminal")
 	.with_public_props(
 		|model| {
-			tab = current(model)
+			tab = current_tab(model)
 			screen = tab.map_ok(|t| t.screen) ?? empty_screen
 			back = tab.map_ok(|t| t.back) ?? 0
+			active = tab.map_ok(is_active) ?? Bool.False
 			{
 				tabs: model.tabs.map(|t| { id: t.id, name: t.profile, title: t.screen.title, running: is_active(t) }),
 				current: model.current,
@@ -154,77 +161,70 @@ qt_terminal = QtObject.create(terminal, "/terminal")
 				lines: Screen.window(screen, back).map(|line| { text: Screen.text(line), runs: Screen.runs(line) }),
 				cursor_x: screen.cursor.x.min(screen.columns - 1),
 				cursor_y: screen.cursor.y,
-				cursor_shown: screen.visible and back == 0 and (tab.map_ok(is_active) ?? Bool.False),
+				cursor_shown: screen.visible and back == 0 and active,
 				back,
-				can_open: model.tabs.len() < max_tabs,
+				can_open: can_open(model),
 				has_tab: tab.is_ok(),
-				active: tab.map_ok(is_active) ?? Bool.False,
+				active,
 				status: match tab {
 					Ok(t) => "${t.profile}  /  ${describe(t.status)}"
 					Err(_) => "No active session"
 				},
-				size: "${model.columns.to_str()} x ${model.rows.to_str()}",
+				size: "${model.size.columns.to_str()} x ${model.size.rows.to_str()}",
 				message: model.message,
 			}
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetProfile(profile) => Ok(({ ..state, profile }, []))
-				NewTab => {
-					if state.tabs.len() >= max_tabs {
-						return Ok((state, []))
-					}
-					id = state.next_id
-					tab = new_tab(id, state.profile, state.columns, state.rows)
-					programs(state.profile).take_first(1).for_each!(|program| start!(state, id, program))
-					Ok(({ ..state, tabs: state.tabs.append(tab), current: id, next_id: id + 1, message: "" }, []))
-				}
-				Select(id) => Ok(({ ..state, current: id }, []))
+		|{ state, .. }, slot| {
+			next = match slot {
+				SetProfile(profile) => { ..state, profile }
+				NewTab => if can_open(state) { open_tab!(state) } else { state }
+				Select(id) => { ..state, current: id }
 				CloseTab(id) => {
 					Pty.stop!(id)
-					Ok((without(state, id), []))
+					without(state, id)
 				}
 				EndSession => {
 					Pty.kill!(state.current)
-					Ok((state, []))
+					state
 				}
 
-				Press(key) => Ok((send!(state, Keyboard.sends(key)), []))
-				Interrupt => Ok((send!(state, "\u(3)"), []))
+				Press(key) => send!(state, Keyboard.sends(key))
+				Interrupt => send!(state, "\u(3)")
 				Paste => {
 					text = Clipboard.read!({})
 					if text.count_utf8_bytes() > max_paste {
-						Ok(({ ..state, message: "Paste limit is 64 KiB" }, []))
+						{ ..state, message: "Paste limit is 64 KiB" }
 					} else {
-						Ok(({ ..send!(state, Keyboard.pasted(text)), message: "Pasted" }, []))
+						{ ..send!(state, Keyboard.pasted(text)), message: "Pasted" }
 					}
 				}
-				CopyScreen => {
-					match current(state) {
+				CopyScreen =>
+					match current_tab(state) {
 						Ok(tab) => {
 							Clipboard.write!(Screen.copy(tab.screen))
-							Ok(({ ..state, message: "Copied" }, []))
+							{ ..state, message: "Copied" }
 						}
-						Err(_) => Ok((state, []))
+						Err(_) => state
 					}
-				}
-				Scroll(by) => Ok((update_tab(state, state.current, |tab| scrolled(tab, by)), []))
+				Scroll(by) => update_tab(state, state.current, |tab| scrolled(tab, by))
 
 				# All tabs have the same size, also those in the background.
 				Resize(wanted) => {
 					size = bounded(wanted)
-					if size == { columns: state.columns, rows: state.rows } {
-						return Ok((state, []))
+					if size == state.size {
+						state
+					} else {
+						state.tabs.for_each!(|tab| Pty.resize!(tab.id, size))
+						{ ..state, size, tabs: state.tabs.map(|tab| { ..tab, screen: Screen.resize(tab.screen, size) }) }
 					}
-					state.tabs.for_each!(|tab| Pty.resize!(tab.id, size))
-					tabs = state.tabs.map(|tab| { ..tab, screen: Screen.resize(tab.screen, size) })
-					Ok(({ ..state, columns: size.columns, rows: size.rows, tabs }, []))
 				}
 
-				PtyEvent({ id, answer }) => Ok((on_event!(state, id, answer), []))
-			},
+				PtyEvent({ id, answer }) => on_event!(state, id, answer)
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
@@ -239,7 +239,9 @@ main = |{}|
 		)
 		.run()
 
-two_tabs = { ..initial, tabs: [new_tab(1, "WSL", 10, 2), new_tab(2, "WSL", 10, 2)], current: 1, next_id: 3 }
+small = { columns: 10, rows: 2 }
+
+two_tabs = { ..initial, tabs: [new_tab(1, "WSL", small), new_tab(2, "WSL", small)], current: 1, next_id: 3 }
 
 # Closing a tab in the background keeps the current one.
 expect without(two_tabs, 2).current == 1
@@ -255,7 +257,7 @@ expect {
 # Scrolling back stops at the first line that is kept, and new output doesn't
 # move what is shown.
 expect {
-	tab = new_tab(1, "WSL", 10, 2) |> show_output("1\r\n2\r\n3\r\n4") |> scrolled(9)
+	tab = new_tab(1, "WSL", small) |> show_output("1\r\n2\r\n3\r\n4") |> scrolled(9)
 	later = tab |> show_output("\r\n5")
 	shown = |t| Screen.window(t.screen, t.back).map(Screen.text)
 	tab.back == 2 and shown(tab) == ["1", "2"] and shown(later) == ["1", "2"]

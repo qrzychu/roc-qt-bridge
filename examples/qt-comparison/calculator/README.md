@@ -12,7 +12,7 @@ behind the same QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 188 lines (header 53) | 56 |
-| Roc | 117 lines | 55 |
+| Roc | 123 lines | 55 |
 
 The two QML files differ in one `import`. Both versions pass `tests/calculator.scm`.
 
@@ -44,8 +44,11 @@ clears the product, and `showResult` clears everything on an error before the sl
 In Roc a slot gets the old state and returns the new one:
 
 ```roc
-plus = |model, wait|
-	then_wait(model, total(model, operand(model)), |next, value| { ..next, product: NoProduct, sum: wait(value) })
+sum_operator = |model, wait|
+	match total(model) {
+		Ok(left) => { ..show(model, left), sum: wait(left), product: NoProduct }
+		Err(_) => failed(model)
+	}
 ```
 
 ## To be fair
@@ -54,7 +57,7 @@ plus = |model, wait|
   it is the header: the declarations, the property and its signal.
 - Simple slots such as `point` are as clear in C++.
 - The numbers are `double` in C++ and `Dec` in Roc. That is a choice, not a difference between the
-  languages: Roc has `F64` too. `Dec` is why the Roc has `checked`.
+  languages: Roc has `F64` too. `Dec` is why the Roc has `fits`.
 - Roc tests the logic directly (`expect press([...]) == "7"`). C++ can too, with Qt Test; that
   needs a project of its own, so it isn't here.
 

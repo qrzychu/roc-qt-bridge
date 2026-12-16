@@ -7,6 +7,13 @@ Regions := [].{
 	world : { w : F64, h : F64 }
 	world = { w: 520, h: 400 }
 
+	## The ids count up from here, in the order of `all`.
+	first_id : U64
+	first_id = 101
+
+	last_id : U64
+	last_id = Regions.first_id + Regions.all.len() - 1
+
 	Region : { id : U64, name : Str, rainfall : I64, xs : List(F64), ys : List(F64), center : { x : F64, y : F64 } }
 
 	all : List(Region)
@@ -28,7 +35,7 @@ Regions := [].{
 			points = outline(index)
 			xs = points.map(|p| p.x)
 			ys = points.map(|p| p.y)
-			{ id: 101 + index, name, rainfall, xs, ys, center: { x: xs.sum() / 8, y: ys.sum() / 8 } }
+			{ id: Regions.first_id + index, name, rainfall, xs, ys, center: { x: xs.sum() / 8, y: ys.sum() / 8 } }
 		},
 	)
 

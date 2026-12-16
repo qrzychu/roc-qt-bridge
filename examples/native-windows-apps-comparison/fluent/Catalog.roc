@@ -48,13 +48,13 @@ Catalog := [].{
 
 	Toasts : { next_id : U64, waiting : List(Catalog.Toast) }
 
-	## So many are on screen at once; as many as `most` are kept.
+	## So many are on screen at once; `toasts_kept` are kept in all.
 	toasts_shown : U64
 	toasts_shown = 3
 
 	push : Catalog.Toasts, { title : Str, message : Str, severity : Str, action : Str } -> Catalog.Toasts
 	push = |{ next_id, waiting }, { title, message, severity, action }|
-		if waiting.len() >= most {
+		if waiting.len() >= toasts_kept {
 			{ next_id, waiting }
 		} else {
 			{ next_id: next_id + 1, waiting: waiting.append({ toast_id: next_id, title, message, severity, action }) }
@@ -67,7 +67,7 @@ Catalog := [].{
 	dismiss_actions = |toasts| { ..toasts, waiting: toasts.waiting.drop_if(|toast| toast.action != "") }
 }
 
-most = 9.U64
+toasts_kept = 9.U64
 
 ## Every word of the query is in the text.
 matches : Str, Str -> Bool
@@ -83,6 +83,7 @@ expect Catalog.search("gradient").map(|page| page.key) == ["graphics"]
 expect Catalog.search("no such control") == []
 expect Catalog.find_commands("iris", Catalog.commands([{ key: "iris", label: "Iris" }])).map(|command| command.key) == ["theme:iris"]
 
+# A toast too many is dropped; the others keep their order.
 expect {
 	toast = { title: "a", message: "", severity: "success", action: "" }
 	full = List.repeat(toast, 12).fold({ next_id: 1, waiting: [] }, Catalog.push)

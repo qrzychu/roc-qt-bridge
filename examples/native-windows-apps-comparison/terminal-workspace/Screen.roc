@@ -63,15 +63,15 @@ Screen := [].{
 	## The pseudoconsole sends the lines again in the new width, if need be.
 	resize : Screen.State, { columns : U64, rows : U64 } -> Screen.State
 	resize = |s, { columns, rows }| {
-		at = { x: s.cursor.x.min(columns - 1), y: s.cursor.y.min(rows - 1) }
+		inside = |{ x, y }| { x: x.min(columns - 1), y: y.min(rows - 1) }
 		{
 			..s,
 			columns,
 			rows,
 			lines: fit(s.lines, columns, rows),
 			first_screen: if s.first_screen.is_empty() { [] } else { fit(s.first_screen, columns, rows) },
-			cursor: at,
-			saved: { x: s.saved.x.min(columns - 1), y: s.saved.y.min(rows - 1) },
+			cursor: inside(s.cursor),
+			saved: inside(s.saved),
 			top: 0,
 			bottom: rows,
 		}
@@ -248,7 +248,7 @@ apply = |s, what|
 		Esc('8') => { ..s, cursor: s.saved }
 		Esc('D') => line_feed(s)
 		Esc('E') => line_feed({ ..s, cursor: { ..s.cursor, x: 0 } })
-		Esc('M') => if s.cursor.y == s.top { scroll_down(s, s.top, 1) } else { { ..s, cursor: { ..s.cursor, y: s.cursor.y.minus_saturated(1) } } }
+		Esc('M') => line_up(s)
 		Esc('c') => { ..Screen.new({ columns: s.columns, rows: s.rows }), above: s.above, scrolled: s.scrolled }
 		_ => s
 	}
@@ -271,6 +271,15 @@ line_feed = |s|
 		scroll_up(s, s.top, 1)
 	} else {
 		{ ..s, cursor: { ..s.cursor, y: (s.cursor.y + 1).min(s.rows - 1) } }
+	}
+
+## The other way: at the top of the rows that scroll, they move down.
+line_up : Screen.State -> Screen.State
+line_up = |s|
+	if s.cursor.y == s.top {
+		scroll_down(s, s.top, 1)
+	} else {
+		{ ..s, cursor: { ..s.cursor, y: s.cursor.y.minus_saturated(1) } }
 	}
 
 ## How many lines that scrolled off are kept.
@@ -400,8 +409,9 @@ modes = |s, params, final|
 			match (mode, final) {
 				(25, 'h') => { ..now, visible: Bool.True }
 				(25, 'l') => { ..now, visible: Bool.False }
-				(1049, 'h') => if now.first_screen.is_empty() { { ..now, first_screen: now.lines, lines: List.repeat([], now.rows), saved: now.cursor } } else { now }
-				(1049, 'l') => if now.first_screen.is_empty() { now } else { { ..now, lines: now.first_screen, first_screen: [], cursor: now.saved, top: 0, bottom: now.rows } }
+				# To the second screen, and back to the first as it was.
+				(1049, 'h') if now.first_screen.is_empty() => { ..now, first_screen: now.lines, lines: List.repeat([], now.rows), saved: now.cursor }
+				(1049, 'l') if !now.first_screen.is_empty() => { ..now, lines: now.first_screen, first_screen: [], cursor: now.saved, top: 0, bottom: now.rows }
 				_ => now
 			},
 	)
@@ -487,32 +497,21 @@ colors = |ink, params| {
 		[38, 2, r, g, b, .. as rest] => colors({ ..ink, fg: Rgb(byte(r), byte(g), byte(b)) }, rest)
 		[48, 2, r, g, b, .. as rest] => colors({ ..ink, bg: Rgb(byte(r), byte(g), byte(b)) }, rest)
 		[n, .. as rest] => {
-			next =
-				if n == 0 {
-					plain_ink
-				} else if n == 1 {
-					{ ..ink, bold: Bool.True }
-				} else if n == 22 {
-					{ ..ink, bold: Bool.False }
-				} else if n == 7 {
-					{ ..ink, inverse: Bool.True }
-				} else if n == 27 {
-					{ ..ink, inverse: Bool.False }
-				} else if n >= 30 and n <= 37 {
-					{ ..ink, fg: Indexed(byte(n - 30)) }
-				} else if n == 39 {
-					{ ..ink, fg: Theme }
-				} else if n >= 40 and n <= 47 {
-					{ ..ink, bg: Indexed(byte(n - 40)) }
-				} else if n == 49 {
-					{ ..ink, bg: Theme }
-				} else if n >= 90 and n <= 97 {
-					{ ..ink, fg: Indexed(byte(n - 82)) }
-				} else if n >= 100 and n <= 107 {
-					{ ..ink, bg: Indexed(byte(n - 92)) }
-				} else {
-					ink
-				}
+			next = match n {
+				0 => plain_ink
+				1 => { ..ink, bold: Bool.True }
+				22 => { ..ink, bold: Bool.False }
+				7 => { ..ink, inverse: Bool.True }
+				27 => { ..ink, inverse: Bool.False }
+				39 => { ..ink, fg: Theme }
+				49 => { ..ink, bg: Theme }
+				_ if n >= 30 and n <= 37 => { ..ink, fg: Indexed(byte(n - 30)) }
+				_ if n >= 40 and n <= 47 => { ..ink, bg: Indexed(byte(n - 40)) }
+				# The bright ones are 8 to 15.
+				_ if n >= 90 and n <= 97 => { ..ink, fg: Indexed(byte(n - 82)) }
+				_ if n >= 100 and n <= 107 => { ..ink, bg: Indexed(byte(n - 92)) }
+				_ => ink
+			}
 			colors(next, rest)
 		}
 	}
@@ -652,6 +651,10 @@ expect {
 	Screen.runs(line).map(|run| (run.x, run.text, run.fg, run.bg)) == [(0, "a", foreground, ""), (1, "b", "#ff7e86", ""), (2, "c", foreground, "#0102ff")]
 }
 expect color(Indexed(196)) == "#ff0000" and color(Indexed(244)) == "#808080"
+
+# Bold and inverse are switched off again; 91 is bright red, 104 a bright blue background.
+expect colors(plain_ink, [1, 7, 22, 27]) == plain_ink
+expect colors(plain_ink, [91, 104, 39]) == { ..plain_ink, bg: Indexed(12) }
 
 # A wide character has two columns, and moves to the next line as a whole.
 expect {

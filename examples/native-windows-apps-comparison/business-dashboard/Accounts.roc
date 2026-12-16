@@ -75,7 +75,7 @@ Accounts := [].{
 				heading: row.label,
 				amount: "${Ledger.money(row.plan)} planned → ${Ledger.display(row.forecast)} forecast",
 				impact: "Profit impact  ${Ledger.display(Ledger.impact(row))}",
-				reference: if key == "freight" and row.forecast != NotReceived { "${row.reference}  ·  ${recovered(review)}" } else { row.reference },
+				reference: if key == "freight" and row.forecast != NotReceived { "${row.reference}  ·  ${Accounts.recovered(review)}" } else { row.reference },
 			}
 			Err(_) => {
 				heading: "Operating profit",
@@ -102,14 +102,15 @@ Accounts := [].{
 		} else if rows.is_empty() {
 			Err(NoSelection)
 		} else {
-			caption = "Week ${review.week.to_str()}  ·  ${scope}  ·  ${recovered(review)}  ·  Revision ${review.scenario.revision.to_str()}"
+			caption = "Week ${review.week.to_str()}  ·  ${scope}  ·  ${Accounts.recovered(review)}  ·  Revision ${review.scenario.revision.to_str()}"
 			Ok({ caption, csv: csv(rows), rows: Accounts.lines(rows) })
 		}
 	}
-}
 
-recovered : Ledger.Review -> Str
-recovered = |review| "${Ledger.money(review.scenario.recovery.to_i64() * 100)} recovered"
+	## What the freight recovery takes off the invoice, at $100 a step.
+	recovered : Ledger.Review -> Str
+	recovered = |review| "${Ledger.money(review.scenario.recovery.to_i64() * 100)} recovered"
+}
 
 ## Plain numbers, for a spreadsheet.
 csv : List(Ledger.Row) -> Str

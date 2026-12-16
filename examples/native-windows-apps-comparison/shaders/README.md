@@ -16,7 +16,11 @@ clock: every frame of the display is a message, and Roc answers with a new `time
 rate, with nothing.
 
 ```roc
-Frame(ms) => if playback(model) == Running { { ..model, clock: Studio.tick(model.clock, model.pacing, ms) } } else { model }
+Frame(ms) => if Studio.playback(model) == Running {
+	{ ..model, clock: Studio.tick(model.clock, model.pacing, ms) }
+} else {
+	model
+}
 ```
 
 `qml/Preview.qml` is the shader. Each uniform is a property with the same name, so setting a parameter is

@@ -49,13 +49,14 @@ Format := [].{
 		}
 
 	percent_change : Dec, Format.Locale -> Str
-	percent_change = |part, place| "${
-		if part >= 0 {
+	percent_change = |part, place| {
+		sign = if part >= 0 {
 			"+"
 		} else {
 			""
 		}
-	}${Format.fixed(part * 100, 1, place)}%"
+		"${sign}${Format.fixed(part * 100, 1, place)}%"
+	}
 
 	## As much of a sum as "12 * 2 + 1.5" needs: + - * / and no brackets. A
 	## number box takes one.

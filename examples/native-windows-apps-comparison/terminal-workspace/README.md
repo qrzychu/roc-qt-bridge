@@ -19,7 +19,7 @@ and stops it; what it does comes back as messages:
 
 ```roc
 Pty.start!(terminal, id, { program: "cmd.exe", arguments: ["/d"], folder: "", columns, rows })
-Press(key) => Ok((send!(state, Keyboard.sends(key)), []))
+Press(key) => send!(state, Keyboard.sends(key))
 PtyEvent({ id, answer }) => ...      # Started, Output(text), Exited(code), NotFound, Failed(message)
 ```
 

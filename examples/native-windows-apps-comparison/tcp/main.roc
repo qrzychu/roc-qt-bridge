@@ -126,6 +126,8 @@ problem_title = |problem, otherwise|
 		_ => otherwise
 	}
 
+bad_path = "A path starts with / and has no spaces."
+
 no_problem = |model| { ..model, title: "", problem: "" }
 
 tcp_target = |{ host, port, security }| { host, port, security, connect_timeout_ms: 15_000, answer_timeout_ms: 30_000 }
@@ -136,7 +138,7 @@ connect! = |model|
 	match form_target(model) {
 		Ok(target) => {
 			Tcp.connect!(wire, page_connection, tcp_target(target))
-			no_problem({ ..model, session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" })
+			{ ..no_problem(model), session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" }
 		}
 		Err(_) => model
 	}
@@ -144,9 +146,9 @@ connect! = |model|
 ask! = |model|
 	if Wire.valid_path(model.path) {
 		Tcp.send!(page_connection, Wire.request("HEAD", model.target, model.path, "keep-alive"))
-		no_problem({ ..model, session: Asking, bytes: [], lines: [], answer_status: "Sending HEAD ${model.path}…" })
+		{ ..no_problem(model), session: Asking, bytes: [], lines: [], answer_status: "Sending HEAD ${model.path}…" }
 	} else {
-		{ ..model, answer_status: "A path starts with / and has no spaces." }
+		{ ..model, answer_status: bad_path }
 	}
 
 ## The page's connection is gone.
@@ -171,7 +173,7 @@ page_received! = |model, bytes|
 			lines = model.lines.concat(found)
 			match Wire.head(lines) {
 				Incomplete => { ..model, bytes: rest, lines }
-				HeadTooLong => give_up!(model, "Request failed", "The response's head ran past 200 lines.")
+				HeadTooLong => give_up!(model, "Request failed", "The response's head ran past ${Wire.longest_head.to_str()} lines.")
 				Complete(head) => {
 					requests = model.requests + 1
 					status = head.first() ?? "No status line"
@@ -195,7 +197,10 @@ page_event! = |model, event|
 			} else {
 				{ ..lost(model, "", ""), connection_status: "The server closed the connection. Connect again." }
 			}
-		Failed(problem) => lost(model, problem_title(problem, if model.session == Opening { "Connection failed" } else { "Request failed" }), problem_text(problem))
+		Failed(problem) => {
+			doing = if model.session == Opening { "Connection failed" } else { "Request failed" }
+			lost(model, problem_title(problem, doing), problem_text(problem))
+		}
 	}
 
 # ── The streamed response ──────────────────────────────────────────────
@@ -204,19 +209,17 @@ stream! = |model|
 	match form_target(model) {
 		Ok(target) if Wire.valid_path(model.path) => {
 			Tcp.connect!(wire, stream_connection, tcp_target(target))
-			no_problem(
-				{
-					..model,
-					streaming: Bool.True,
-					stream_target: target,
-					stream_bytes: [],
-					stream_lines: [],
-					stream_count: 0,
-					stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
-				},
-			)
+			{
+				..no_problem(model),
+				streaming: Bool.True,
+				stream_target: target,
+				stream_bytes: [],
+				stream_lines: [],
+				stream_count: 0,
+				stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
+			}
 		}
-		Ok(_) => { ..model, stream_status: "A path starts with / and has no spaces." }
+		Ok(_) => { ..model, stream_status: bad_path }
 		Err(_) => model
 	}
 
@@ -268,6 +271,15 @@ session_tone = |{ session, target, .. }|
 
 is_open = |session| session == Connected or session == Asking
 
+stream_badge = |{ streaming, stream_count, .. }|
+	if streaming {
+		"Streaming · ${count(stream_count, "line")}"
+	} else if stream_count == 0 {
+		"Idle"
+	} else {
+		count(stream_count, "line")
+	}
+
 bar = |model|
 	if !model.title.is_empty() {
 		model.title
@@ -307,7 +319,7 @@ qt_wire = QtObject.create(wire, "/tcp")
 				answer_status: model.answer_status,
 				head: model.head,
 				streaming: model.streaming,
-				stream_badge: if model.streaming { "Streaming · ${count(model.stream_count, "line")}" } else if model.stream_count == 0 { "Idle" } else { count(model.stream_count, "line") },
+				stream_badge: stream_badge(model),
 				stream_status: model.stream_status,
 				stream_lines: model.stream_lines,
 				received: "${model.received.to_str()} bytes received",
@@ -328,7 +340,7 @@ qt_wire = QtObject.create(wire, "/tcp")
 				Connect => Ok((connect!(state), []))
 				Disconnect => {
 					Tcp.close!(page_connection)
-					Ok((no_problem({ ..state, session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }), []))
+					Ok(({ ..no_problem(state), session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }, []))
 				}
 				SendHead => Ok((if state.session == Connected { ask!(state) } else { state }, []))
 
@@ -362,4 +374,32 @@ expect form_target({ host: "example.com", port: "0", local: Bool.False }) == Err
 expect form_target({ host: "example.com:8443", port: "443", local: Bool.False }) == Err("Put the port in the Port field.")
 expect form_target({ host: "", port: "", local: Bool.True }) == Ok(local_server)
 expect count(1, "line") == "1 line"
+expect count(0.U64, "request") == "0 requests"
 expect problem_title(Truncated, "Request failed") == "TLS stream truncated"
+expect problem_title(Refused, "Connection failed") == "Connection failed"
+
+# The bar at the bottom: a problem first, then the stream, then the page's connection.
+expect bar(initial) == "Ready"
+
+expect {
+	connected = { ..initial, session: Connected, target: { host: "example.com", port: 443, security: Tls }, requests: 2 }
+	bar(connected) == "example.com:443 over TLS · 2 requests"
+}
+
+expect bar({ ..initial, streaming: Bool.True, stream_status: "Streaming…" }) == "Streaming…"
+expect bar({ ..initial, streaming: Bool.True, title: "Stream failed" }) == "Stream failed"
+
+expect stream_badge({ streaming: Bool.False, stream_count: 0.U64 }) == "Idle"
+expect stream_badge({ streaming: Bool.True, stream_count: 1.U64 }) == "Streaming · 1 line"
+expect stream_badge({ streaming: Bool.False, stream_count: 44.U64 }) == "44 lines"
+
+# A connection lost in the middle of a request takes the request with it.
+expect {
+	model = lost({ ..initial, session: Asking, answer_status: "Sending HEAD /…" }, "Request failed", "Why.")
+	(model.session, model.answer_status, model.problem) == (Disconnected, "Request failed.", "Why.")
+}
+
+expect {
+	model = lost({ ..initial, session: Connected, answer_status: "HTTP/1.1 200 OK: request 1 on this connection." }, "", "")
+	model.answer_status == "HTTP/1.1 200 OK: request 1 on this connection."
+}

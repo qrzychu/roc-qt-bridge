@@ -38,7 +38,7 @@ Roc diffs the props, and only changed fields cross into Qt. See
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
-| `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md) |
+| `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
 

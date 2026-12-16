@@ -32,7 +32,7 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | [system-monitor](system-monitor) | done | |
 | [fluent](fluent) | done; Mica is painted, and the window frame is untried on a real window | |
 | [business-dashboard](business-dashboard) | the game, investment priorities, finance and the log | the order investigation, the pilot charts, exports other than CSV |
-| [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
+| [media-player](media-player) | done | |
 | [graphics](graphics) | done, without printing and copying a picture | |
 | [shaders](shaders) | done, except uncapped rendering | |
 | [device-configurator](device-configurator) | done with simulated devices; the real connection has never been tried with hardware | |

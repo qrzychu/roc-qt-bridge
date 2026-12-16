@@ -1,5 +1,8 @@
 #include "UiScript.h"
 
+#include "Motion.h"
+#include "Taskbar.h"
+
 #include <QAccessible>
 #include <QClipboard>
 #include <QCoreApplication>
@@ -38,6 +41,9 @@
 #include "TestServer.h"
 
 #include "Drawing.h"
+
+// How Qt's own tests press keys (QTest), in Qt6Gui but in no header.
+Q_GUI_EXPORT bool qt_sendShortcutOverrideEvent(QObject *o, ulong timestamp, int k, Qt::KeyboardModifiers mods, const QString &text = QString(), bool autorep = false, ushort count = 1);
 
 namespace {
 
@@ -477,8 +483,21 @@ void show()
     }
 }
 
+// A menu or dialog of the window that is still opening or closing: it takes
+// clicks that are meant for something else, or isn't where it will be.
+bool popupMoving(const QQuickWindow *window)
+{
+    for (const QObject *object : window->findChildren<QObject *>())
+        if (object->inherits("QQuickPopup") && !object->inherits("QQuickToolTip") && object->property("visible").toBool() && !object->property("opened").toBool())
+            return true;
+    return false;
+}
+
 void press(QQuickWindow *window, int key, Qt::KeyboardModifiers modifiers, const QString &text)
 {
+    // A `Shortcut` gets the key first.
+    if (qt_sendShortcutOverrideEvent(window, 0, key, modifiers, text))
+        return;
     for (const QEvent::Type type : {QEvent::KeyPress, QEvent::KeyRelease}) {
         QKeyEvent event(type, key, modifiers, text);
         QCoreApplication::sendEvent(window, &event);
@@ -752,6 +771,17 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
         return text == argument(2).text ? QString() : "the clipboard has \"" + text + '"';
     }
 
+    if (verb == "set-animations") {
+        setAnimationsForTest(argument(1).text != "false");
+        return {};
+    }
+    if (verb == "expect-taskbar") {
+        retry = true;
+        const QString progress = taskbarProgress();
+        const QString expected = argument(1).text;
+        return progress == expected || progress.section(' ', 0, 0) == expected ? QString() : "the taskbar shows \"" + progress + '"';
+    }
+
     const Spec target = argument(1);
     const bool aboutWindow = target.head() == "window" && target.items.size() == 2;
     if (aboutWindow && (verb == "close-window" || verb == "expect-visible" || verb == "expect-absent")) {
@@ -945,6 +975,8 @@ QString UiScript::run(const Spec &step, bool &retry)
     if (!found->enabled)
         return label + " is disabled";
     window = found->item->window();
+    if (!m_holding && popupMoving(window))
+        return "a menu or dialog is still opening or closing";
     if (role == "combo-box" && verb == "select") {
         // As if picked from the list.
         const int index = comboIndex(found->item, argument(2).text);

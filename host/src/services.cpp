@@ -4,10 +4,12 @@
 #include "Http.h"
 #include "Devices.h"
 #include "Pty.h"
+#include "Motion.h"
 #include "Service.h"
 #include "Tcp.h"
 #include "Telemetry.h"
 #include "WindowFrame.h"
+#include "Taskbar.h"
 
 std::unique_ptr<Service> makeService(const QString &name)
 {
@@ -27,5 +29,9 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makePty();
     if (name == "window-frame")
         return makeWindowFrame();
+    if (name == "motion")
+        return makeMotion();
+    if (name == "taskbar")
+        return makeTaskbar();
     return nullptr;
 }

@@ -62,6 +62,10 @@ set(HOST_SOURCES
     src/Pty.h
     src/WindowFrame.cpp
     src/WindowFrame.h
+    src/Motion.cpp
+    src/Motion.h
+    src/Taskbar.cpp
+    src/Taskbar.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/Drawing.cpp
@@ -179,3 +183,36 @@ if(WIN32)
     target_link_libraries(roc_qt_dev PRIVATE dxgi iphlpapi pdh cfgmgr32 hid)
 endif()
 set_target_properties(roc_qt_dev PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${DEV_TARGET_DIR}")
+
+# ---- RocQt.Audio -----------------------------------------------------------------
+# A QML module of its own for what Qt Multimedia only offers to C++ (audio/), so
+# that only apps that import it need Qt6Multimedia.dll. roc-qt adds
+# platform/targets/qml to the folders where QML looks for modules.
+
+find_package(Qt6 QUIET OPTIONAL_COMPONENTS Multimedia)
+if(TARGET Qt6::Multimedia)
+    set(QML_MODULES_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../platform/targets/qml")
+    qt_policy(SET QTP0001 NEW)
+    add_library(rocqtaudio SHARED)
+    qt_add_qml_module(rocqtaudio
+        URI RocQt.Audio
+        VERSION 1.0
+        PLUGIN_TARGET rocqtaudio
+        NO_PLUGIN_OPTIONAL
+        OUTPUT_DIRECTORY "${QML_MODULES_DIR}/RocQt/Audio"
+        DEPENDENCIES QtMultimedia
+        SOURCES
+            audio/Listener.cpp audio/Listener.h
+            audio/Synth.cpp audio/Synth.h
+            audio/ToneGenerator.cpp audio/ToneGenerator.h
+    )
+    # Only what QML needs goes into that folder, not the import library.
+    set_target_properties(rocqtaudio PROPERTIES ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}")
+    target_include_directories(rocqtaudio PRIVATE audio)
+    if(MSVC)
+        target_compile_options(rocqtaudio PRIVATE /utf-8 /permissive- /Zc:__cplusplus)
+    endif()
+    target_link_libraries(rocqtaudio PRIVATE Qt6::Gui Qt6::Multimedia Qt6::Qml)
+else()
+    message(STATUS "Qt Multimedia isn't installed: no RocQt.Audio")
+endif()

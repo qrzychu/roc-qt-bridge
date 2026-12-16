@@ -12,7 +12,7 @@ Studio := [].{
 			Field => { title: "Cursor Field", shader: "field.frag.qsb", hint: "Move the pointer through the field. Press to draw nearby lights together." }
 			Torus => { title: "Raymarched SDF", shader: "torus.frag.qsb", hint: "Adjust the speed of the morph and the gloss of the surface." }
 			Ripple => { title: "Ripple Waves", shader: "ripple.frag.qsb", hint: "Hold the mouse button to tighten the rings." }
-			Mesh => { title: "Ambient Mesh", shader: "mesh.frag.qsb", hint: "This gradient stays still when motion is reduced." }
+			Mesh => { title: "Ambient Mesh", shader: "mesh.frag.qsb", hint: "This gradient stands still when Windows' animations are off." }
 		}
 
 	Pacing : [DisplaySync, Cap(U32)]

@@ -33,5 +33,8 @@ TapHandler { onTapped: Savings.barClicked(bar.index) }
 - **Qt's own:** install the module and import it. Qt Graphs is the package `qt6-graphs`
   from conda-forge, in the same version as Qt (6.8.3).
 - **Your own C++:** a class with `QML_ELEMENT`, built as a QML module
-  (`qt_add_qml_module`), works the same way if `QML_IMPORT_PATH` has the folder of the
-  module. There is no example of that here yet.
+  (`qt_add_qml_module`), works the same way. The example is `RocQt.Audio`: the classes are in
+  [`host/audio`](../../host/audio), the end of [`host/CMakeLists.txt`](../../host/CMakeLists.txt)
+  builds them, and the [media player](../native-windows-apps-comparison/media-player) uses them.
+  `roc-qt` looks for modules in `platform/targets/qml`, so one that is built into that folder is
+  found by `dev`, `build`, `ui-test` and `package`.

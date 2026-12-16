@@ -55,5 +55,4 @@ that the original's test checks, at 0 and at 0.5 seconds, was within its toleran
 - **Uncapped.** Qt Quick draws with the display. Turning that off is a setting for the whole app, made
   before it starts.
 - The meter counts the frames Qt shows, not how long the graphics card needs for one.
-- Windows' own setting for animations. *Reduce motion* is a switch in the app instead.
 - The window's Mica background.

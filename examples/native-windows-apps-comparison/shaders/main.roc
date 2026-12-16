@@ -2,6 +2,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 
 import pf.QtObject
 import pf.QApp
+import pf.Motion
 import Studio
 
 # roc-native-windows' shader studio on Qt. The shaders are GLSL in shaders/;
@@ -44,7 +45,9 @@ update = |model, slot|
 		ChoosePacing(pacing) => if pacing == model.pacing { model } else { measure_again({ ..model, pacing }) }
 		TogglePlay => measure_again({ ..model, paused: !model.paused })
 		SetPointer(pointer) => measure_again({ ..model, pointer })
-		SetReduced(reduced) => measure_again({ ..model, reduced })
+		# Windows' setting for animations, at the start and when it changes.
+		MotionChanged({ answer, .. }) => if answer == model.reduced { model } else { measure_again({ ..model, reduced: answer }) }
+		Start => model
 		SetSpeed(speed) => { ..model, speed }
 		SetGloss(gloss) => { ..model, gloss }
 		SetHue(hue) => { ..model, hue }
@@ -74,7 +77,6 @@ props = |model| {
 			Reduced => "Reduced motion"
 		},
 		pointer: model.pointer,
-		reduced: model.reduced,
 		speed: model.speed,
 		gloss: model.gloss,
 		hue: model.hue,
@@ -85,7 +87,14 @@ props = |model| {
 
 qt_shader_studio = QtObject.create(shader_studio, "/studio")
 	.with_public_props(props)
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_slots(
+		|{ state, .. }, slot| {
+			if slot == Start {
+				Motion.watch!(shader_studio, 1)
+			}
+			Ok((update(state, slot), []))
+		},
+	)
 
 main = |{}|
 	QApp.new({})
@@ -121,7 +130,7 @@ expect {
 
 # Reduced motion: the mesh is still and can't be played, the others can.
 expect {
-	mesh = initial |> update(SetReduced(Bool.True)) |> update(Select(Mesh)) |> update(Frame(500))
+	mesh = initial |> update(MotionChanged({ id: 1, answer: Bool.True })) |> update(Select(Mesh)) |> update(Frame(500))
 	torus = mesh |> update(Select(Torus)) |> update(Frame(500))
 	mesh.clock.time == 0 and !props(mesh).can_play and torus.clock.time == 0.5
 }

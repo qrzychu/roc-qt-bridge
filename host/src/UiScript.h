@@ -44,6 +44,8 @@
 //   write-file "path" "text", delete-file "path", expect-file "path" "text".
 // Clipboard (the test's own): set-clipboard-text "text", set-clipboard-image "path",
 //   expect-clipboard 1 "text" (the app copied once, and this is there now).
+// This computer, as the app sees it: set-animations false (Windows' setting; true at first),
+//   expect-taskbar "normal 40" (the progress on the taskbar button; "normal" is any; or "paused 40", "none").
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the
 //   last one is closed.
 //   press-enter <control>, expect-progress <progress-bar> idle or indeterminate.
@@ -67,7 +69,8 @@
 // it: a list of runs, one for each `Telemetry.watch!`, each a list of samples.
 //
 // Apps start in light colours; set ROC_QT_TEST_THEME=dark to see the others.
-// Expectations wait up to 10 s. Each test gets a fresh app and an empty database.
+// Expectations wait up to 10 s, and clicks wait until a menu or dialog has opened or closed.
+// Each test gets a fresh app and an empty database.
 #pragma once
 
 #include <QDir>

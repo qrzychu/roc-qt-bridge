@@ -8,7 +8,7 @@ ApplicationWindow {
 
     width: 1160
     height: 760
-    minimumWidth: 980
+    minimumWidth: 1020
     minimumHeight: 680
     visible: true
     visibility: Aurora.full ? Window.FullScreen : Window.Windowed
@@ -16,14 +16,19 @@ ApplicationWindow {
     color: "#0b0f1a"
 
     // Always dark, like the original.
-    Component.onCompleted: Application.styleHints.colorScheme = Qt.Dark
+    Component.onCompleted: {
+        Application.styleHints.colorScheme = Qt.Dark
+        Aurora.start()
+    }
 
-    Shortcut { sequence: "Ctrl+P"; onActivated: Aurora.toggle() }
-    Shortcut { sequence: "Ctrl+Left"; onActivated: Aurora.previous() }
-    Shortcut { sequence: "Ctrl+Right"; onActivated: Aurora.next() }
-    Shortcut { sequence: "Ctrl+M"; onActivated: Aurora.toggleMute() }
-    Shortcut { sequence: "F11"; onActivated: Aurora.full = !Aurora.full }
-    Shortcut { sequence: "Escape"; enabled: Aurora.full; onActivated: Aurora.full = false }
+    // Not while a panel is open, where keys are for its controls.
+    readonly property bool keys: Aurora.panel === "Closed"
+    Shortcut { sequence: "Ctrl+P"; enabled: window.keys; onActivated: Aurora.toggle() }
+    Shortcut { sequence: "Ctrl+Left"; enabled: window.keys; onActivated: Aurora.previous() }
+    Shortcut { sequence: "Ctrl+Right"; enabled: window.keys; onActivated: Aurora.next() }
+    Shortcut { sequence: "Ctrl+M"; enabled: window.keys; onActivated: Aurora.toggleMute() }
+    Shortcut { sequence: "F11"; enabled: window.keys; onActivated: Aurora.full = !Aurora.full }
+    Shortcut { sequence: "Escape"; enabled: window.keys && Aurora.full; onActivated: Aurora.full = false }
 
     FrameAnimation {
         running: Aurora.animating
@@ -37,22 +42,9 @@ ApplicationWindow {
         onAccepted: Aurora.open(selectedFiles.map(url => url.toString()))
     }
 
-    Dialog {
-        id: details
-        anchors.centerIn: parent
-        modal: true
-        width: 360
-        title: "Clip details"
-        ColumnLayout {
-            Label { text: "Resolution"; opacity: 0.7; font.pixelSize: 12 }
-            Label { text: Aurora.resolution; font.pixelSize: 20 }
-            Label { text: "Duration"; opacity: 0.7; font.pixelSize: 12; Layout.topMargin: 8 }
-            Label { text: Aurora.total; font.pixelSize: 20 }
-        }
-        footer: DialogButtonBox {
-            Button { text: "Done"; highlighted: true; onClicked: details.close() }
-        }
-    }
+    DetailsPanel { panel: "Details" }
+    OutputPanel { panel: "Output" }
+    TonePanel { panel: "Tone" }
 
     RowLayout {
         anchors.fill: parent
@@ -65,9 +57,19 @@ ApplicationWindow {
             RowLayout {
                 visible: !Aurora.full
                 spacing: 12
+                Mark {}
                 Label { text: "Aurora"; font { pixelSize: 28; weight: Font.DemiBold } }
                 Item { Layout.fillWidth: true }
-                Button { text: "Open files"; onClicked: files.open() }
+                GlyphButton { glyph: "\ue7f5"; text: "Audio output"; flat: true; onClicked: Aurora.show("Output") }
+                GlyphButton { glyph: "\ue9d9"; text: "Tone synth"; flat: true; onClicked: Aurora.show("Tone") }
+                GlyphButton {
+                    glyph: "\ue714"
+                    text: "Sync test"
+                    flat: true
+                    hint: "Play a 10-second video. Each beep should come with the flash in the middle."
+                    onClicked: Aurora.syncTest()
+                }
+                GlyphButton { glyph: "\ue8e5"; text: "Open files"; onClicked: files.open() }
             }
 
             Rectangle {
@@ -97,7 +99,7 @@ ApplicationWindow {
                     anchors.fill: parent
                     visible: Aurora.stage === "Trails"
                     Accessible.role: Accessible.Graphic
-                    Accessible.name: "Music visualization"
+                    Accessible.name: Aurora.following ? "Music visualization responding to bass, midrange and treble" : "Music visualization"
                     time: Aurora.time
                     bass: Aurora.bands.bass
                     middle: Aurora.bands.middle
@@ -180,7 +182,7 @@ ApplicationWindow {
                         MenuItem { text: "Fill"; onTriggered: Aurora.fit = text }
                     }
                 }
-                IconButton { visible: Aurora.film; text: ""; name: "Clip details"; onClicked: details.open() }
+                IconButton { text: ""; name: Aurora.film ? "Clip details" : "About this track"; onClicked: Aurora.show("Details") }
             }
 
             RowLayout {
@@ -247,7 +249,7 @@ ApplicationWindow {
         }
 
         Queue {
-            Layout.preferredWidth: Math.min(340, window.width * 0.3)
+            Layout.preferredWidth: Math.min(372, window.width - 720)
             Layout.fillHeight: true
             visible: !Aurora.full
         }

@@ -18,6 +18,8 @@ ApplicationWindow {
     title: "Shader Studio"
     color: dark ? "#202020" : "#f3f3f3"
 
+    Component.onCompleted: ShaderStudio.start()
+
     FrameAnimation {
         running: ShaderStudio.running
         onTriggered: ShaderStudio.frame(frameTime * 1000)
@@ -131,7 +133,6 @@ ApplicationWindow {
                         onClicked: ShaderStudio.togglePlay()
                     }
                     Switch { text: "Pointer"; checked: ShaderStudio.pointer; onToggled: ShaderStudio.pointer = checked }
-                    Switch { text: "Reduce motion"; checked: ShaderStudio.reduced; onToggled: ShaderStudio.reduced = checked }
                     Item { Layout.fillWidth: true }
                 }
                 RowLayout {

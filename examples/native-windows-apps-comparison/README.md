@@ -32,7 +32,7 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | system-monitor | | system measurements, timers, charts |
 | fluent | | a gallery of their controls; mostly QML work here |
 | business-dashboard | | charts, a table model; large |
-| [media-player](media-player) | done, without the tone synthesizer, folders and output devices; the trails only follow the bundled music | sound samples from Qt Multimedia |
+| [media-player](media-player) | done | |
 | graphics | | drawing from Roc |
 | [shaders](shaders) | done, except uncapped rendering | |
 | device-configurator | | serial ports and USB devices |

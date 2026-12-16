@@ -28,32 +28,6 @@ Player := [].{
 		}
 	}
 
-	## The file's name in a `file:` URL, as people write it.
-	file_name : Str -> Str
-	file_name = |url| {
-		name = match url.split_last("/") {
-			Ok({ after, .. }) => after
-			Err(_) => url
-		}
-		decoded = name.to_utf8().fold(
-			{ bytes: [], code: [] },
-			|{ bytes, code }, byte|
-				if byte == '%' and code.is_empty() {
-					{ bytes, code: [byte] }
-				} else if code.is_empty() {
-					{ bytes: bytes.append(byte), code }
-				} else if code.len() == 1 {
-					{ bytes, code: code.append(byte) }
-				} else {
-					match (hex(code.last() ?? '0'), hex(byte)) {
-						(Ok(high), Ok(low)) => { bytes: bytes.append(high * 16 + low), code: [] }
-						_ => { bytes: bytes.concat(code).append(byte), code: [] }
-					}
-				},
-		)
-		Str.from_utf8_lossy(decoded.bytes.concat(decoded.code))
-	}
-
 	## The seek bar has 1000 steps.
 	progress : { position : U64, duration : U64 } -> U64
 	progress = |{ position, duration }| if duration == 0 { 0 } else { position.min(duration) * 1000 // duration }
@@ -80,15 +54,30 @@ Player := [].{
 	silence : Bands
 	silence = { bass: 0, middle: 0, treble: 0 }
 
-	## A letter of Levels.roc as a number from 0 to 1.
-	level : U8 -> F64
-	level = |letter| (if letter >= 'a' { letter - 'a' + 26 } else { letter - 'A' }).to_f64() / 51
-
-	## How loud a recording is at a moment.
-	bands_at : { bass : List(U8), middle : List(U8), treble : List(U8), ..others }, U64 -> Bands
-	bands_at = |track, position| {
-		at = |levels| level(levels.get(position // 50) ?? 'A')
-		{ bass: at(track.bass), middle: at(track.middle), treble: at(track.treble) }
+	## How strong the low, middle and high notes are in a moment of sound, from 0
+	## to 1. `samples` is as the player gives it: a character for each, 64 is
+	## silence. Two low-pass filters, at 180 Hz and 2.4 kHz, split it, and the
+	## average of each part is compressed.
+	bands : Str, U32 -> Bands
+	bands = |samples, rate| {
+		slow = 1131.F32 / (rate.to_f32() + 1131)
+		fast = 15080.F32 / (rate.to_f32() + 15080)
+		var $low = 0.F32
+		var $wide = 0.F32
+		var $bass = 0.F32
+		var $middle = 0.F32
+		var $treble = 0.F32
+		for sample in samples.to_utf8() {
+			x = (sample.to_f32() - 64) / 63
+			$low = $low + slow * (x - $low)
+			$wide = $wide + fast * (x - $wide)
+			$bass = $bass + $low.abs()
+			$middle = $middle + ($wide - $low).abs()
+			$treble = $treble + (x - $wide).abs()
+		}
+		n = samples.count_utf8_bytes().max(1).to_f32()
+		level = |sum| (sum / (sum + 0.09 * n)).to_f64()
+		{ bass: level($bass), middle: level($middle), treble: level($treble) }
 	}
 
 	## Some way from `now` to `target`: nearly all of it after 200 ms.
@@ -98,20 +87,29 @@ Player := [].{
 		move = |from, to| from + (to - from) * part
 		{ bass: move(now.bass, target.bass), middle: move(now.middle, target.middle), treble: move(now.treble, target.treble) }
 	}
+
+	Wave : [Sine, Triangle, Square]
+
+	## The first 5 ms of a tone, as the synthesizer plays it, to draw.
+	shape : Wave, I64 -> List(F64)
+	shape = |wave, frequency| {
+		var $points = []
+		for i in 0.U64..<240 {
+			cycles = i.to_f64() * frequency.to_f64() / 48000
+			phase = cycles - cycles.div_floor_by(1)
+			$points = $points.append(
+				match wave {
+					Sine => (phase * F64.tau).sin()
+					Triangle => 1 - 4 * (phase - 0.5).abs()
+					Square => if phase < 0.5 { 1 } else { -1 }
+				},
+			)
+		}
+		$points
+	}
 }
 
 pad = |number| if number < 10 { "0${number.to_str()}" } else { number.to_str() }
-
-hex = |digit|
-	if digit >= '0' and digit <= '9' {
-		Ok(digit - '0')
-	} else if digit >= 'A' and digit <= 'F' {
-		Ok(digit - 'A' + 10)
-	} else if digit >= 'a' and digit <= 'f' {
-		Ok(digit - 'a' + 10)
-	} else {
-		Err(NotHex)
-	}
 
 expect Player.step({ index: 0, count: 0 }, Previous) == Finish
 expect Player.step({ index: 0, count: 3 }, Previous) == Select(2)
@@ -122,9 +120,6 @@ expect Player.step({ index: 1, count: 3 }, Ended) == Select(2)
 # Only the last extension counts.
 expect ["night.Mp4", "echo.M4A", "notes.wav.txt", "rain.mp3.wmv"].map(Player.kind) == [Ok(Film), Ok(Music), Err(NotPlayable), Ok(Film)]
 
-expect Player.file_name("file:///C:/My%20music/100%25%20za%C5%BC%C3%B3%C5%82%C4%87.mp3") == "100% zażółć.mp3"
-expect Player.file_name("50% off.mp3") == "50% off.mp3"
-
 expect Player.clock(3_661_234) == "61:01"
 expect [59_999, 60_000].map(Player.film_clock) == ["00:59.9", "01:00.0"]
 
@@ -132,4 +127,17 @@ expect Player.progress({ position: 33, duration: 0 }) == 0
 expect [0, 250, 1000, 1001].map(|tick| Player.seek({ position: 4500, duration: 9001 }, tick)) == [To(0), To(2251), To(9001), To(9001)]
 expect Player.seek({ position: 17_999, duration: 180_000 }, 99) == Stay
 
-expect Player.bands_at({ bass: ['A', 'z'], middle: ['z'], treble: [] }, 75) == { bass: 1, middle: 0, treble: 0 }
+# Silence stays dark. Slow and fast signals light different bands.
+expect Player.bands("", 48000) == Player.silence and Player.bands("@".repeat(512), 48000) == Player.silence
+expect {
+	low = Player.bands("q".repeat(1024), 44100)
+	high = Player.bands("\u(10)p".repeat(512), 44100)
+	low.bass > low.middle and low.middle > low.treble and high.treble > high.middle and high.middle > high.bass
+}
+
+# 100 Hz: half a cycle in 5 ms. All stay in their range.
+expect {
+	square = Player.shape(Square, 100)
+	square.len() == 240 and square.all(|y| y == 1)
+}
+expect [Sine, Triangle, Square].all(|wave| Player.shape(wave, 1760).all(|y| y >= -1 and y <= 1))

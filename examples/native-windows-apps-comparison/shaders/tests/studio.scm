@@ -37,7 +37,7 @@
   (setup (window-size 720 700))
   (steps
     (click (button "Ambient Mesh"))
-    (toggle (toggle-switch "Reduce motion"))
+    (set-animations false)
     (expect-visible (text "Reduced motion"))
     (expect-disabled (button "Play"))
     (click (button "30 fps"))
@@ -48,7 +48,12 @@
     (click (button "Ambient Mesh"))
     (click (button "Ripple Waves"))
     (expect-visible (text "Paused"))
-    (expect-visible (button "Play"))))
+    (expect-visible (button "Play"))
+    ; A paused study stays paused when animations are on again.
+    (click (button "Ambient Mesh"))
+    (expect-visible (text "Reduced motion"))
+    (set-animations true)
+    (expect-visible (text "Paused"))))
 
 (test "the sliders set the parameters"
   (setup (window-size 1000 720))

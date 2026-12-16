@@ -101,7 +101,8 @@ The command checks the QML like `build` (problems fail it), builds the Roc code
 with `--opt=speed`, and then finds what the app needs from Qt:
 
 - **QML modules** with `qmlimportscanner`, from the app's QML files and what
-  the modules import in turn (dialogs, effects, Qt Graphs, Qt Multimedia).
+  the modules import in turn (dialogs, effects, Qt Graphs, Qt Multimedia), in Qt's
+  folder and in `platform/targets/qml`, where `roc-qt host` puts its own.
   Of the control styles it keeps the ones the app names, the two Qt picks on
   Windows when the app names none (FluentWinUI3 on Windows 11, Windows on 10),
   and the styles those fall back on. An app that picks another style at run
@@ -157,8 +158,8 @@ and "only Windows on `PATH`" still means this computer's Windows.
 
 **Options.** `--console` keeps the console window, to read the app's log.
 `--no-ffmpeg` leaves out Qt Multimedia's ffmpeg backend, so that Qt uses
-Windows Media Foundation: smaller and without the GPL, but other formats, and
-not tried with a real app here.
+Windows Media Foundation: smaller and without the GPL, but with other formats, and
+without the samples of `RocQt.Audio`. Not listened to yet.
 
 **Not solved.**
 
@@ -313,7 +314,12 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   folder, read text or bytes, SHA-256, and watch for changes (`.../files`). `Clipboard` reads, writes
   and watches text; `Clipboard.watch_all!` also gives images and the app they come from
   (`.../clipboard-history`). Files are picked with QML's `FileDialog` and dropped on a `DropArea`.
+  `Motion.watch!` says whether Windows' animations are off, now and when that changes, and
+  `Taskbar.show!` puts progress on the app's taskbar button (`.../media-player` uses both).
   `Host.wait!` and `logger.log_error!` are also available.
+- **sound**: Qt Multimedia plays, from QML. `import RocQt.Audio` adds what it has only for C++:
+  `Listener`, the samples of what is playing, and `Synth`, a tone. It is a DLL of its own
+  (`host/audio`), so only apps that import it need Qt Multimedia. See `.../media-player`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

@@ -239,12 +239,15 @@ build! = |settings, target, opt| {
 	place_dlls!(settings, target)
 }
 
+## The QML modules with C++ that the host builds (RocQt.Audio).
+our_modules = |root| "${root}\\platform\\targets\\qml"
+
 ## Qt finds its plugins and QML modules through qt.conf next to the exe.
-write_qt_conf! = |{ qt, .. }, dir| {
+write_qt_conf! = |{ qt, root }, dir| {
 	forward = qt.replace_each("\\", "/")
 	Path.write_utf8!(
 		Path.utf8("${dir}\\qt.conf"),
-		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml\n",
+		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml, ${our_modules(root).replace_each("\\", "/")}\n",
 	)
 }
 
@@ -315,8 +318,8 @@ problems_exit = 3
 
 ## `--unqualified disable`: `model` in a delegate always counts as unqualified.
 ## `-W 0`: any warning is a failure.
-check_command = |{ qt, .. }|
-	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml"])
+check_command = |{ qt, root }|
+	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml", "-I", our_modules(root)])
 
 dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)]
 
@@ -808,7 +811,7 @@ module_files! = |dir, prefix| {
 			if name != "designer" and !exists!("${path}\\qmldir") {
 				$files = $files.concat(module_files!(path, "${prefix}${name}\\")?)
 			}
-		} else if !name.ends_with(".qmltypes") and !name.ends_with(".pdb") {
+		} else if !name.ends_with(".qmltypes") and !name.ends_with(".pdb") and !name.ends_with(".qrc") {
 			$files = $files.append("${prefix}${name}")
 		}
 	}
@@ -845,14 +848,14 @@ app_imports! = |qml_dir| {
 	Ok($imports)
 }
 
-## The QML modules of Qt the app uses, with their files: qmlimportscanner reads
+## The QML modules of Qt and roc-qt the app uses, with their files: qmlimportscanner reads
 ## the app's QML and follows the imports of each qml_module it finds.
-qml_modules! = |{ qt, .. }, qml_dir| {
+qml_modules! = |{ qt, root }, qml_dir| {
 	scanner = "${qt}\\lib\\qt6\\qmlimportscanner.exe"
 	if !exists!(scanner) return Err(NotFound("qmlimportscanner.exe", "${qt}\\lib\\qt6"))
 	path = env_or!("PATH", "")
 	ran = Cmd.new(OsStr.from_str(scanner))
-		.args(["-rootPath", OsStr.from_str(qml_dir), "-importPath", OsStr.from_str(qt_qml(qt))])
+		.args(["-rootPath", OsStr.from_str(qml_dir), "-importPath", OsStr.from_str(qt_qml(qt)), "-importPath", OsStr.from_str(our_modules(root))])
 		.env("PATH", OsStr.from_str("${qt_bin(qt)};${path}"))
 		.run!()?
 	if ran.status != Exited(0) return Err(ChildFailed("qmlimportscanner: ${ran.stderr_utf8_lossy()}", Str.inspect(ran.status)))
@@ -1110,7 +1113,7 @@ licences! = |qt, needs| {
 				key = lower(file_name(path))
 				match $known.find_first(|entry| entry.file == key) {
 					Ok(entry) => { file: path, from: entry.from, licence: entry.licence }
-					Err(_) => if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
+					Err(_) => if path.starts_with("qt\\qml\\RocQt\\") { file: path, from: "roc-qt", licence: "roc-qt's own, like the host in the exe" } else if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
 				}
 			},
 		),

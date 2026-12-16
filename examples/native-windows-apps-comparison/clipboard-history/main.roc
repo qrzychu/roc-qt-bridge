@@ -34,11 +34,7 @@ visible = |model| History.visible(model.history, model.query, model.filter)
 
 ## The entry on the right: the selected one, or the first if none was chosen.
 shown = |model|
-	if model.selected.is_empty() {
-		visible(model).first().map_err(|_| NothingShown)
-	} else {
-		visible(model).find_first(|entry| entry.key == model.selected).map_err(|_| NothingShown)
-	}
+	visible(model).find_first(|entry| model.selected.is_empty() or entry.key == model.selected)
 
 badge = |model| {
 	total = model.history.entries.len().to_str()
@@ -106,7 +102,7 @@ capture = |model, { content, html, own, source }| {
 qt_clips = QtObject.create(clips, "/clips")
 	.with_public_props(
 		|model| {
-			entry = details(model)
+			detail = details(model)
 			{
 				rows: visible(model).map(
 					|row| {
@@ -127,13 +123,13 @@ qt_clips = QtObject.create(clips, "/clips")
 				paused: model.paused,
 				badge: badge(model),
 				status: model.status,
-				can_clear: model.history.entries.any(|e| !e.pinned),
-				selected: entry.key,
-				title: entry.title,
-				info: entry.info,
-				text: entry.text,
-				image: entry.image,
-				pinned: entry.pinned,
+				can_clear: model.history.entries.any(|entry| !entry.pinned),
+				selected: detail.key,
+				title: detail.title,
+				info: detail.info,
+				text: detail.text,
+				image: detail.image,
+				pinned: detail.pinned,
 			}
 		},
 	)
@@ -146,7 +142,7 @@ qt_clips = QtObject.create(clips, "/clips")
 					}
 					Ok((state, []))
 				}
-				Copied({ id: _, answer }) => Ok((capture(state, answer), []))
+				Copied({ answer, .. }) => Ok((capture(state, answer), []))
 				TogglePaused => {
 					paused = !state.paused
 					if paused {
@@ -154,7 +150,8 @@ qt_clips = QtObject.create(clips, "/clips")
 					} else {
 						Clipboard.watch_all!(clips, clipboard)
 					}
-					Ok(({ ..state, paused, status: if paused { "Capture paused" } else { "Watching clipboard changes" } }, []))
+					status = if paused { "Capture paused" } else { "Watching clipboard changes" }
+					Ok(({ ..state, paused, status }, []))
 				}
 				SetQuery(query) => Ok(({ ..state, query }, []))
 				ShowAll => Ok(({ ..state, filter: All }, []))
@@ -163,7 +160,11 @@ qt_clips = QtObject.create(clips, "/clips")
 				Select(key) => Ok(({ ..state, selected: key }, []))
 				TogglePin =>
 					match shown(state) {
-						Ok(entry) => Ok(({ ..state, history: History.toggle_pin(state.history, entry.key), selected: entry.key, status: if entry.pinned { "Unpinned entry" } else { "Pinned entry" } }, []))
+						Ok(entry) => {
+							history = History.toggle_pin(state.history, entry.key)
+							status = if entry.pinned { "Unpinned entry" } else { "Pinned entry" }
+							Ok(({ ..state, history, selected: entry.key, status }, []))
+						}
 						Err(_) => Ok((state, []))
 					}
 				CopyBack =>
@@ -174,7 +175,10 @@ qt_clips = QtObject.create(clips, "/clips")
 						}
 						_ => Ok((state, []))
 					}
-				ClearUnpinned => Ok(({ ..state, history: History.clear_unpinned(state.history), selected: "", status: "Cleared unpinned clipboard entries" }, []))
+				ClearUnpinned => {
+					history = History.clear_unpinned(state.history)
+					Ok(({ ..state, history, selected: "", status: "Cleared unpinned clipboard entries" }, []))
+				}
 			},
 	)
 
@@ -195,9 +199,14 @@ copied = |content| { content, html: Bool.False, own: Bool.False, source: "notepa
 # What this app copied itself doesn't come back, and a pause is a pause.
 expect capture(initial, { ..copied(Text("a")), own: Bool.True }) == initial
 expect capture({ ..initial, paused: Bool.True }, copied(Text("a"))) == { ..initial, paused: Bool.True }
+
+expect capture(initial, copied(Text("a"))).status == "Captured text from notepad.exe"
 expect capture(initial, { ..copied(Text("a")), html: Bool.True }).history.entries.map(|entry| entry.format) == ["HTML"]
 expect capture(initial, copied(Private)).history.entries.is_empty()
-expect {
-	model = capture(capture(initial, copied(Text("a"))), copied(Text("b")))
-	details(model).text == "b" and details({ ..model, selected: "clip-1" }).text == "a" and details({ ..model, query: "none" }).key == ""
-}
+
+# The right side shows the newest, until another is chosen or the search hides them all.
+two_copies = capture(capture(initial, copied(Text("a"))), copied(Text("b")))
+
+expect details(two_copies).text == "b"
+expect details({ ..two_copies, selected: "clip-1" }).text == "a"
+expect details({ ..two_copies, query: "none" }).title == "No item selected"

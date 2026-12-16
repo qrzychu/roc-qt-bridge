@@ -23,7 +23,7 @@ Button { text: "Increase"; highlighted: true; onClicked: Counter.increase() }
 ```
 
 ```roc
-Increase => Ok(({ count: state.count + 1 }, []))
+Increase => count + 1
 ```
 
 `tests/counter.scm` is the original's test, unchanged.

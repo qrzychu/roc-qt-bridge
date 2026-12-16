@@ -80,7 +80,7 @@ run_dev_host() {
 	(
 		cd "$dir"
 		export ROC_QT_PROJECT=$dir ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1
-		"$dev_host" --app "$dev_app" --docs "$main" --check "$check" "$@"
+		"$dev_host" --app "$dev_app" --check "$check" "$@"
 	)
 }
 

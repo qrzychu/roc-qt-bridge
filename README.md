@@ -339,6 +339,22 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The second function gets the state and the key. If it reads something from the
   state that the key doesn't cover, the props go stale, and nothing warns you.
+
+  With the fork, `with_tracked` finds the key itself. The calculation is then a
+  method of a type, and its type has to be written down
+  (`examples/qt-comparison/subscription`):
+
+  ```roc
+  Costs := [Calc].{
+  	props : Model -> { price_per_month : Dec }
+  	props = |model| { price_per_month: price(model) / months(model.duration) }
+  }
+
+  .with_tracked(Costs.Calc)
+  ```
+
+  It is called again when a field that it reads changed, also if a function that
+  it calls reads it. For a long list `with_computed` is faster.
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:

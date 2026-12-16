@@ -8,13 +8,9 @@ import pf.QApp
 
 contacts = QtObject.address(Contacts)
 
-Contact := { fullName : Str, address : Str, city : Str, number : Str }.{
-	encoder_for : _
-	parser_for : _
-	is_eq : _
-}
-
-contact = |fullName, address, city, number| Contact.({ fullName, address, city, number })
+# The fields are the names Qt's QML uses for a row.
+# Contact : { fullName : Str, address : Str, city : Str, number : Str }
+contact = |fullName, address, city, number| { fullName, address, city, number }
 
 ## The example's own contacts, in its order.
 initial = [

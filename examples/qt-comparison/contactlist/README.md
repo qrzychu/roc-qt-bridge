@@ -12,7 +12,7 @@ and one missing contact is handled. Five more lines give controls a name for the
 (`.ui.qml` files are renamed to `.qml`, and Qt Design Studio's mock model is left out.)
 
 What differs is the model: 104 lines of C++ (`contactmodel.h`, `contactmodel.cpp`) against
-59 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
+54 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
 includes 13 lines of `main`, which C++ has in a file of its own.
 
 ## What C++ needs to show a list

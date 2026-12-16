@@ -322,6 +322,19 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   | `List(_)` | a list model: `count`, `get(i)`, `values` (a JS array that stays up to date), and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
+- **computed props** (`with_computed`): props that are slow to work out, or long
+  lists. The first function picks a key from the state; only when that changes is
+  the second one called, and are its props compared and sent again:
+
+  ```roc
+  .with_computed(
+  	|model| model.items,
+  	|_model, items| { items, remaining: items.count_if(|item| !item.done) },
+  )
+  ```
+
+  The second function gets the state and the key. If it reads something from the
+  state that the key doesn't cover, the props go stale, and nothing warns you.
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:

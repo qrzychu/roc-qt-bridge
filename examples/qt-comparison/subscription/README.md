@@ -31,8 +31,16 @@ is_valid = |model| model.country != NoCountry and model.age > 12
 
 ## To be fair
 
-- **The rules are equally clear.** Qt also recalculates only what changed, where Roc calculates
-  every prop after every message. For a price that doesn't matter; for something slow it would.
+- **The rules are equally clear.** Qt finds out by itself what a rule depends on, and recalculates
+  only that. Roc calculates every prop after every message, which doesn't matter for a price. For
+  something slow there is `with_computed`, where you list what it depends on:
+
+  ```roc
+  .with_computed(
+  	|{ country, duration, .. }| (country, duration),
+  	|_model, (country, duration)| { price_per_month: discount(duration) * base_price(country) },
+  )
+  ```
 - What C++ adds is around the rules: each property is declared four times (`Q_PROPERTY`, the
   signal, the accessor, the member).
 - The C++ QML compares with real enum values (`Subscription.Norway`), where ours compares with

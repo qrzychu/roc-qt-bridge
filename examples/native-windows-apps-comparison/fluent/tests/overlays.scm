@@ -22,6 +22,7 @@
     (select (list-box "Commands") "page:appearance")
     (expect-absent (dialog "Command Palette"))
     (expect-visible (text "Category: Appearance"))
+    (wait 400)
     (key-press "Alt+D")
     (expect-visible (text "Mode: Dark"))
 

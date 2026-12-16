@@ -16,9 +16,12 @@ import Slots
 ## - `signal` : every signal the handler emits, and `NoSignals`, which is never
 ##              sent: it gives the type a tag when there are no signals
 ## - `err`    : every error the handler returns, plus `BadMessage`
-QtObject(state, _props, msg, signal, err) := {
+QtObject(state, props, msg, signal, err) := {
 	object : Str,
 	uri : Str,
+	public : state -> props,
+
+	# What `with_computed` makes of `public` and itself. `[]` without one.
 	parts : List(state -> Part(state)),
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
@@ -137,19 +140,17 @@ QtObject(state, _props, msg, signal, err) := {
 	group = |tag| { object: Slots.tag_name(tag) }
 
 	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
-		where [state.QtValue.Encodable([])]
 	create = |target, uri| QtObject.named(target.object, uri)
 
 	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
-		where [state.QtValue.Encodable([])]
 	create_many = |target, uri| QtObject.named(target.object, uri)
 
 	named : Str, Str -> QtObject(state, state, msg, signal, [BadMessage(Str), ..err])
-		where [state.QtValue.Encodable([])]
 	named = |object, uri| {
 		object,
 		uri,
-		parts: [|state| Part.public(|whole| whole, state)],
+		public: |state| state,
+		parts: [],
 		signal_specs: [],
 		write_specs: [],
 		examples: [],
@@ -160,11 +161,11 @@ QtObject(state, _props, msg, signal, err) := {
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
 	with_public_props : QtObject(state, _old, msg, signal, err), (state -> props) -> QtObject(state, props, msg, signal, err)
-		where [props.QtValue.Encodable([])]
 	with_public_props = |builder, project| {
 		object: builder.object,
 		uri: builder.uri,
-		parts: [|state| Part.public(project, state)],
+		public: project,
+		parts: [],
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
@@ -186,11 +187,12 @@ QtObject(state, _props, msg, signal, err) := {
 	## prefer the key. Use it after `with_public_props`, and more than once if
 	## parts change separately.
 	with_computed : QtObject(state, props, msg, signal, err), (state -> key), (state, key -> more) -> QtObject(state, (props, more), msg, signal, err)
-		where [key.is_eq : key, key -> Bool, more.QtValue.Encodable([])]
+		where [props.QtValue.Encodable([]), key.is_eq : key, key -> Bool, more.QtValue.Encodable([])]
 	with_computed = |builder, key_of, compute| {
 		object: builder.object,
 		uri: builder.uri,
-		parts: builder.parts.append(|state| Part.computed(key_of, compute, state, key_of(state))),
+		public: |state| ((builder.public)(state), compute(state, key_of(state))),
+		parts: builder.makers().append(|state| Part.computed(key_of, compute, state, key_of(state))),
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
@@ -283,26 +285,31 @@ QtObject(state, _props, msg, signal, err) := {
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
 	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The objects a group (`create_many`) starts with. Like a list that can be
 	## empty, a group that starts empty needs `with_example` for QML to know the
 	## type of its objects.
 	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init_many = |builder, initial| QtObject.registration_many(builder, initial)
 
+	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
+		where [props.QtValue.Encodable([])]
+	makers = |builder| if builder.parts.is_empty() { [|state| Part.public(builder.public, state)] } else { builder.parts }
+
 	parts_of : QtObject(state, props, msg, signal, err), state -> List(Part(state))
-	parts_of = |builder, state| builder.parts.map(|make| make(state))
+		where [props.QtValue.Encodable([])]
+	parts_of = |builder, state| builder.makers().map(|make| make(state))
 
 	registration : QtObject(state, props, msg, signal, err), state -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
 
 	## `parts`: the props of `state`.
 	registered : QtObject(state, props, msg, signal, err), state, List(Part(state)) -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registered = |builder, state, parts| {
 		object: builder.object,
 		uri: builder.uri,
@@ -330,6 +337,7 @@ QtObject(state, _props, msg, signal, err) := {
 	}
 
 	example_properties : QtObject(state, props, msg, signal, err) -> List(QtValue.Node)
+		where [props.QtValue.Encodable([])]
 	example_properties = |builder|
 		match builder.examples.first() {
 			Ok(example) => Part.merge(builder.parts_of(example))
@@ -361,13 +369,13 @@ QtObject(state, _props, msg, signal, err) := {
 	## - messages are `At id message`, `Create id state` or `Remove id`
 	## - the signals of a call come after the id of the object that sent them
 	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration_many = |builder, members|
 		QtObject.registered_many(builder, members.map(|{ id, state }| { id, state, parts: builder.parts_of(state) }))
 
 	## `parts`: the props of each state.
 	registered_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state, parts : List(Part(state)) }) -> Registration(err)
-		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registered_many = |builder, members| {
 		object: builder.object,
 		uri: builder.uri,

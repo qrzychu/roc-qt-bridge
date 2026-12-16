@@ -74,3 +74,19 @@ The host, `build`, `test` and `ui-test` work in the dev container; see "Linux" i
 - [ ] More Qt examples next to their C++: Hangman is the next best
       (notes: `..\..\spike-examples\EXAMPLES.md`)
 - [ ] The rest of `examples/native-windows-apps-comparison`
+
+## Report to Roc: a `where` clause on a method changes how its lambda argument is typed
+
+Roc 0.1.0. If a builder method has a `where` clause on the result of its lambda, and a helper inside
+the lambda uses the lambda's argument, the argument gets only the fields the helper uses:
+
+```roc
+.with_public_props(                              # where [props.QtValue.Encodable([])]
+	|model| {
+		line = |value| model.history.map(value)
+		{ live: model.live, a: line(|s| s + 1) }  # "This record does not have a field named live."
+	},
+)
+```
+
+Without the `where` it compiles. So `with_public_props` has none, and `init` asks for it instead.

@@ -12,8 +12,11 @@
 ## `Canvas(Drawing.Event)`. `Drawing.navigate` turns the usual ones into panning
 ## and zooming.
 ##
-## Only shapes that changed are sent to Qt, but Roc makes the whole list for every
-## message to the object, so give a large picture an object of its own.
+## Only shapes that changed are sent to Qt. Roc makes the list again for every
+## message to the object, unless it is in `with_computed`: then only when its
+## key changed. Do that for a large picture, with what it is drawn from as key:
+##
+##     .with_computed(|{ view, .. }| view, |_state, view| { shapes: Series.shapes(view) })
 Drawing := [].{
 
 	## The geometry, then how it looks. Later shapes are painted over earlier ones.

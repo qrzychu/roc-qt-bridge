@@ -9,12 +9,15 @@
 
 #include <memory>
 
+#ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <objbase.h>
+#endif
 
 namespace {
-// Windows' sound is COM, which each thread has to start.
+// Windows' sound is COM, which each thread has to start. Others need nothing.
+#ifdef Q_OS_WIN
 struct Com
 {
     Com() : started(SUCCEEDED(CoInitializeEx(nullptr, COINIT_MULTITHREADED))) {}
@@ -25,6 +28,9 @@ struct Com
     }
     const bool started;
 };
+#else
+struct Com {};
+#endif
 }
 
 // The sound card and what plays on it.

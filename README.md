@@ -237,7 +237,8 @@ Missing:
 - `Pty` and `Devices` are only written for Windows. On Linux `Pty.start!` and
   `Devices.open!` answer `Failed` with "not available on Linux yet", so `terminal-workspace`
   starts, but can't run a shell. `Devices.watch!` finds nothing, and `Telemetry.watch!`
-  sends nothing; both log a warning. `WindowFrame` does nothing, as on Windows 10.
+  sends nothing; both log a warning. `WindowFrame` and `Taskbar` do nothing.
+  `Motion.watch!` always says that animations are on.
 - The clipboard doesn't say which app something was copied from.
 - Seeing the app. Not tried, but with Docker Desktop on WSL 2 this should
   show it on the Windows desktop through WSLg: add

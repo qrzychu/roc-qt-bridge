@@ -3,9 +3,11 @@
 #include <QAbstractNativeEventFilter>
 #include <QGuiApplication>
 
+#ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 namespace {
 
@@ -31,11 +33,16 @@ public:
     // Settings > Accessibility > Visual effects > Animation effects.
     static bool reduced()
     {
+#ifdef Q_OS_WIN
         if (QGuiApplication::platformName() != "windows")
             return !g_testAnimations;
         BOOL animations = TRUE;
         SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, &animations, 0);
         return !animations;
+#else
+        // Each desktop has a setting of its own, and Qt 6.8 doesn't give it: only tests change this.
+        return !g_testAnimations;
+#endif
     }
 
     void start(quint64 id, const qtvalue::Nodes &, const Reply &reply) override
@@ -47,13 +54,15 @@ public:
     void stop(quint64 id) override { m_watching.remove(id); }
 
     // Windows sends this to every window when a setting changes.
-    bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
+    bool nativeEventFilter(const QByteArray &, [[maybe_unused]] void *message, qintptr *) override
     {
+#ifdef Q_OS_WIN
         if (static_cast<MSG *>(message)->message == WM_SETTINGCHANGE)
             QMetaObject::invokeMethod(qApp, [] {
                 if (g_motion)
                     g_motion->check();
             }, Qt::QueuedConnection);
+#endif
         return false;
     }
 

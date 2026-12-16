@@ -1,7 +1,8 @@
 import QtValue
 import Service
 
-## Progress on the app's button in the taskbar, for all its windows.
+## Progress on the app's button in the taskbar, for all its windows. Only on
+## Windows; does nothing elsewhere.
 Taskbar := [].{
 	## From 0 to 1. `Paused` is yellow and `Failed` red; `Busy` is for work that
 	## doesn't know how far it is.

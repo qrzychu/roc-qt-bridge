@@ -46,7 +46,8 @@ ApplicationWindow {
         ColumnLayout {
             id: page
             width: scroll.availableWidth
-            height: Math.max(implicitHeight, scroll.availableHeight)
+            // Delayed: setting the height lays it out again, which the implicit height waits for.
+            Binding on height { value: Math.max(page.implicitHeight, scroll.availableHeight); delayed: true }
             spacing: 12
 
             RowLayout {

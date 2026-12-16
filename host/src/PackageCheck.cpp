@@ -39,6 +39,11 @@ void onMessage(QtMsgType type, const QMessageLogContext &, const QString &messag
     // The native Windows style asks Windows for its theme, which needs a real window.
     if (message.startsWith("OpenThemeData() failed"))
         return;
+    // The check has no window, so there is no tray either. The app has one.
+    if (message.contains("No native SystemTrayIcon implementation available")) {
+        say("note:     a tray icon can't be checked without a window");
+        return;
+    }
     g_problems.append(message);
 }
 

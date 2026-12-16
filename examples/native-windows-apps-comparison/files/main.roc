@@ -36,29 +36,30 @@ folder_limit = 16.U64
 
 ## A file as it is shown. `digest` is 64 digits, or why there is none yet;
 ## `version` goes up when the file changes on disk.
-# View : {
-# 	file : Files.File,
-# 	text : Str,
-# 	more : Bool,
-# 	hex : Str,
-# 	digest : [Hashing, Known(Str), NoDigest(Str)],
-# 	version : U64,
-# }
+View : {
+	file : Files.File,
+	text : Str,
+	more : Bool,
+	hex : Str,
+	digest : [Hashing, Known(Str), NoDigest(Str)],
+	version : U64,
+}
 new_view = |file| { file, text: "Reading…", more: Bool.False, hex: "", digest: Hashing, version: 0.U64 }
 
-# Model : {
-# 	items : List(Queue.Item),
-# 	next_key : U64,
-# 	selected : [NoFile, Showing({ key : U64, view : View })],
-# 	other : [Closed, Open(View)],
-# 	grouped : Bool,
-# 	expanded : List(Str),
-# 	group : Str,
-# 	refused : Bool,
-# 	reading_folder : Bool,
-# 	notice : [Quiet, Info(Str), Warning(Str)],
-# 	copy_status : Str,
-# }
+Model : {
+	items : List(Queue.Item),
+	next_key : U64,
+	selected : [NoFile, Showing({ key : U64, view : View })],
+	other : [Closed, Open(View)],
+	grouped : Bool,
+	expanded : List(Str),
+	group : Str,
+	refused : Bool,
+	reading_folder : Bool,
+	notice : [Quiet, Info(Str), Warning(Str)],
+	copy_status : Str,
+}
+initial : Model
 initial = {
 	items: [],
 	next_key: 1.U64,

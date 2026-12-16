@@ -130,8 +130,11 @@ QtObject(state, props, msg, signal, err) := {
 	##     todos = QtObject.address(Todos)
 	##     qt_todos = QtObject.create(todos, "/todos")
 	##     slots.send!(todos, ClearDone)
+	## The requirement on `msg` is needed since Roc nightly 2026-11-30: a top-level
+	## constant is polymorphic there unless something is asked of its type, and
+	## then messages to `todos` are not checked against its slots.
 	address : tag -> Slots.Address(msg)
-		where [tag.QtValue.Encodable([])]
+		where [tag.QtValue.Encodable([]), msg.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [] }
 
 	## The same for any number of objects of one kind, which can come and go:
@@ -143,7 +146,7 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
 	group : tag -> Slots.Group(state, msg)
-		where [tag.QtValue.Encodable([])]
+		where [tag.QtValue.Encodable([]), state.QtValue.Encodable([]), msg.QtValue.Encodable([])]
 	group = |tag| { object: Slots.tag_name(tag) }
 
 	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])

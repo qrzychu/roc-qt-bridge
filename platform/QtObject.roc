@@ -167,8 +167,11 @@ QtObject(state, props, msg, signal, err) := {
 	##     slots.send!(todo_items.at(3), Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
+	##
+	## (Not `state.QtValue.Encodable` too, which would also check the states given
+	## to `create!`: the fork's dev builds then mix up strings.)
 	group : tag -> Slots.Group(state, msg)
-		where [tag.QtValue.Encodable([]), state.QtValue.Encodable([]), msg.QtValue.Encodable([])]
+		where [tag.QtValue.Encodable([]), msg.QtValue.Encodable([])]
 	group = |tag| { object: Slots.tag_name(tag) }
 
 	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])

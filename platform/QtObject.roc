@@ -2,6 +2,7 @@ import Entity
 import Logger
 import QtTypes
 import QtValue
+import Reads
 import Slots
 
 ## Builder for one QObject. Its types are inferred; annotate them to lock them
@@ -73,6 +74,27 @@ QtObject(state, props, msg, signal, err) := {
 					{ part: Part.computed(key_of, compute, new, new_key), changed: Bool.True }
 				}
 			},
+		}
+
+		## Like `computed`, with the parts of the state that `reads` says as the key.
+		tracked : Reads, (state -> props), state -> Part(state)
+			where [state.Reads.Walkable, props.QtValue.Encodable([])]
+		tracked = |reads, compute, state| {
+			nodes = QtValue.encode(compute(state))
+			Part.tracked_kept(reads, compute, Reads.keep(reads, state), nodes, QtValue.field_spans(nodes).len())
+		}
+
+		tracked_kept : Reads, (state -> props), Reads.Walk, List(QtValue.Node), U64 -> Part(state)
+			where [state.Reads.Walkable, props.QtValue.Encodable([])]
+		tracked_kept = |reads, compute, walked, nodes, count| {
+			nodes,
+			count,
+			next: |new|
+				if Reads.unchanged(reads, walked, new) {
+					{ part: Part.tracked_kept(reads, compute, walked, nodes, count), changed: Bool.False }
+				} else {
+					{ part: Part.tracked(reads, compute, new), changed: Bool.True }
+				},
 		}
 
 		## All parts as one record.
@@ -211,6 +233,40 @@ QtObject(state, props, msg, signal, err) := {
 		types: builder.types,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
+	}
+
+	## Like `with_computed`, but the compiler finds what it depends on (reify
+	## fork). The calculation is the method `props` of a type, with its type
+	## written down:
+	##
+	##     Price := [Calc].{
+	##         props : Model -> { price : U64 }
+	##         props = |{ country, duration, .. }| { price: base(country) * months(duration) }
+	##     }
+	##     ...
+	##     .with_tracked(Price.Calc)
+	##
+	## It is done again when a field that it reads changed, here `country` or
+	## `duration`. What the functions it calls read counts too, so they can take
+	## the whole model. `Reads` says what counts as read.
+	with_tracked : QtObject(state, props, msg, signal, err), calc -> QtObject(state, (props, more), msg, signal, err)
+		where [props.QtValue.Encodable([]), state.Reads.Walkable, calc.props : state -> more, more.QtValue.Encodable([])]
+	with_tracked = |builder, _| {
+		Calc : calc
+		reads = Reads.of(|state| Calc.props(state))
+		compute = |state| Calc.props(state)
+		{
+			object: builder.object,
+			uri: builder.uri,
+			public: |state| ((builder.public)(state), compute(state)),
+			parts: builder.makers().append(|state| Part.tracked(reads, compute, state)),
+			signal_specs: builder.signal_specs,
+			write_specs: builder.write_specs,
+			examples: builder.examples,
+			types: builder.types,
+			run!: builder.run!,
+			on_error!: builder.on_error!,
+		}
 	}
 
 	## A state whose lists have at least one row, for objects whose lists can
@@ -511,3 +567,41 @@ expect {
 	later = QtObject.Part.advance(test_parts(test_start), { ..test_start, items: [4] })
 	QtValue.render(QtObject.Part.merge(later.parts)) == "{\"draft\":\"\",\"count\":1,\"total\":\"4 kg\"}" and QtObject.Part.advance(later.parts, { ..test_start, items: [4] }).changes == []
 }
+
+# `with_tracked`: the same, but nothing says what the total depends on.
+TestModel : { draft : Str, items : List(I64), unit : { name : Str, rate : I64 } }
+
+test_sum : TestModel -> I64
+test_sum = |model| model.items.sum() * model.unit.rate
+
+TestTotal := [Calc].{
+	props : TestModel -> { total : Str, count : U64 }
+	props = |model| { total: "${test_sum(model).to_str()} ${model.unit.name}", count: model.items.len() }
+}
+
+test_tracked : TestModel -> List(QtObject.Part(TestModel))
+test_tracked = |model| QtObject.named("T", "/t").with_public_props(|{ draft, .. }| { draft: draft }).with_tracked(TestTotal.Calc).parts_of(model)
+
+test_model : TestModel
+test_model = { draft: "", items: [1, 2], unit: { name: "kg", rate: 1 } }
+
+## The numbers of the changed props (0: draft, 1: count, 2: total), and
+## whether the total was calculated again.
+test_after : TestModel -> { changed : List(I64), calculated : Bool, right : Bool }
+test_after = |model| {
+	{ parts, changes } = QtObject.Part.advance(test_tracked(test_model), model)
+	total = test_tracked(test_model).last().map_ok(|part| (part.next)(model).changed) ?? Bool.False
+	{
+		changed: changes.keep_if(|node| node.kind == QtValue.kind_field).map(|node| node.int),
+		calculated: total,
+		# Never stale: what is kept is what a new calculation gives.
+		right: QtObject.Part.merge(parts) == QtObject.Part.merge(test_tracked(model)),
+	}
+}
+
+expect test_after(test_model) == { changed: [], calculated: Bool.False, right: Bool.True }
+expect test_after({ ..test_model, draft: "a" }) == { changed: [0], calculated: Bool.False, right: Bool.True }
+expect test_after({ ..test_model, items: [1, 3] }) == { changed: [2], calculated: Bool.True, right: Bool.True }
+expect test_after({ ..test_model, items: [3] }) == { changed: [1], calculated: Bool.True, right: Bool.True }
+expect test_after({ ..test_model, unit: { name: "g", rate: 1 } }) == { changed: [2], calculated: Bool.True, right: Bool.True }
+expect test_after({ ..test_model, unit: { name: "kg", rate: 2 } }) == { changed: [2], calculated: Bool.True, right: Bool.True }

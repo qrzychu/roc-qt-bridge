@@ -8,7 +8,7 @@ import pf.QApp
 
 subscription = QtObject.address(Subscription)
 
-# Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
+Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
 
 # initial : Model
 initial = { country: NoCountry, duration: Monthly, age: 0.U64 }
@@ -41,16 +41,23 @@ price_per_month = |model| price(model) / months(model.duration)
 
 is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
+## The compiler finds that this reads the country and the duration, so it is not
+## calculated again when the age changes.
+Costs := [Calc].{
+	props : Model -> { price_per_month : Dec }
+	props = |model| { price_per_month: price_per_month(model) }
+}
+
 qt_subscription = QtObject.create(subscription, "/subscription")
 	.with_public_props(
 		|model| {
 			country: model.country,
 			duration: model.duration,
 			age: model.age,
-			price_per_month: price_per_month(model),
 			valid: is_valid(model),
 		},
 	)
+	.with_tracked(Costs.Calc)
 	.with_slots(
 		|{ state, .. }, slot|
 			match slot {

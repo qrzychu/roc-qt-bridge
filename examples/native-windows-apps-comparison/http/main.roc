@@ -172,5 +172,5 @@ main = |{}|
 expect badge_tone(Status(200)) == "good"
 expect badge_tone(Status(404)) == "warning"
 expect badge_tone(Status(503)) == "bad"
-expect show_response(initial, { status: 200, headers: [], body: "Read the guide.", size: 15, ms: 215 }).status == "HTTP 200 · 15 bytes · 215 ms"
+expect show_response(initial, { status: 200.U16, headers: [], body: "Read the guide.", size: 15.U64, ms: 215.U64 }).status == "HTTP 200 · 15 bytes · 215 ms"
 expect show_problem(initial, { problem: Timeout, ms: 15_000 }).details == "The request timed out.\nElapsed: 15000 ms"

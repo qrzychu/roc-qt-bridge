@@ -21,7 +21,6 @@ preview_bytes = 20_000.U64
 ## empty until a request is done.
 # Model : {
 # 	url : Str,
-# 	fetching : Bool,
 # 	status : Str,
 # 	metrics : Str,
 # 	problem : Str,
@@ -33,7 +32,6 @@ preview_bytes = 20_000.U64
 # }
 initial = {
 	url: "https://example.com",
-	fetching: Bool.False,
 	status: "Enter a URL and press Fetch.",
 	metrics: "",
 	problem: "",
@@ -83,7 +81,7 @@ fetch! = |model| {
 		model
 	} else {
 		Http.start!(client, request_id, Http.get(url))
-		{ ..initial, url: model.url, fetching: Bool.True, status: "Fetching…", badge: Fetching }
+		{ ..initial, url: model.url, status: "Fetching…", badge: Fetching }
 	}
 }
 
@@ -91,7 +89,6 @@ show_response = |model, { status, headers, body, size, ms }| {
 	summary = "HTTP ${status.to_str()} · ${size.to_str()} bytes"
 	{
 		..model,
-		fetching: Bool.False,
 		status: "${summary} · ${ms.to_str()} ms",
 		metrics: "Transfer: ${Show.bytes(size)} in ${Show.duration(ms)}",
 		badge: Status(status),
@@ -101,11 +98,10 @@ show_response = |model, { status, headers, body, size, ms }| {
 	}
 }
 
-show_problem = |model, problem, ms| {
+show_problem = |model, { problem, ms }| {
 	text = problem_text(problem)
 	{
 		..model,
-		fetching: Bool.False,
 		status: "Request failed · ${ms.to_str()} ms",
 		metrics: "Elapsed: ${Show.duration(ms)}",
 		problem: text,
@@ -119,7 +115,7 @@ qt_client = QtObject.create(client, "/http")
 		|model| {
 			url: model.url,
 			can_fetch: !model.url.trim().is_empty(),
-			fetching: model.fetching,
+			fetching: model.badge == Fetching,
 			status: model.status,
 			metrics: model.metrics,
 			problem: model.problem,
@@ -127,7 +123,7 @@ qt_client = QtObject.create(client, "/http")
 			tone: badge_tone(model.badge),
 			body: model.body,
 			headers: model.headers.map(|{ name, value }| "${name}: ${value}"),
-			empty: !model.fetching and model.body.is_empty(),
+			empty: model.badge != Fetching and model.body.is_empty(),
 			details: model.details,
 			copied: model.copied,
 		},
@@ -141,7 +137,7 @@ qt_client = QtObject.create(client, "/http")
 				FetchExample => Ok((fetch!({ ..state, url: initial.url }), []))
 				Cancel => {
 					Http.cancel!(request_id)
-					Ok(({ ..state, fetching: Bool.False, status: "Cancelled.", problem: "", badge: Cancelled }, []))
+					Ok(({ ..state, status: "Cancelled.", problem: "", badge: Cancelled }, []))
 				}
 
 				HttpDone({ answer, .. }) =>
@@ -150,7 +146,7 @@ qt_client = QtObject.create(client, "/http")
 							shown = show_response(state, response)
 							Ok((shown, [ResponseReady(shown.metrics)]))
 						}
-						Failed({ problem, ms }) => Ok((show_problem(state, problem, ms), []))
+						Failed(failure) => Ok((show_problem(state, failure), []))
 					}
 
 				DismissProblem => Ok(({ ..state, problem: "" }, []))
@@ -169,7 +165,6 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
 				},
 		)
 		.run()
@@ -178,4 +173,4 @@ expect badge_tone(Status(200)) == "good"
 expect badge_tone(Status(404)) == "warning"
 expect badge_tone(Status(503)) == "bad"
 expect show_response(initial, { status: 200, headers: [], body: "Read the guide.", size: 15, ms: 215 }).status == "HTTP 200 · 15 bytes · 215 ms"
-expect show_problem(initial, Timeout, 15_000).details == "The request timed out.\nElapsed: 15000 ms"
+expect show_problem(initial, { problem: Timeout, ms: 15_000 }).details == "The request timed out.\nElapsed: 15000 ms"

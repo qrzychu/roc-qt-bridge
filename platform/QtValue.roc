@@ -153,12 +153,16 @@ QtValue := [].{
 	## index, each followed by its new value. Unchanged fields don't cross the
 	## boundary at all; the host never compares or converts them.
 	changed_fields : List(Node), List(Node) -> List(Node)
-	changed_fields = |before, after| {
+	changed_fields = |before, after| QtValue.changed_fields_from(0, before, after)
+
+	## The same for a record whose first field has the index `first`.
+	changed_fields_from : U64, List(Node), List(Node) -> List(Node)
+	changed_fields_from = |first, before, after| {
 		old_spans = QtValue.field_spans(before)
 		new_spans = QtValue.field_spans(after)
 		if old_spans.len() != new_spans.len() {
 			# Not two encodings of one record type: send every field.
-			QtValue.all_fields(after, new_spans)
+			QtValue.all_fields(first, after, new_spans)
 		} else {
 			new_spans.fold_with_index(
 				[],
@@ -170,18 +174,18 @@ QtValue := [].{
 					if same {
 						changes
 					} else {
-						changes.append(QtValue.node(QtValue.kind_field, "", index.to_i64_wrap())).concat(after.sublist(span))
+						changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).concat(after.sublist(span))
 					}
 				},
 			)
 		}
 	}
 
-	all_fields : List(Node), List({ start : U64, len : U64 }) -> List(Node)
-	all_fields = |nodes, spans|
+	all_fields : U64, List(Node), List({ start : U64, len : U64 }) -> List(Node)
+	all_fields = |first, nodes, spans|
 		spans.fold_with_index(
 			[],
-			|changes, span, index| changes.append(QtValue.node(QtValue.kind_field, "", index.to_i64_wrap())).concat(nodes.sublist(span)),
+			|changes, span, index| changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).concat(nodes.sublist(span)),
 		)
 
 	## JSON-like text for one value, for logs, error messages and tests only:

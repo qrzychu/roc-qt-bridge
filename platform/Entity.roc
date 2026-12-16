@@ -13,7 +13,7 @@ Entity := {
 	## Public props, one record; each top-level field is a Q_PROPERTY with
 	## NOTIFY, typed from its first value (bool, int, double, string, list
 	## model, or a JS value).
-	properties : List(QtValue.Node),
+	properties : {} -> List(QtValue.Node),
 
 	## The signals declared with `QtObject.with_signals`, in order; each is a
 	## QML signal with its payloads as parameters.
@@ -49,6 +49,10 @@ Entity := {
 
 	Invoked : {
 		entity : Entity,
+
+		## What changed in `properties`: `Field(index)` nodes, each with its new
+		## value. For a group, all of its `properties` if any changed.
+		changes : List(QtValue.Node),
 
 		## The signals, one value after another (`CounterAtZero`, `Saved({...})`).
 		signals : List(QtValue.Node),

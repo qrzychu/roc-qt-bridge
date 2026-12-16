@@ -9,16 +9,17 @@ import Slots
 ##
 ##
 ## - `state`  : the model; from the handler and the value given to `init`
-## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used
+## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used.
+##              `(props, more)` after `with_computed`
 ## - `msg`    : the object's slots, one tag per slot carrying its message
 ##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_slots`
 ## - `signal` : every signal the handler emits, and `NoSignals`, which is never
 ##              sent: it gives the type a tag when there are no signals
 ## - `err`    : every error the handler returns, plus `BadMessage`
-QtObject(state, props, msg, signal, err) := {
+QtObject(state, _props, msg, signal, err) := {
 	object : Str,
 	uri : Str,
-	public : state -> props,
+	parts : List(state -> Part(state)),
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
 	examples : List(state),
@@ -26,13 +27,76 @@ QtObject(state, props, msg, signal, err) := {
 	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
 }.{
 
+	## Some of the props, for one state. `next` makes them for another state, and
+	## says whether any may be different: if not, nothing was calculated.
+	Part(state) := {
+		# One record.
+		nodes : List(QtValue.Node),
+		count : U64,
+		next : state -> { part : Part(state), changed : Bool },
+	}.{
+		public : (state -> props), state -> Part(state)
+			where [props.QtValue.Encodable([])]
+		public = |project, state| {
+			nodes = QtValue.encode(project(state))
+			{
+				nodes,
+				count: QtValue.field_spans(nodes).len(),
+				next: |new| { part: Part.public(project, new), changed: Bool.True },
+			}
+		}
+
+		computed : (state -> key), (state, key -> props), state, key -> Part(state)
+			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
+		computed = |key_of, compute, state, key| {
+			nodes = QtValue.encode(compute(state, key))
+			Part.kept(key_of, compute, key, nodes, QtValue.field_spans(nodes).len())
+		}
+
+		kept : (state -> key), (state, key -> props), key, List(QtValue.Node), U64 -> Part(state)
+			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
+		kept = |key_of, compute, key, nodes, count| {
+			nodes,
+			count,
+			next: |new| {
+				new_key = key_of(new)
+				if new_key == key {
+					{ part: Part.kept(key_of, compute, key, nodes, count), changed: Bool.False }
+				} else {
+					{ part: Part.computed(key_of, compute, new, new_key), changed: Bool.True }
+				}
+			},
+		}
+
+		## All parts as one record.
+		merge : List(Part(state)) -> List(QtValue.Node)
+		merge = |parts| parts.fold([QtValue.record_start], |nodes, part| nodes.concat(part.nodes.drop_first(1).drop_last(1))).append(QtValue.end)
+
+		## The parts for a new state, and the changed props with their indexes.
+		advance : List(Part(state)), state -> { parts : List(Part(state)), changes : List(QtValue.Node) }
+		advance = |parts, state| {
+			done = parts.fold(
+				{ parts: [], changes: [], first: 0 },
+				|so_far, part| {
+					{ part: new, changed } = (part.next)(state)
+					{
+						parts: so_far.parts.append(new),
+						changes: if changed { so_far.changes.concat(QtValue.changed_fields_from(so_far.first, part.nodes, new.nodes)) } else { so_far.changes },
+						first: so_far.first + new.count,
+					}
+				},
+			)
+			{ parts: done.parts, changes: done.changes }
+		}
+	}
+
 	## A registered object with its state captured in closures. `err` is shared
 	## by every object in the app, so it accumulates all their unhandled errors
 	## for `QApp.handle_errors`. `QApp.run` erases it into an `Entity`.
 	Registration(err) := {
 		object : Str,
 		uri : Str,
-		properties : List(QtValue.Node),
+		properties : {} -> List(QtValue.Node),
 		signals : List(Entity.SignalSpec),
 		writes : List(Entity.WriteSpec),
 
@@ -41,7 +105,7 @@ QtObject(state, props, msg, signal, err) := {
 
 		## The public props of the `with_example` state; `[]` without one.
 		example : {} -> List(QtValue.Node),
-		invoke! : List(QtValue.Node) => { registration : Registration(err), signals : List(QtValue.Node), unhandled : List(err) },
+		invoke! : List(QtValue.Node) => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), unhandled : List(err) },
 
 		## The whole state (not just the public props), for hot reload.
 		snapshot : {} -> List(QtValue.Node),
@@ -73,16 +137,19 @@ QtObject(state, props, msg, signal, err) := {
 	group = |tag| { object: Slots.tag_name(tag) }
 
 	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+		where [state.QtValue.Encodable([])]
 	create = |target, uri| QtObject.named(target.object, uri)
 
 	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+		where [state.QtValue.Encodable([])]
 	create_many = |target, uri| QtObject.named(target.object, uri)
 
 	named : Str, Str -> QtObject(state, state, msg, signal, [BadMessage(Str), ..err])
+		where [state.QtValue.Encodable([])]
 	named = |object, uri| {
 		object,
 		uri,
-		public: |state| state,
+		parts: [|state| Part.public(|whole| whole, state)],
 		signal_specs: [],
 		write_specs: [],
 		examples: [],
@@ -93,10 +160,37 @@ QtObject(state, props, msg, signal, err) := {
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
 	with_public_props : QtObject(state, _old, msg, signal, err), (state -> props) -> QtObject(state, props, msg, signal, err)
+		where [props.QtValue.Encodable([])]
 	with_public_props = |builder, project| {
 		object: builder.object,
 		uri: builder.uri,
-		public: project,
+		parts: [|state| Part.public(project, state)],
+		signal_specs: builder.signal_specs,
+		write_specs: builder.write_specs,
+		examples: builder.examples,
+		run!: builder.run!,
+		on_error!: builder.on_error!,
+	}
+
+	## More props, for what takes long to work out or is a long list. They are only
+	## calculated, compared and sent again when their key changed:
+	##
+	##     .with_computed(
+	##         |{ country, duration, .. }| (country, duration),
+	##         |_model, (country, duration)| { price: base(country) * months(duration) },
+	##     )
+	##
+	## The first function picks the key from the state: one value, a tuple or a
+	## record. The second gets the state and the key. What it reads from the state
+	## must be covered by the key, or the props go stale; nothing checks that, so
+	## prefer the key. Use it after `with_public_props`, and more than once if
+	## parts change separately.
+	with_computed : QtObject(state, props, msg, signal, err), (state -> key), (state, key -> more) -> QtObject(state, (props, more), msg, signal, err)
+		where [key.is_eq : key, key -> Bool, more.QtValue.Encodable([])]
+	with_computed = |builder, key_of, compute| {
+		object: builder.object,
+		uri: builder.uri,
+		parts: builder.parts.append(|state| Part.computed(key_of, compute, state, key_of(state))),
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
@@ -189,29 +283,30 @@ QtObject(state, props, msg, signal, err) := {
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
 	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The objects a group (`create_many`) starts with. Like a list that can be
 	## empty, a group that starts empty needs `with_example` for QML to know the
 	## type of its objects.
 	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init_many = |builder, initial| QtObject.registration_many(builder, initial)
 
-	## What the host sees of `state`: the public projection only, as raw
-	## values. The platform diffs it per top-level field after each call and
-	## sends the host only the fields that changed.
-	properties : QtObject(state, props, msg, signal, err), state -> List(QtValue.Node)
-		where [props.QtValue.Encodable([])]
-	properties = |builder, state| QtValue.encode((builder.public)(state))
+	parts_of : QtObject(state, props, msg, signal, err), state -> List(Part(state))
+	parts_of = |builder, state| builder.parts.map(|make| make(state))
 
 	registration : QtObject(state, props, msg, signal, err), state -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
-	registration = |builder, state| {
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
+
+	## `parts`: the props of `state`.
+	registered : QtObject(state, props, msg, signal, err), state, List(Part(state)) -> Registration(err)
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	registered = |builder, state, parts| {
 		object: builder.object,
 		uri: builder.uri,
-		properties: builder.properties(state),
+		properties: |{}| Part.merge(parts),
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.False,
@@ -224,15 +319,20 @@ QtObject(state, props, msg, signal, err) := {
 		},
 		invoke!: |message| {
 			result = builder.call!({ object: builder.object, path: [] }, 0, state, message)
-			{ registration: QtObject.registration(builder, result.state), signals: result.signals, unhandled: result.unhandled }
+			next = Part.advance(parts, result.state)
+			{
+				registration: QtObject.registered(builder, result.state, next.parts),
+				changes: next.changes,
+				signals: result.signals,
+				unhandled: result.unhandled,
+			}
 		},
 	}
 
 	example_properties : QtObject(state, props, msg, signal, err) -> List(QtValue.Node)
-		where [props.QtValue.Encodable([])]
 	example_properties = |builder|
 		match builder.examples.first() {
-			Ok(example) => builder.properties(example)
+			Ok(example) => Part.merge(builder.parts_of(example))
 			Err(_) => []
 		}
 
@@ -261,19 +361,30 @@ QtObject(state, props, msg, signal, err) := {
 	## - messages are `At id message`, `Create id state` or `Remove id`
 	## - the signals of a call come after the id of the object that sent them
 	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
-	registration_many = |builder, members| {
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	registration_many = |builder, members|
+		QtObject.registered_many(builder, members.map(|{ id, state }| { id, state, parts: builder.parts_of(state) }))
+
+	## `parts`: the props of each state.
+	registered_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state, parts : List(Part(state)) }) -> Registration(err)
+		where [signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+	registered_many = |builder, members| {
 		object: builder.object,
 		uri: builder.uri,
-		properties: QtObject.by_id(members, |state| builder.properties(state)),
+		properties: |{}| QtObject.by_id(members, |member| Part.merge(member.parts)),
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.True,
 		example: |{}| builder.example_properties(),
-		snapshot: |{}| QtObject.by_id(members, |state| QtValue.encode(state)),
+		snapshot: |{}| QtObject.by_id(members, |member| QtValue.encode(member.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {
-			same = { registration: QtObject.registration_many(builder, members), signals: [], unhandled: [] }
+			same = { registration: QtObject.registered_many(builder, members), changes: [], signals: [], unhandled: [] }
+			# All of the group goes: the host compares it object by object.
+			changed = |now| {
+				new = QtObject.registered_many(builder, now)
+				{ ..same, registration: new, changes: (new.properties)({}) }
+			}
 			head = message.first() ?? QtValue.null
 			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()
 			body = message.drop_first(2)
@@ -281,13 +392,15 @@ QtObject(state, props, msg, signal, err) := {
 				Ok(member) =>
 					if head.text == "At" {
 						result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, member.state, body)
+						next = Part.advance(member.parts, result.state)
+						now = members.map(|m| if m.id == id { { id, state: result.state, parts: next.parts } } else { m })
 						{
-							registration: QtObject.registration_many(builder, members.map(|m| if m.id == id { { id, state: result.state } } else { m })),
+							..if next.changes.is_empty() { { ..same, registration: QtObject.registered_many(builder, now) } } else { changed(now) },
 							signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
 							unhandled: result.unhandled,
 						}
 					} else if head.text == "Remove" {
-						{ ..same, registration: QtObject.registration_many(builder, members.drop_if(|m| m.id == id)) }
+						changed(members.drop_if(|m| m.id == id))
 					} else {
 						same
 					}
@@ -296,7 +409,7 @@ QtObject(state, props, msg, signal, err) := {
 						parsed : Try(state, [InvalidQtValue])
 						parsed = QtValue.parse(body)
 						match parsed {
-							Ok(state) => { ..same, registration: QtObject.registration_many(builder, members.append({ id, state })) }
+							Ok(state) => changed(members.append({ id, state, parts: builder.parts_of(state) }))
 							Err(_) => same
 						}
 					} else {
@@ -306,9 +419,9 @@ QtObject(state, props, msg, signal, err) := {
 		},
 	}
 
-	by_id : List({ id : U64, state : state }), (state -> List(QtValue.Node)) -> List(QtValue.Node)
+	by_id : List({ id : U64, ..rest }), ({ id : U64, ..rest } -> List(QtValue.Node)) -> List(QtValue.Node)
 	by_id = |members, encode|
-		members.fold([QtValue.list_start], |nodes, member| nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(member.state))).append(QtValue.end)
+		members.fold([QtValue.list_start], |nodes, member| nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(member))).append(QtValue.end)
 
 	## The states in a group's snapshot, from `pos` on.
 	parse_members : List(QtValue.Node), U64, List({ id : U64, state : state }) -> Try(List({ id : U64, state : state }), [InvalidQtValue])
@@ -326,4 +439,35 @@ QtObject(state, props, msg, signal, err) := {
 			Err(InvalidQtValue)
 		}
 	}
+}
+
+# `with_computed`: `next` of a part after one change. The total gets the state
+# as well as the key, so a kept result is recognisable by the old `unit`.
+test_parts = |state| {
+	parts : List(QtObject.Part({ draft : Str, items : List(I64), unit : Str }))
+	parts = [
+		QtObject.Part.public(|model| { draft: model.draft }, state),
+		QtObject.Part.computed(|model| model.items, |model, items| { total: "${items.sum().to_str()} ${model.unit}", count: items.len() }, state, state.items),
+	]
+	parts
+}
+
+test_start = { draft: "", items: [1.I64, 2], unit: "kg" }
+
+test_changes = |state| QtObject.Part.advance(test_parts(test_start), state).changes
+
+expect QtValue.render(QtObject.Part.merge(test_parts(test_start))) == "{\"draft\":\"\",\"count\":2,\"total\":\"3 kg\"}"
+
+# Same key: kept, although the result would be different now.
+expect test_changes({ ..test_start, unit: "g" }) == []
+
+# Only the changed part, and its fields count on from the part before.
+expect test_changes({ ..test_start, draft: "a" }) == [QtValue.node(QtValue.kind_field, "", 0)].concat(QtValue.encode("a"))
+
+expect test_changes({ ..test_start, items: [1, 3] }) == [QtValue.node(QtValue.kind_field, "", 2)].concat(QtValue.encode("4 kg"))
+
+# The new result is what the next change is compared with.
+expect {
+	later = QtObject.Part.advance(test_parts(test_start), { ..test_start, items: [4] })
+	QtValue.render(QtObject.Part.merge(later.parts)) == "{\"draft\":\"\",\"count\":1,\"total\":\"4 kg\"}" and QtObject.Part.advance(later.parts, { ..test_start, items: [4] }).changes == []
 }

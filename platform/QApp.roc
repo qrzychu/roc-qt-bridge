@@ -70,7 +70,7 @@ QApp(err, _handler) := {
 				}
 				result.unhandled.for_each!(|error| on_error!(ctx, error))
 			}
-			{ entity: QApp.erase(result.registration, on_error!), signals: result.signals }
+			{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals }
 		},
 	}
 }

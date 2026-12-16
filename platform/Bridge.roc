@@ -32,7 +32,7 @@ Bridge := [].{
 				|entity| {
 					object: entity.object,
 					uri: entity.uri,
-					properties: entity.properties,
+					properties: (entity.properties)({}),
 					signals: entity.signals,
 					writes: entity.writes,
 					many: entity.many,
@@ -58,14 +58,7 @@ Bridge := [].{
 				result = (entity.invoke!)(message)
 				{
 					qapp: Box.box({ ..qapp, entities: qapp.entities.set(index, result.entity) ?? qapp.entities }),
-					changes: if !entity.many {
-						QtValue.changed_fields(entity.properties, result.entity.properties)
-					} else if entity.properties == result.entity.properties {
-						[]
-					} else {
-						# All of the group: the host compares it object by object.
-						result.entity.properties
-					},
+					changes: result.changes,
 					signals: result.signals,
 				}
 			}

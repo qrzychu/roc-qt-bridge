@@ -242,6 +242,19 @@ QJsonArray tagsOf(const Type &type, const Declarations &declarations)
     return resolved.kind == Type::Tags ? membersToJson(resolved, declarations, 0) : QJsonArray{};
 }
 
+// `with_computed` adds to the props as `(props, more)`.
+void addProps(const Type &type, const Declarations &declarations, QJsonArray &out)
+{
+    if (type.kind == Type::Tuple) {
+        for (const Type &part : type.args)
+            addProps(part, declarations, out);
+        return;
+    }
+    const Type props = type.kind == Type::Apply ? declarations.value(type.name) : type;
+    for (const Type::Member &prop : props.members)
+        out.append(QJsonObject{{"name", prop.name}, {"type", toJson(prop.types[0], declarations)}});
+}
+
 QString plainText(QString html)
 {
     static const QRegularExpression tag("<[^>]+>");
@@ -322,11 +335,8 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         const Type type = Parser(text).parse();
         if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 5)
             throw std::runtime_error("unexpected type for " + builder.name.toStdString());
-        const Type &propsArg = type.args[1];
-        const Type props = propsArg.kind == Type::Apply ? declarations.value(propsArg.name) : propsArg;
         QJsonArray propList;
-        for (const Type::Member &prop : props.members)
-            propList.append(QJsonObject{{"name", prop.name}, {"type", toJson(prop.types[0], declarations)}});
+        addProps(type.args[1], declarations, propList);
         objects.append(QJsonObject{{"object", builder.object},
                                    {"slots", tagsOf(type.args[2], declarations)},
                                    {"signals", tagsOf(type.args[3], declarations)},

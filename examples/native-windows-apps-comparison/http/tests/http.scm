@@ -158,6 +158,7 @@
   (steps
     (click (button "Fetch"))
     (expect-request 1)
-    (edit-file "main.roc" "details: \"\"," "details: \"\", new: 1.U64,")
+    ; The old state has `badge: Fetching`, which the new code doesn't know.
+    (edit-file "main.roc" "Fetching" "Loading")
     (expect-cancelled 1)
     (expect-visible (text "No response yet"))))

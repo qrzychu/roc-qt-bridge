@@ -41,6 +41,72 @@ namespace {
 
 Host *g_host = nullptr;
 
+using OwnedNodes = std::vector<qtvalue::OwnedNode>;
+
+// The same as qtvalue::skip.
+size_t skipOwned(const OwnedNodes &nodes, size_t pos)
+{
+    int64_t values = 1; // still to skip; a list or record counts until its End
+    for (; values > 0 && pos < nodes.size(); ++pos) {
+        const qtvalue::OwnedNode &node = nodes[pos];
+        if (node.kind == qtvalue::List || node.kind == qtvalue::Record) {
+            for (++pos; pos < nodes.size() && nodes[pos].kind != qtvalue::End;)
+                pos = nodes[pos].kind == qtvalue::Field ? pos + 1 : skipOwned(nodes, pos);
+            --values;
+        } else {
+            values += (node.kind == qtvalue::Tag ? node.value : 0) - 1;
+        }
+    }
+    return pos;
+}
+
+// Appends the value at `oldPos`. A record also gets the fields that only the one at `freshPos` has.
+void appendWithNewFields(OwnedNodes &out, const OwnedNodes &old, size_t oldPos, const OwnedNodes &fresh, size_t freshPos)
+{
+    const size_t oldEnd = skipOwned(old, oldPos);
+    const bool records = oldPos < old.size() && freshPos < fresh.size() && old[oldPos].kind == qtvalue::Record
+        && fresh[freshPos].kind == qtvalue::Record;
+    out.insert(out.end(), old.begin() + oldPos, old.begin() + oldEnd - (records ? 1 : 0));
+    if (!records)
+        return;
+    QList<QByteArray> known;
+    for (size_t pos = oldPos + 1; pos < oldEnd - 1; pos = skipOwned(old, pos + 1))
+        known.append(old[pos].text);
+    for (size_t pos = freshPos + 1, next; pos < fresh.size() && fresh[pos].kind == qtvalue::Field; pos = next) {
+        next = skipOwned(fresh, pos + 1);
+        if (!known.contains(fresh[pos].text))
+            out.insert(out.end(), fresh.begin() + pos, fresh.begin() + next);
+    }
+    out.push_back(old[oldEnd - 1]); // End
+}
+
+// A snapshot with the fields that are new in the fresh one. Of a group, each
+// member takes them from the fresh one with its id, or else from the first.
+OwnedNodes withNewFields(const OwnedNodes &old, const OwnedNodes &fresh, bool group)
+{
+    OwnedNodes out;
+    if (!group) {
+        appendWithNewFields(out, old, 0, fresh, 0);
+        return out;
+    }
+    // A list of an id and a state for each member.
+    if (old.empty() || fresh.size() < 2 || fresh[1].kind != qtvalue::Int)
+        return old;
+    out.push_back(old[0]);
+    size_t pos = 1;
+    for (; pos < old.size() && old[pos].kind == qtvalue::Int; pos = skipOwned(old, pos + 1)) {
+        size_t from = 1;
+        while (from < fresh.size() && fresh[from].kind == qtvalue::Int && fresh[from].value != old[pos].value)
+            from = skipOwned(fresh, from + 1);
+        if (from >= fresh.size() || fresh[from].kind != qtvalue::Int)
+            from = 1;
+        out.push_back(old[pos]);
+        appendWithNewFields(out, old, pos + 1, fresh, from + 1);
+    }
+    out.insert(out.end(), old.begin() + pos, old.end());
+    return out;
+}
+
 // Deleting the only window would otherwise quit the app mid-reload.
 void deleteWindow(QObject *root)
 {
@@ -615,13 +681,32 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     m_app = m_api->init();
 
     // 3. All snapshots parse into the new state types, or none are used.
-    RocList restore = roc::listAllocate<SnapshotForHost>(saved.size(), true);
-    for (size_t i = 0; i < saved.size(); ++i)
-        static_cast<SnapshotForHost *>(restore.elements)[i] = {roc::strFromBytes(saved[i].object),
-                                                               qtvalue::toRoc(saved[i].state)};
-    const RestoreForHost restored = m_api->restore(m_app, restore);
-    m_app = restored.qapp;
-    result.stateKept = restored.restored;
+    const auto restore = [&] {
+        RocList list = roc::listAllocate<SnapshotForHost>(saved.size(), true);
+        for (size_t i = 0; i < saved.size(); ++i)
+            static_cast<SnapshotForHost *>(list.elements)[i] = {roc::strFromBytes(saved[i].object),
+                                                                qtvalue::toRoc(saved[i].state)};
+        const RestoreForHost restored = m_api->restore(m_app, list);
+        m_app = restored.qapp;
+        return restored.restored;
+    };
+    result.stateKept = restore();
+    if (!result.stateKept) {
+        // Maybe a state only got new fields: take those from the fresh objects.
+        roc::incref(m_app);
+        const RocList fresh = m_api->snapshot(m_app);
+        const auto *freshItems = roc::listElements<SnapshotForHost>(fresh);
+        for (size_t i = 0; i < saved.size(); ++i)
+            for (size_t j = 0; j < fresh.length; ++j)
+                if (roc::strToBytes(freshItems[j].object) == saved[i].object)
+                    saved[i].state = withNewFields(saved[i].state, qtvalue::copy(qtvalue::Nodes(freshItems[j].state)),
+                                                   i < m_objects.size() && m_objects[i].group);
+        roc::listDecref<SnapshotForHost>(fresh, [](const SnapshotForHost &s) {
+            roc::strDecref(s.object);
+            qtvalue::release(s.state);
+        });
+        result.stateKept = result.newFields = restore();
+    }
     if (!result.stateKept)
         Services::instance().stateLost();
 

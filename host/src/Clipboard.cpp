@@ -9,9 +9,11 @@
 #include <QMimeData>
 #include <QThreadPool>
 
+#ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+#endif
 
 namespace {
 
@@ -20,8 +22,16 @@ constexpr qsizetype MaxImage = 32 * 1024 * 1024; // as PNG
 
 // UI tests have a clipboard of their own, inside the app. Never ask Windows
 // about the real one then.
-bool isSystemClipboard() { return QGuiApplication::platformName() == QLatin1String("windows"); }
+bool isSystemClipboard()
+{
+#ifdef Q_OS_WIN
+    return QGuiApplication::platformName() == QLatin1String("windows");
+#else
+    return QGuiApplication::platformName() != QLatin1String("offscreen");
+#endif
+}
 
+#ifdef Q_OS_WIN
 // Password managers and the like ask clipboard histories to leave a copy alone.
 // https://learn.microsoft.com/windows/win32/dataxchg/clipboard-formats#cloud-clipboard-and-clipboard-history-formats
 bool wantsPrivacy()
@@ -62,6 +72,16 @@ QString ownerApp()
     CloseHandle(handle);
     return ok ? QFileInfo(QString::fromWCharArray(path, static_cast<int>(size))).fileName() : QString();
 }
+#else
+// What KDE's clipboard history and its password managers agreed on.
+bool wantsPrivacy()
+{
+    const QMimeData *data = QGuiApplication::clipboard()->mimeData();
+    return data && data->data("x-kde-passwordManagerHint") == "secret";
+}
+
+QString ownerApp() { return {}; } // X11 and Wayland have no reliable way to ask
+#endif
 
 // What is on the clipboard (`Clipboard.Copied`).
 struct Content

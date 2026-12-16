@@ -38,11 +38,11 @@ before = |a, b|
 
 ## In front of the first contact that doesn't come before it.
 # insert : List(Contact), Contact -> List(Contact)
-insert = |list, new|
-	match list {
-		[first, .. as rest] if before(first.fullName.to_utf8(), new.fullName.to_utf8()) => [first].concat(insert(rest, new))
-		_ => [new].concat(list)
-	}
+insert = |list, new| {
+	name = new.fullName.to_utf8()
+	row = list.find_first_index(|old| !before(old.fullName.to_utf8(), name)) ?? list.len()
+	list.insert(row, new) ?? list
+}
 
 update = |list, slot|
 	match slot {

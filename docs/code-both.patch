@@ -1,0 +1,91 @@
+diff --git a/src/build/roc/Builtin.roc b/src/build/roc/Builtin.roc
+index 6fff79d..b170536 100644
+--- a/src/build/roc/Builtin.roc
++++ b/src/build/roc/Builtin.roc
+@@ -23969,6 +23969,14 @@ Builtin :: [].{
+ 
+ 		Proxy(t) : CodeProxy(t)
+ 
++		Same : CodeSame
++
++		## `x.m(Code.both(f))` passes `f` twice and then this value, as
++		## `x.m(f, f, Code.both)`. A method can so describe a function and also
++		## call it, and its parameter of this type says that both are one.
++		both : Same
++		both = Same.({})
++
+ 		## A value of [Code.Proxy] at the type its use fixes.
+ 		proxy : () -> Proxy(_t)
+ 		proxy = || Proxy.({})
+@@ -24791,6 +24799,9 @@ CodeTypeId :: { bits : U128 }.{
+ ## `time_proxy : Code.Proxy(Time)`, `time_proxy = Code.proxy()`.
+ CodeProxy(_t) :: {}
+ 
++## That two arguments of a call are one function (see [Code.both]).
++CodeSame :: {}
++
+ ## A description whose site is declared `Code.Inlined(f)`: the `inline`
+ ## view of the normal form. Every call of a function that does not reach
+ ## itself is inlined, however many calls it has, and a function value of
+diff --git a/src/canonicalize/Can.zig b/src/canonicalize/Can.zig
+index ac48501..b9873e7 100644
+--- a/src/canonicalize/Can.zig
++++ b/src/canonicalize/Can.zig
+@@ -11543,6 +11543,36 @@ const ExprKernelRoot = union(enum) {
+     },
+ };
+ 
++/// `Code.both(f)` as an argument of a method call.
++const BothArgument = struct { function: AST.Expr.Idx, witness: AST.Expr.Idx };
++
++/// `x.m(Code.both(f))` is `x.m(f, f, Code.both)`: the function is written once
++/// and passed twice, so one parameter can take it as a `Code` and the next one
++/// as a function to call. The third is the proof that they are the same one:
++/// a parameter of the type `Code.Same`.
++fn bothArgument(self: *Self, idx: AST.Expr.Idx) ?BothArgument {
++    const expr = self.parse_ir.store.getExpr(idx);
++    if (expr != .apply) return null;
++    const callee = self.parse_ir.store.getExpr(expr.apply.@"fn");
++    if (callee != .ident) return null;
++    const qualifiers = self.parse_ir.store.tokenSlice(callee.ident.qualifiers);
++    if (qualifiers.len != 1) return null;
++    const owner = self.parse_ir.tokens.resolveIdentifier(@as(Token.Idx, @intCast(qualifiers[0]))) orelse return null;
++    const name = self.parse_ir.tokens.resolveIdentifier(callee.ident.token) orelse return null;
++    if (!std.mem.eql(u8, self.env.getIdent(owner), "Code") or !std.mem.eql(u8, self.env.getIdent(name), "both")) return null;
++    const args = self.parse_ir.store.exprSlice(expr.apply.args);
++    if (args.len != 1) return null;
++    return .{ .function = args[0], .witness = expr.apply.@"fn" };
++}
++
++fn bothArgCount(self: *Self, args: []const AST.Expr.Idx) usize {
++    var count = args.len;
++    for (args) |arg| {
++        if (self.bothArgument(arg) != null) count += 2;
++    }
++    return count;
++}
++
+ fn runExprKernel(
+     self: *Self,
+     root: ExprKernelRoot,
+@@ -12447,12 +12477,18 @@ fn runExprKernel(
+                         .free_vars_start = self.scratch_free_vars.top(),
+                         .method_name = method_name,
+                         .method_name_region = method_name_region,
+-                        .arg_count = args_slice.len,
++                        .arg_count = self.bothArgCount(args_slice),
+                     });
+                     var i = args_slice.len;
+                     while (i > 0) {
+                         i -= 1;
+-                        try stacks.push(.parse, frame_allocator, .{ .idx = args_slice[i], .target = .scratch });
++                        if (self.bothArgument(args_slice[i])) |both| {
++                            try stacks.push(.parse, frame_allocator, .{ .idx = both.witness, .target = .scratch });
++                            try stacks.push(.parse, frame_allocator, .{ .idx = both.function, .target = .scratch });
++                            try stacks.push(.parse, frame_allocator, .{ .idx = both.function, .target = .scratch });
++                        } else {
++                            try stacks.push(.parse, frame_allocator, .{ .idx = args_slice[i], .target = .scratch });
++                        }
+                     }
+                     try stacks.push(.parse, frame_allocator, .{ .idx = e.receiver, .target = .scratch });
+                 },

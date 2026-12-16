@@ -24,18 +24,28 @@ initial = { display: "0", typing: Bool.False, sum: NoSum, product: NoProduct, me
 
 max_digits = 15
 
-## A Dec holds about 170 quintillion, and Roc stops the program past that, so
-## ask first whether a result fits.
-# checked : F64, ({} -> Dec) -> Try(Dec, [Overflow, ..])
-checked = |estimate, calculate| if estimate.abs() < 1.7e20 { Ok(calculate({})) } else { Err(Overflow) }
+# number : Dec -> Str
+number = |value| value.to_str().drop_suffix(".0")
 
-multiply = |a, b| checked(a.to_f64() * b.to_f64(), |{}| a * b)
+## What the display says; `####` counts as 0, as in the original.
+# operand : Model -> Dec
+operand = |model| Dec.from_str(model.display) ?? 0
+
+## A Dec holds about 170 quintillion, and Roc stops the program past that. A sum
+## can be asked for with `plus_try`; for a product or a quotient, estimate first
+## whether it fits.
+# fits : F64 -> Bool
+fits = |estimate| estimate.abs() < 1.7e20
+
+multiply = |a, b| if fits(a.to_f64() * b.to_f64()) { Ok(a * b) } else { Err(Overflow) }
 
 divide = |a, b|
 	if b == 0.Dec {
 		Err(DivByZero)
+	} else if fits(a.to_f64() / b.to_f64()) {
+		Ok(a / b)
 	} else {
-		checked(a.to_f64() / b.to_f64(), |{}| a / b)
+		Err(Overflow)
 	}
 
 finish_product = |pending, right|
@@ -48,46 +58,42 @@ finish_product = |pending, right|
 finish_sum = |pending, right|
 	match pending {
 		NoSum => Ok(right)
-		Plus(left) => checked(left.to_f64() + right.to_f64(), |{}| left + right)
-		Minus(left) => checked(left.to_f64() - right.to_f64(), |{}| left - right)
+		Plus(left) => Dec.plus_try(left, right)
+		Minus(left) => Dec.minus_try(left, right)
 	}
 
-## Everything that waits, worked out with `right` as the last number.
-total = |model, right|
-	match finish_product(model.product, right) {
-		Ok(product) => finish_sum(model.sum, product)
-		Err(problem) => Err(problem)
-	}
-
-# number : Dec -> Str
-number = |value| value.to_str().drop_suffix(".0")
-
-## What the display says; `####` counts as 0, as in the original.
-# operand : Model -> Dec
-operand = |model| Dec.from_str(model.display) ?? 0
+## Everything that waits, worked out with the display as the last number.
+total = |model| {
+	product = finish_product(model.product, operand(model))?
+	finish_sum(model.sum, product)
+}
 
 show = |model, value| { ..model, display: number(value), typing: Bool.False }
 
-## Show a result, or `####` and start over if there is none.
+## There is no result: `####`, and start over. The memory stays.
+failed = |model| { ..initial, memory: model.memory, display: "####" }
+
 show_result = |model, result|
 	match result {
 		Ok(value) => show(model, value)
-		Err(_) => { ..initial, memory: model.memory, display: "####" }
+		Err(_) => failed(model)
 	}
 
-## An operator was pressed: show what is worked out so far, and let `wait` say
-## what waits for the next number.
-then_wait = |model, result, wait|
-	match result {
-		Ok(value) => wait(show(model, value), value)
-		Err(_) => show_result(model, result)
+## `+` or `-` was pressed: the total so far is shown, and waits as the left side.
+sum_operator = |model, wait|
+	match total(model) {
+		Ok(left) => { ..show(model, left), sum: wait(left), product: NoProduct }
+		Err(_) => failed(model)
 	}
 
-equals = |model| show_result({ ..model, sum: NoSum, product: NoProduct }, total(model, operand(model)))
+## `×` or `÷` was pressed: only the product is worked out; the sum goes on waiting.
+product_operator = |model, wait|
+	match finish_product(model.product, operand(model)) {
+		Ok(left) => { ..show(model, left), product: wait(left) }
+		Err(_) => failed(model)
+	}
 
-plus = |model, wait| then_wait(model, total(model, operand(model)), |next, value| { ..next, product: NoProduct, sum: wait(value) })
-
-times = |model, wait| then_wait(model, finish_product(model.product, operand(model)), |next, value| { ..next, product: wait(value) })
+equals = |model| show_result({ ..model, sum: NoSum, product: NoProduct }, total(model))
 
 update = |model, slot| {
 	value = operand(model)
@@ -114,7 +120,7 @@ update = |model, slot| {
 			if !model.typing {
 				model
 			} else if shorter.is_empty() or shorter == "-" {
-				{ ..model, display: "0", typing: Bool.False }
+				show(model, 0)
 			} else {
 				{ ..model, display: shorter }
 			}
@@ -126,13 +132,13 @@ update = |model, slot| {
 			} else {
 				{ ..model, display: model.display.drop_prefix("-") }
 			}
-		Clear => if model.typing { { ..model, display: "0", typing: Bool.False } } else { model }
+		Clear => if model.typing { show(model, 0) } else { model }
 		ClearAll => { ..initial, memory: model.memory }
 
-		Plus => plus(model, |left| Plus(left))
-		Minus => plus(model, |left| Minus(left))
-		Times => times(model, |left| Times(left))
-		Divide => times(model, |left| Divide(left))
+		Plus => sum_operator(model, |left| Plus(left))
+		Minus => sum_operator(model, |left| Minus(left))
+		Times => product_operator(model, |left| Times(left))
+		Divide => product_operator(model, |left| Divide(left))
 		Equals => equals(model)
 
 		SquareRoot => show_result(model, value.sqrt_try())
@@ -141,16 +147,17 @@ update = |model, slot| {
 
 		ClearMemory => { ..model, memory: 0 }
 		ReadMemory => show(model, model.memory)
-		SetMemory => remember(equals(model), |_, shown| Ok(shown))
-		AddToMemory => remember(equals(model), |memory, shown| finish_sum(Plus(memory), shown))
+		# Both press `=` first, and take what it shows.
+		SetMemory => {
+			shown = equals(model)
+			{ ..shown, memory: operand(shown) }
+		}
+		AddToMemory => {
+			shown = equals(model)
+			{ ..shown, memory: shown.memory.plus_try(operand(shown)) ?? shown.memory }
+		}
 	}
 }
-
-remember = |model, combine|
-	match combine(model.memory, operand(model)) {
-		Ok(memory) => { ..model, memory }
-		Err(_) => model
-	}
 
 qt_calculator = QtObject.create(calculator, "/calculator")
 	.with_public_props(|model| { display: model.display })
@@ -173,11 +180,9 @@ press = |slots| slots.fold(initial, update).display
 
 expect press([Digit(1), Plus, Digit(2), Times, Digit(3), Equals]) == "7"
 expect press([Digit(1), Digit(0), Minus, Digit(4), Minus, Digit(3), Equals]) == "3"
-
-# Doubles say 5.55112e-17 here.
 expect press([Point, Digit(1), Plus, Point, Digit(2), Minus, Point, Digit(3), Equals]) == "0"
 
-# Doubles say 1 here: a third has no end in decimals either.
+# A third has no end in decimals.
 expect press([Digit(1), Divide, Digit(3), Times, Digit(3), Equals]) == "0.999999999999999999"
 
 expect press([Digit(5), Divide, Digit(0), Equals]) == "####"
@@ -188,6 +193,13 @@ expect press([Digit(9), SquareRoot]) == "3"
 expect {
 	nines = List.repeat(Digit(9), 15)
 	press(nines.concat([Times]).concat(nines).concat([Equals])) == "####"
+}
+
+# A sum can be too large as well, and then the memory keeps what it had.
+expect {
+	large = List.repeat(Digit(9), 15).concat([Times, Digit(1), Digit(0), Digit(0), Digit(0), Digit(0), Digit(0), SetMemory])
+	press(large.concat([Plus, ReadMemory, Equals])) == "####"
+	and press(large.concat([AddToMemory, ReadMemory])) == "99999999999999900000"
 }
 
 expect press([Digit(0), Digit(0), Digit(7)]) == "7"

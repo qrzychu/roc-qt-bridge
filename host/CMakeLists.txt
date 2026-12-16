@@ -177,7 +177,7 @@ foreach(lib IN LISTS DEV_SYSTEM_LIBS)
 endforeach()
 add_custom_command(TARGET shim POST_BUILD ${DEV_COPY_COMMANDS} VERBATIM)
 
-add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/DocsProbe.cpp src/DocsProbe.h src/UiScript.cpp src/UiScript.h src/UiDialogs.cpp src/UiDialogs.h src/TestServer.cpp src/TestServer.h ${HOST_SOURCES})
+add_executable(roc_qt_dev src/dev_main.cpp src/dev_api.h src/UiScript.cpp src/UiScript.h src/UiDialogs.cpp src/UiDialogs.h src/TestServer.cpp src/TestServer.h ${HOST_SOURCES})
 target_include_directories(roc_qt_dev PRIVATE src)
 target_compile_definitions(roc_qt_dev PRIVATE QT_NO_KEYWORDS)
 if(MSVC)

@@ -44,7 +44,8 @@ Roc diffs the props, and only changed fields cross into Qt. See
 
 ## Requirements
 
-- Roc 0.1.0 on `PATH`.
+- The `reify` fork of Roc on `PATH`, not stock Roc (this branch; see
+  `docs/compile-time-types.md`).
 - MSVC 2022 (VS 17.x C++ tools; CMake and Ninja ship with it). The CLI finds
   it with `vswhere`.
 - Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql). Set `ROC_QT_PREFIX` to
@@ -122,7 +123,6 @@ What is in the folder:
 | --- | --- |
 | `todos.exe` | the app; no console window opens behind it |
 | `qml\`, `assets\`, `schema.sql` | the app's own files (the last two if it has them) |
-| `roc.types.json` | the app's Roc types: slot methods and typed rows in QML |
 | `*.dll` | Qt, what Qt needs, and the MSVC runtime |
 | `qt\plugins\`, `qt\qml\` | Qt's plugins and QML modules |
 | `qt.conf` | where those two are, relative to the exe |
@@ -273,11 +273,9 @@ The tools can't check slot names in `send("...")` (use the slot methods), the
 arguments of slot methods, signal payloads, or the row fields behind `model.` in
 a delegate (use `modelData`, see below).
 
-The slot methods and row types come from the app's Roc types, which roc-qt reads
-with `roc docs` on every build and saves in `build/roc.types.json`. It has to be
-next to the exe; `package` puts it there. Objects have to be written as `qt_todos = QtObject.create(todos, ...)`,
-with `todos = QtObject.address(Todos)`, at the top level of `main.roc` for this; others only have `send`. Plain
-`roc build` doesn't update the file.
+The slot methods and row types come from the app's Roc types, which the platform
+gets from the compiler (`Code.ty_of`). That needs the `reify` fork of Roc
+(`docs/compile-time-types.md`).
 
 ## UI tests
 
@@ -350,9 +348,6 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   ```qml
   required property todo modelData   // modelData.title, modelData.done
   ```
-
-  Without `build/roc.types.json` the fields come from the first row, and a list
-  that can start empty needs `QtObject.with_example`.
 - **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
   `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or

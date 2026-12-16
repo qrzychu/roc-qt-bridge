@@ -13,7 +13,7 @@ Bridge := [].{
 	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
 	## values type them), the declared signals, the writable props, and
 	## `send(...)` invokables.
-	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec), many : Bool, example : List(QtValue.Node) }
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec), many : Bool, types : Str, example : List(QtValue.Node) }
 
 	Invoked : {
 		qapp : Box(Bridge.App),
@@ -36,6 +36,7 @@ Bridge := [].{
 					signals: entity.signals,
 					writes: entity.writes,
 					many: entity.many,
+					types: entity.types,
 					example: (entity.example)({}),
 				},
 			),

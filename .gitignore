@@ -9,9 +9,6 @@ build/
 **/platform/targets/
 **/platform/targets-dev/
 
-# Copies made while reading an app's types (deleted right after)
-roc_qt_probe_*.roc
-
 # Databases created by the running apps
 *.sqlite
 *.sqlite-journal

@@ -134,11 +134,6 @@ int packageCheck(int argc, char **argv)
         } else {
             g_problems.append("the app didn't start");
         }
-        if (host.typesFound())
-            say(QString("types:    %1 found").arg(Host::TypeInfoFile));
-        else
-            g_problems.append(QString("%1 isn't next to the exe: QML has no slot methods or typed rows")
-                                  .arg(Host::TypeInfoFile));
     }
 
     if (QSqlDatabase::isDriverAvailable("QSQLITE"))

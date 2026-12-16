@@ -306,6 +306,7 @@ Host::Described Host::describe()
         ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, o.example, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
         roc::incref(roc::listAllocation(o.example));
+        info.types = ObjectTypes::fromJson(QJsonDocument::fromJson(roc::strToBytes(o.types)).object());
         const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
         for (size_t s = 0; s < o.signals.length; ++s) {
             const QByteArray tag = roc::strToBytes(signalSpecs[s].name);
@@ -328,6 +329,7 @@ Host::Described Host::describe()
             roc::strDecref(w.slot);
         });
         roc::strDecref(o.uri);
+        roc::strDecref(o.types);
     });
     return result;
 }
@@ -587,21 +589,13 @@ bool Host::findQml(const QString &path)
     return !m_qmlFile.isEmpty();
 }
 
-// The type information next to the executable (a built app), or in the
-// project's build folder (dev).
+// Row type names are settled across all objects; then what the types say is
+// added to what the app declared itself.
 void Host::addTypes(Described &described)
 {
     QHash<QString, ObjectTypes> types;
-    m_typesFound = false;
-    for (const QDir &dir : {QDir(QCoreApplication::applicationDirPath()), QDir(m_projectDir.filePath("build"))}) {
-        QFile file(dir.filePath(TypeInfoFile));
-        if (!file.open(QIODevice::ReadOnly))
-            continue;
-        for (const QJsonValue &object : QJsonDocument::fromJson(file.readAll())["objects"].toArray())
-            types.insert(object["object"].toString(), ObjectTypes::fromJson(object.toObject()));
-        m_typesFound = true;
-        break;
-    }
+    for (const ObjectInfo &info : std::as_const(described.objects))
+        types.insert(info.name, info.types);
     resolveRowNames(types);
     for (ObjectInfo &info : described.objects) {
         info.types = types.value(info.name);

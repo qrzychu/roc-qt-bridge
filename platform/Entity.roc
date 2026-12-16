@@ -28,6 +28,11 @@ Entity := {
 	## `QtObject.registration_many`.
 	many : Bool,
 
+	## The slot, signal and prop types as JSON, from the types alone
+	## (`QtTypes`): every slot and signal with its payload types, and the row
+	## types of lists even when they are empty.
+	types : Str,
+
 	## The public props of an example state (`QtObject.with_example`), for the
 	## row types of lists that are empty; `[]` without one.
 	example : {} -> List(QtValue.Node),

@@ -298,7 +298,7 @@ types_file = |target| "${target.dir}\\build\\roc.qmltypes"
 
 types! = |settings, target| {
 	_ = build_dev!(settings, target, "dev")?
-	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--docs", target.main, "--types-only"])?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only"])?
 	check_exit(status, "writing the QML types")?
 	Stdout.line!("Wrote ${types_file(target)}")?
 	Ok({})
@@ -309,7 +309,7 @@ types! = |settings, target| {
 ## can describe the Roc objects and knows which QML the app loads.
 check_qml! = |settings, target| {
 	_ = build_dev!(settings, target, "dev")?
-	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--docs", target.main, "--types-only", "--check", check_command(settings)])?
+	status = launch_dev!(settings, target, ["--app", dev_dll(target), "--types-only", "--check", check_command(settings)])?
 	if status == Exited(problems_exit) Err(Problems) else check_exit(status, "checking the QML")
 }
 
@@ -321,7 +321,7 @@ problems_exit = 3
 check_command = |{ qt, root }|
 	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml", "-I", our_modules(root)])
 
-dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)]
+dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)]
 
 ## Run UI tests (host/src/UiScript.h) in the dev host, which then shows no
 ## window. Hot reload works in it, so a test can cover that too.
@@ -958,8 +958,6 @@ package! = |settings, target, flags| {
 	qt = settings.qt
 	check_qml!(settings, target)?
 	build!(settings, target, "speed")?
-	types = "${target.dir}\\build\\roc.types.json"
-	if !exists!(types) return Err(NotFound("roc.types.json", "${target.dir}\\build"))
 	needs = needs!(settings, target, options)?
 
 	out = "${target.dir}\\build\\package\\${target.name}"
@@ -975,7 +973,6 @@ package! = |settings, target, flags| {
 		set = Cmd.new(OsStr.from_str(needs.tools.editbin)).args(["/NOLOGO", "/SUBSYSTEM:WINDOWS", OsStr.from_str(exe)]).run!()?
 		if set.status != Exited(0) return Err(ChildFailed("editbin /SUBSYSTEM:WINDOWS: ${set.stdout_utf8_lossy()}", Str.inspect(set.status)))
 	}
-	copy!(types, "${out}\\roc.types.json")?
 	Path.copy_dir!(Path.utf8(needs.qml.dir), Path.utf8("${out}\\${needs.qml.folder}"))?
 	if exists!("${target.dir}\\schema.sql") copy!("${target.dir}\\schema.sql", "${out}\\schema.sql")?
 	if exists!("${target.dir}\\assets") Path.copy_dir!(Path.utf8("${target.dir}\\assets"), Path.utf8("${out}\\assets"))?

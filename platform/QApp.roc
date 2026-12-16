@@ -56,6 +56,7 @@ QApp(err, _handler) := {
 		signals: registration.signals,
 		writes: registration.writes,
 		many: registration.many,
+		types: registration.types,
 		example: registration.example,
 		snapshot: registration.snapshot,
 		restore: |nodes| (registration.restore)(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),

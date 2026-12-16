@@ -1,5 +1,6 @@
 import Entity
 import Logger
+import QtTypes
 import QtValue
 import Slots
 
@@ -26,6 +27,9 @@ QtObject(state, props, msg, signal, err) := {
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
 	examples : List(state),
+
+	## The slot, signal and prop types as JSON (`QtTypes`); `init` fills it in.
+	types : Str,
 	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), err),
 	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
 }.{
@@ -106,6 +110,9 @@ QtObject(state, props, msg, signal, err) := {
 		## Whether this is a group of objects; see `registration_many`.
 		many : Bool,
 
+		## The slot, signal and prop types as JSON, from the types alone (`QtTypes`).
+		types : Str,
+
 		## The public props of the `with_example` state; `[]` without one.
 		example : {} -> List(QtValue.Node),
 		invoke! : List(QtValue.Node) => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), unhandled : List(err) },
@@ -154,6 +161,7 @@ QtObject(state, props, msg, signal, err) := {
 		signal_specs: [],
 		write_specs: [],
 		examples: [],
+		types: "",
 		run!: |_, message| Err(BadMessage(QtValue.render(message))),
 		on_error!: |_, e| Err(e),
 	}
@@ -169,6 +177,7 @@ QtObject(state, props, msg, signal, err) := {
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
+		types: builder.types,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
@@ -196,6 +205,7 @@ QtObject(state, props, msg, signal, err) := {
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
+		types: builder.types,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
@@ -286,14 +296,31 @@ QtObject(state, props, msg, signal, err) := {
 	## into the new build.
 	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
-	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
+	init = |builder, QtSingleton(initial)| QtObject.registration(builder.with_types(), initial)
 
 	## The objects a group (`create_many`) starts with. Like a list that can be
 	## empty, a group that starts empty needs `with_example` for QML to know the
 	## type of its objects.
 	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
-	init_many = |builder, initial| QtObject.registration_many(builder, initial)
+	init_many = |builder, initial| QtObject.registration_many(builder.with_types(), initial)
+
+	## The compiler describes the types where the app calls `init`, which fixes
+	## them: no value of any of them is needed.
+	with_types : QtObject(state, props, msg, signal, err) -> QtObject(state, props, msg, signal, err)
+	with_types = |builder| {
+		slots_proxy : Code.Proxy(msg)
+		slots_proxy = Code.proxy()
+		signals_proxy : Code.Proxy(signal)
+		signals_proxy = Code.proxy()
+		props_proxy : Code.Proxy(props)
+		props_proxy = Code.proxy()
+		types = QtTypes.describe(
+			builder.object,
+			{ slots: Code.ty_of(slots_proxy), signals: Code.ty_of(signals_proxy), props: Code.ty_of(props_proxy) },
+		)
+		{ ..builder, types }
+	}
 
 	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
 		where [props.QtValue.Encodable([])]
@@ -317,6 +344,7 @@ QtObject(state, props, msg, signal, err) := {
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.False,
+		types: builder.types,
 		example: |{}| builder.example_properties(),
 		snapshot: |{}| QtValue.encode(state),
 		restore: |nodes| {
@@ -383,6 +411,7 @@ QtObject(state, props, msg, signal, err) := {
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.True,
+		types: builder.types,
 		example: |{}| builder.example_properties(),
 		snapshot: |{}| QtObject.by_id(members, |member| QtValue.encode(member.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),

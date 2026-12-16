@@ -77,3 +77,21 @@ the lambda uses the lambda's argument, the argument gets only the fields the hel
 ```
 
 Without the `where` it compiles. So `with_public_props` has none, and `init` asks for it instead.
+
+## Before updating Roc: messages would no longer be checked
+
+Since the Roc nightly of 2026-11-30, a top-level constant is polymorphic if its type is still open.
+`todos = QtObject.address(Todos)` is one: its message type is only known from how `todos` is used. With that
+nightly, `slots.send!(todos, Typo)` compiles and nothing warns about it. Examples whose handler doesn't use all
+of a message stop compiling, because the type of the unused part stays open. Roc 0.1.0 doesn't have this.
+
+- [ ] In `platform/QtObject.roc`, ask for something of the message type in `address` and `group`, which keeps
+      the constant from becoming polymorphic:
+      `where [tag.QtValue.Encodable([]), msg.QtValue.Encodable([])]`.
+      All examples still pass `roc check` with Roc 0.1.0, so this can be done before the update.
+- [ ] The state given to `slots.create!` has the same problem. Adding `state.QtValue.Encodable([])` to `group`
+      should fix it, but with the `reify` fork that made the todos app mix up strings in dev builds. Try it
+      again with the new Roc, and run `roc-qt ui-test examples/todos`.
+- [ ] A constant like `initial` is also polymorphic then. With the fork, the compiler crashed on `files` and
+      `terminal-workspace` until it was written as `initial : Model`, and a test in `http` needed number types
+      (`200.U16`).

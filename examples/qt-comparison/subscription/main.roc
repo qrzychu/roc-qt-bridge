@@ -35,9 +35,11 @@ base_price = |country|
 		Finland => 80
 	}
 
-price = |model| discount(model.duration) * months(model.duration) * base_price(model.country)
+price = |{ country, duration, .. }| discount(duration) * months(duration) * base_price(country)
 
-is_valid = |model| model.country != NoCountry and model.age > 12
+price_per_month = |model| price(model) / months(model.duration)
+
+is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
 qt_subscription = QtObject.create(subscription, "/subscription")
 	.with_public_props(
@@ -45,7 +47,7 @@ qt_subscription = QtObject.create(subscription, "/subscription")
 			country: model.country,
 			duration: model.duration,
 			age: model.age,
-			price_per_month: price(model) / months(model.duration),
+			price_per_month: price_per_month(model),
 			valid: is_valid(model),
 		},
 	)
@@ -70,9 +72,10 @@ main = |{}|
 		)
 		.run()
 
-expect price({ country: Germany, duration: Quarterly, age: 13 }) == 216
-expect price({ country: Norway, duration: Yearly, age: 13 }) == 720
+expect price({ country: Germany, duration: Quarterly }) == 216
+expect price({ country: Norway, duration: Yearly }) == 720
 expect price(initial) == 0
-expect is_valid({ country: Norway, duration: Monthly, age: 13 })
-expect !is_valid({ country: Norway, duration: Monthly, age: 12 })
-expect !is_valid({ ..initial, age: 40 })
+expect price_per_month({ country: Norway, duration: Yearly }) == 60
+expect is_valid({ country: Norway, age: 13 })
+expect !is_valid({ country: Norway, age: 12 })
+expect !is_valid({ country: NoCountry, age: 40 })

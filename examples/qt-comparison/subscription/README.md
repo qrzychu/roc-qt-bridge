@@ -11,7 +11,7 @@ and the same technique, bindable properties, behind QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 84 lines | 55 |
-| Roc | 55 lines | 54 |
+| Roc | 56 lines | 54 |
 
 Both versions pass `tests/subscription.scm`.
 
@@ -26,7 +26,7 @@ m_valid.setBinding([this] { return m_country != Country::None && m_age > 12; });
 In Roc a rule is a function of the state, and the platform compares the results:
 
 ```roc
-is_valid = |model| model.country != NoCountry and model.age > 12
+is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 ```
 
 ## To be fair

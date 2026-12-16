@@ -206,10 +206,10 @@ facts to check, not legal advice.
 
 ## Linux
 
-Works on Linux x64 with glibc, in the dev container (Debian 13, Qt 6.8.2, GCC 14):
-building an app, `roc test`, and UI tests including hot reload. The calculator,
-contact list, subscription and todos examples pass their UI tests there. No app has
-been shown in a real window on Linux yet.
+Works on Linux x64 with glibc, in the dev container (Debian 13, GCC 14, and the
+same Qt 6.8.3 from conda-forge as on Windows): building an app, `roc test`, and UI tests
+including hot reload. The examples pass their UI tests there, except where the next list
+says otherwise. No app has been shown in a real window on Linux yet.
 
 In VS Code, with the Dev Containers extension: "Reopen in Container". With Docker
 alone, in PowerShell in this folder:
@@ -234,9 +234,11 @@ volume until you push it with git or copy it out.
 Missing:
 
 - The other commands: `cli/roc-qt.roc` only knows Windows paths and MSVC.
-- The Fluent style: Debian's Qt doesn't have `QtQuick.Controls.FluentWinUI3`, so the
-  apps in `examples/native-windows-apps-comparison` build but don't start. They need a
-  Qt from elsewhere. `examples/roc-and-cpp` needs Qt Graphs, which isn't in the image.
+- `Pty` and `Devices` are only written for Windows. On Linux `Pty.start!` and
+  `Devices.open!` answer `Failed` with "not available on Linux yet", so `terminal-workspace`
+  starts, but can't run a shell. `Devices.watch!` finds nothing, and `Telemetry.watch!`
+  sends nothing; both log a warning. `WindowFrame` does nothing, as on Windows 10.
+- The clipboard doesn't say which app something was copied from.
 - Seeing the app. Not tried, but with Docker Desktop on WSL 2 this should
   show it on the Windows desktop through WSLg: add
   `-v /run/desktop/mnt/host/wslg/.X11-unix:/tmp/.X11-unix -e DISPLAY=:0 -e QT_QUICK_BACKEND=software`
@@ -245,7 +247,9 @@ Missing:
 How it links: Roc's linker (lld) adds nothing by itself, so `x64glibc` in
 `platform/main.roc` lists the C startup files, `libhost.a`, the app and each shared
 library. The host's CMake build copies them into `platform/targets/x64glibc`. The app then
-needs the same Qt 6 and a glibc at least as new on the computer it runs on.
+needs the same Qt 6 and a glibc at least as new on the computer it runs on. Qt isn't in a
+system folder here, so `roc-qt run` sets `LD_LIBRARY_PATH`. The exact Qt packages are in
+`.devcontainer/qt.lock`.
 
 ## Editor support
 

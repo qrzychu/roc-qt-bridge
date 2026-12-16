@@ -47,6 +47,7 @@ public:
     struct ReloadResult
     {
         bool stateKept = false;   // every object restored its snapshot
+        bool newFields = false;   // ... with the initial values of fields the old state didn't have
         bool qmlReloaded = false; // objects changed shape (or reloadQml was asked)
     };
     // Replace the running app with `api`'s, keeping the state if it parses.

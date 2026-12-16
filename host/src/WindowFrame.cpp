@@ -5,6 +5,10 @@
 #include <QLibrary>
 #include <QWindow>
 
+#ifndef Q_OS_WIN
+#define __stdcall // nothing is called there, see below
+#endif
+
 namespace {
 
 // From dwmapi.h. The library is loaded by name, so that apps don't link to it.

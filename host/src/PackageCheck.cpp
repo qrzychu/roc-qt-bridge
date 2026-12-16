@@ -68,6 +68,7 @@ void loadEveryDll(const QDir &folder, bool everyFolder)
     say(QString("DLLs:     %1 load").arg(loaded));
 #else
     Q_UNUSED(folder);
+    Q_UNUSED(everyFolder);
 #endif
 }
 
@@ -89,8 +90,10 @@ int packageCheck(int argc, char **argv)
 {
     // Without a window, whatever the environment says.
     qputenv("QT_QPA_PLATFORM", "offscreen");
+#ifdef Q_OS_WIN
     if (!qEnvironmentVariableIsSet("QT_QPA_FONTDIR"))
         qputenv("QT_QPA_FONTDIR", qgetenv("SystemRoot") + "\\Fonts");
+#endif
     // Leave nothing behind: no compiled QML in the user's cache folder.
     qputenv("QML_DISABLE_DISK_CACHE", "1");
     qInstallMessageHandler(onMessage);
@@ -136,8 +139,12 @@ int packageCheck(int argc, char **argv)
     if (QSqlDatabase::isDriverAvailable("QSQLITE"))
         say("SQLite:   Qt lists the driver");
     else
-        g_problems.append("Qt doesn't find the SQLite driver (sqldrivers\\qsqlite.dll)");
+        g_problems.append("Qt doesn't find the SQLite driver (the plugin qsqlite in sqldrivers)");
+#ifdef Q_OS_WIN
     checkPlugin("platforms/qwindows.dll");
+#else
+    checkPlugin("platforms/libqxcb.so");
+#endif
     loadEveryDll(folder, packaged);
 
     for (const QString &problem : std::as_const(g_problems))

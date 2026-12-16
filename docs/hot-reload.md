@@ -21,6 +21,10 @@ roc cli\roc-qt.roc -- dev examples\counter          # --opt=dev by default
   restores every object or none.
   - If every object keeps the same shape, only the props are re-emitted.
   - Otherwise the objects and the QML are rebuilt.
+  - If the old state doesn't parse, the host adds the fields that only the new code has, with
+    the values of the fresh object, and tries once more. An object of a group takes them from the
+    fresh one with its id, or else from the first. This only goes for fields of the state
+    itself, not for records in it.
 - Keys: Ctrl+R rebuilds Roc, F5 reloads QML, and Ctrl+Shift+R exits with 82.
   On 82 the CLI rebuilds the host and the app and restarts with fresh state.
 - Roc 0.1.0 with `--opt=dev` works. The nightly miscompile described below
@@ -33,6 +37,7 @@ Tested on the counter example:
 | Step 1 → 2 | State kept; build about 1 s, swap about 42 ms |
 | QML label edit | QML reloaded in about 90 ms, state kept |
 | New public prop | Objects and QML rebuilt, state kept |
+| New field in the state | Objects and QML rebuilt, state kept; the field has its initial value |
 | State field type change (U32 → Bool) | Fresh state, logged as `FRESH STATE (...)` |
 | Compile error | Last good build keeps running; after the fix, state kept |
 | Ctrl+Shift+R | Host and app rebuilt, restarted with fresh state |

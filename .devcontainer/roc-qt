@@ -23,13 +23,16 @@ root=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)
 # Not host/build itself: that is the Windows build's, if the folder is shared.
 host_build=$root/host/build/x64glibc
 dev_host=$root/platform/targets-dev/x64glibc/roc_qt_dev
-qt_bin=$(qtpaths6 --query QT_INSTALL_BINS)
-qt_qml=$(qtpaths6 --query QT_INSTALL_QML)
+# Qt isn't in the system's folders: the dev host knows where it is, but Roc's
+# linker can't write that into an app.
+qt=${ROC_QT_PREFIX:-/opt/qt}
+qt_bin=$qt/lib/qt6/bin
+qt_qml=$qt/lib/qt6/qml
 problems_exit=3
 
 build_host() {
 	[ "${1:-}" != --clean ] || rm -rf "$host_build"
-	cmake -S "$root/host" -B "$host_build" -G Ninja -DCMAKE_BUILD_TYPE=Release
+	cmake -S "$root/host" -B "$host_build" -G Ninja -DCMAKE_BUILD_TYPE=Release "-DCMAKE_PREFIX_PATH=$qt"
 	cmake --build "$host_build" --parallel "${ROC_QT_JOBS:-$(nproc)}"
 }
 
@@ -110,7 +113,8 @@ run)
 	[ $status = 0 ] || [ $status = $problems_exit ] || exit $status
 	build_app "${2:-}"
 	cd "$dir"
-	ROC_QT_PROJECT=$dir ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1 exec "$exe"
+	LD_LIBRARY_PATH=$qt/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH} ROC_QT_PROJECT=$dir \
+		ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1 exec "$exe"
 	;;
 test)
 	[ $# -gt 0 ] || usage

@@ -72,6 +72,7 @@ platform ""
 				"libQt6Gui.so",
 				"libQt6Network.so",
 				"libQt6Qml.so",
+				"libQt6Quick.so",
 				"libQt6Sql.so",
 				"libstdc++.so.6",
 				"libm.so.6",

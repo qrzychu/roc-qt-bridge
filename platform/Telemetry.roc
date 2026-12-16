@@ -3,7 +3,8 @@ import Service
 import Slots
 
 ## What the computer is doing, measured in another thread. It only reads, and
-## needs no administrator rights.
+## needs no administrator rights. Only on Windows so far: elsewhere `watch!` logs a
+## warning, and no `Measured` comes.
 Telemetry := [].{
 	## Loads are percentages since the sample before, the cores' per logical
 	## processor. Memory is in bytes; disks and network in bytes per second, over

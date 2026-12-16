@@ -392,7 +392,8 @@ private:
         const Host::ReloadResult result = m_host.reload(*api);
         watchQml();
         qInfo("roc-qt dev: Roc reloaded in %lld ms: %s%s", static_cast<long long>(timer.elapsed()),
-              result.stateKept ? "state kept"
+              result.newFields ? "state kept, new fields have their initial values"
+              : result.stateKept ? "state kept"
                                : "FRESH STATE (an object's state doesn't parse into its new state type)",
               result.qmlReloaded ? ", objects changed shape so they and the QML were rebuilt" : "");
         if (result.qmlReloaded)

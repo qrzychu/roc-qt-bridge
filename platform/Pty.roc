@@ -3,7 +3,8 @@ import Service
 import Slots
 
 ## Programs in a Windows pseudoconsole, like a shell in a terminal. They run as
-## the user, with all the rights of the user.
+## the user, with all the rights of the user. Only on Windows so far: elsewhere
+## `start!` answers `Failed`.
 ##
 ## What such a program starts ends with it: when it ends itself, with `stop!`,
 ## and with the app, also if the app crashes.

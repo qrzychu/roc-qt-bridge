@@ -17,10 +17,12 @@
     (key-press "Return")
     (expect-absent (dialog "Command Palette"))
     (expect-visible (text "Category: Graphics & Surfaces"))
+    (wait 400) ; it fades
     (key-press "Ctrl+K")
     (select (list-box "Commands") "page:appearance")
     (expect-absent (dialog "Command Palette"))
     (expect-visible (text "Category: Appearance"))
+    (wait 400)
     (key-press "Alt+D")
     (expect-visible (text "Mode: Dark"))
 

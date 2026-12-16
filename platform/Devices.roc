@@ -5,7 +5,9 @@ import Slots
 ## Serial ports and HID devices (USB devices that need no driver of their own).
 ##
 ## The part that opens and uses a device was written from the documentation of
-## the Windows API and has never been tried with hardware.
+## the Windows API and has never been tried with hardware. Only on Windows so far:
+## elsewhere `watch!` finds nothing and logs a warning, and `open!` answers
+## `Failed(Other(..))`.
 Devices := [].{
 	## `address` is what `open!` needs: `COM3`, or the path of a HID collection.
 	## A number is 0 if Windows doesn't know it; a serial port has no `usage`.

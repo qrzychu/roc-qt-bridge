@@ -9,6 +9,7 @@
 
 #include <atomic>
 
+#ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
@@ -21,12 +22,15 @@
 #include <psapi.h>
 #include <tlhelp32.h>
 #include <wrl/client.h>
+#endif
 
 namespace {
 
+constexpr int MinInterval = 250;
+
+#ifdef Q_OS_WIN
 using Microsoft::WRL::ComPtr;
 
-constexpr int MinInterval = 250;
 constexpr int MaxProcesses = 2048;
 // Rates and loads need two readings; the first time, they are this far apart.
 constexpr int FirstGap = 100;
@@ -281,6 +285,14 @@ private:
     quint64 m_at = 0, m_processesAt = 0;
     QHash<QPair<DWORD, quint64>, quint64> m_processTimes;
 };
+#else
+// Not written yet; `Sampler::start` says so.
+struct Meter
+{
+    QVariantMap system() { return {}; }
+    QVariantList processes() { return {}; }
+};
+#endif
 
 // Fixed measurements instead of real ones, for tests: the file in
 // ROC_QT_MEASUREMENTS, a list of runs, each a list of samples. Every `start`
@@ -309,6 +321,13 @@ public:
     void start(quint64 id, int interval, bool processes, const Reply &reply)
     {
         stop(id);
+#ifndef Q_OS_WIN
+        // A sample has no place for an error, and one full of zeros would be a lie.
+        if (!m_fixed) {
+            qWarning("roc-qt: Telemetry is only available on Windows; nothing is measured");
+            return;
+        }
+#endif
         auto *timer = new QTimer(this);
         m_timers.insert(id, timer);
         timer->setInterval(qMax(interval, MinInterval));

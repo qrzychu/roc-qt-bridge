@@ -52,22 +52,22 @@ The host, `build`, `test` and `ui-test` work in the dev container; see "Linux" i
         `Env.cwd!`, environment variables). Windows takes `/` too. This is most of the lines.
       - One record per system: target (`x64win`, `x64glibc`), `host.lib` or `libhost.a`, `app.dll` or
         `app.so`, `.exe` or nothing, `;` or `:` in `PATH`.
-      - Linux: no `msvc_env!` and no `qt.conf`; ask `qtpaths6 --query` for Qt's folders; its own
+      - Linux: no `msvc_env!` and no `qt.conf`; Qt in `ROC_QT_PREFIX`, and `LD_LIBRARY_PATH` to run an app; its own
         CMake folder (`host/build/x64glibc`), in case the folder is shared with Windows; and
         `QT_QPA_PLATFORM=offscreen` for `--types-only` and `--tests`, which otherwise need a display.
 - [ ] Show an app in a window, and try `dev` with one
-- [ ] The Fluent apps: a Qt that has `QtQuick.Controls.FluentWinUI3`, such as conda-forge's or the official one.
-      Without a system Qt, the app also needs an rpath or `LD_LIBRARY_PATH`; Roc's linker sets no rpath.
-- [ ] Packaging for Linux
+- [ ] `Pty` (with `forkpty`), `Devices` (termios, hidraw, udev) and `Telemetry` (`/proc`, `/sys`); see
+      `host/src/NotAvailable.cpp` and the `#else` in `Telemetry.cpp`. Their messages have no place for "not available"
+      in a list of devices or a sample, so those two only log a warning.
+- [ ] Packaging for Linux. Roc's linker sets no rpath, so the package needs one added (`patchelf`) or a script that sets
+      `LD_LIBRARY_PATH`. `PackageCheck.cpp` doesn't load every library there yet.
 - [ ] When the host uses another Qt module, add its `.so` to `x64glibc` in `platform/main.roc`, next to the
-      `.lib` for `x64win`, and its `-dev` package to `.devcontainer/Dockerfile`.
+      `.lib` for `x64win`, and its package to `.devcontainer/qt.lock` if it isn't there.
 
 ## Found while testing on Linux, the same on Windows
 
 - [ ] `roc test examples/todos/main.roc` has a failing `expect`: it wants "Already on the list", the app says
       "Already on the".
-- [ ] The UI test "hot reload keeps every object and its state" in `examples/todos` passes although the dev host says
-      FRESH STATE: what it expects is also true for a fresh app.
 
 ## Comparison apps
 

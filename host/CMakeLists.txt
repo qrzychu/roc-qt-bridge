@@ -56,9 +56,7 @@ set(HOST_SOURCES
     src/Tcp.h
     src/Telemetry.cpp
     src/Telemetry.h
-    src/Devices.cpp
     src/Devices.h
-    src/Pty.cpp
     src/Pty.h
     src/WindowFrame.cpp
     src/WindowFrame.h
@@ -85,6 +83,13 @@ set(HOST_SOURCES
     src/roc_rt.h
     src/generated/roc_platform_abi.h
 )
+
+# These are written for the Windows API. Elsewhere they only say so.
+if(WIN32)
+    list(APPEND HOST_SOURCES src/Devices.cpp src/Pty.cpp)
+else()
+    list(APPEND HOST_SOURCES src/NotAvailable.cpp)
+endif()
 
 add_library(host STATIC src/main.cpp src/PackageCheck.cpp src/PackageCheck.h src/static_app.cpp ${HOST_SOURCES})
 target_include_directories(host PRIVATE src)

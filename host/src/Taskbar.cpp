@@ -6,10 +6,12 @@
 
 #include <algorithm>
 
+#ifdef Q_OS_WIN
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
 #include <shobjidl.h>
+#endif
 
 namespace {
 
@@ -27,6 +29,7 @@ class Taskbar : public Service, public QAbstractNativeEventFilter
 public:
     Taskbar()
     {
+#ifdef Q_OS_WIN
         // Without a window there is no button.
         if (QGuiApplication::platformName() != "windows")
             return;
@@ -38,13 +41,16 @@ public:
             m_list = nullptr;
         }
         qApp->installNativeEventFilter(this);
+#endif
     }
     ~Taskbar() override
     {
         g_progress = {};
         show();
+#ifdef Q_OS_WIN
         if (m_list)
             m_list->Release();
+#endif
         if (qApp)
             qApp->removeNativeEventFilter(this);
     }
@@ -66,16 +72,20 @@ public:
 
     // The button is made after the window, and again when Explorer restarts. Until
     // then Windows ignores what it is told.
-    bool nativeEventFilter(const QByteArray &, void *message, qintptr *) override
+    bool nativeEventFilter(const QByteArray &, [[maybe_unused]] void *message, qintptr *) override
     {
+#ifdef Q_OS_WIN
         if (static_cast<MSG *>(message)->message == m_buttonCreated)
             QMetaObject::invokeMethod(qApp, [this] { show(); }, Qt::QueuedConnection);
+#endif
         return false;
     }
 
 private:
+    // Elsewhere the progress is only remembered, for tests.
     void show()
     {
+#ifdef Q_OS_WIN
         if (!m_list)
             return;
         for (QWindow *window : QGuiApplication::topLevelWindows()) {
@@ -89,10 +99,13 @@ private:
             m_list->SetProgressState(handle, state == "normal" ? TBPF_NORMAL : state == "paused" ? TBPF_PAUSED : state == "error" ? TBPF_ERROR
                                                      : state == "busy" ? TBPF_INDETERMINATE : TBPF_NOPROGRESS);
         }
+#endif
     }
 
+#ifdef Q_OS_WIN
     ITaskbarList3 *m_list = nullptr;
     UINT m_buttonCreated = 0;
+#endif
 };
 
 } // namespace

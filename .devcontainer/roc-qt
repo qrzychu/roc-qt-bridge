@@ -29,6 +29,9 @@ qt=${ROC_QT_PREFIX:-/opt/qt}
 qt_bin=$qt/lib/qt6/bin
 qt_qml=$qt/lib/qt6/qml
 problems_exit=3
+# The QML modules with C++ that the host builds (RocQt.Audio).
+our_qml=$root/platform/targets/qml
+export QML_IMPORT_PATH=$our_qml${QML_IMPORT_PATH:+:$QML_IMPORT_PATH}
 
 build_host() {
 	[ "${1:-}" != --clean ] || rm -rf "$host_build"
@@ -73,7 +76,7 @@ quoted() { printf '"%s" ' "$@"; }
 run_dev_host() {
 	local check
 	# `model` in a delegate always counts as unqualified; -W 0: any warning is a failure.
-	check=$(quoted "$qt_bin/qmllint" -W 0 --unqualified disable -I "$qt_qml")
+	check=$(quoted "$qt_bin/qmllint" -W 0 --unqualified disable -I "$qt_qml" -I "$our_qml")
 	(
 		cd "$dir"
 		export ROC_QT_PROJECT=$dir ROC_QT_TYPES=$dir/build/roc.qmltypes QT_FORCE_STDERR_LOGGING=1

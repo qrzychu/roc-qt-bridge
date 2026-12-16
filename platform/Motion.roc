@@ -3,6 +3,7 @@ import Slots
 
 ## Whether the user has turned off animations in Windows (Settings >
 ## Accessibility > Visual effects). Movement that isn't needed should stop then.
+## Elsewhere the answer is always false.
 Motion := [].{
 	## Send the object at `address` a message `MotionChanged({ id, answer })` now,
 	## and whenever the setting changes. `answer` is true if there should be

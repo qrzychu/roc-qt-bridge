@@ -11,7 +11,7 @@ Theme := [].{
 
 	all : List(Theme.Theme)
 	all = [
-		theme("default", "Windows 11 Default", rgb(0, 120, 212), "Windows 11's neutral greys with the Communication Blue accent.", windows_light, windows_dark),
+		windows,
 		theme("iris", "Iris", rgb(99, 91, 255), "Electric indigo accent paired with cool lavender-tinted Fluent surfaces.", surfaces(rgb(244, 243, 251), rgb(252, 252, 255), rgb(28, 26, 46)), surfaces(rgb(26, 25, 38), rgb(36, 35, 54), rgb(244, 243, 255))),
 		theme("forest", "Forest", rgb(16, 124, 16), "Botanical green accent over calm sage and deep pine layers.", surfaces(rgb(241, 246, 242), rgb(250, 253, 250), rgb(23, 35, 25)), surfaces(rgb(25, 34, 27), rgb(34, 46, 37), rgb(239, 248, 240))),
 		theme("amber", "Amber", rgb(202, 80, 16), "Terracotta accent on sandstone paper and espresso dark cards.", surfaces(rgb(248, 244, 239), rgb(255, 253, 249), rgb(40, 29, 22)), surfaces(rgb(35, 29, 25), rgb(48, 39, 33), rgb(250, 243, 236))),
@@ -24,8 +24,9 @@ Theme := [].{
 		theme("darkroom", "Darkroom", rgb(230, 126, 44), "Graphite and a safelight orange.", surfaces(rgb(242, 241, 239), rgb(230, 228, 225), rgb(31, 30, 29)), surfaces(rgb(24, 24, 26), rgb(35, 35, 38), rgb(232, 229, 224))),
 	]
 
+	## An unknown key gives the default theme.
 	find : Str -> Theme.Theme
-	find = |key| Theme.all.find_first(|t| t.key == key) ?? theme("default", "Windows 11 Default", rgb(0, 120, 212), "", windows_light, windows_dark)
+	find = |key| Theme.all.find_first(|t| t.key == key) ?? windows
 
 	## What the user chose on the Appearance page.
 	Choice : { mode : Str, theme : Str, backdrop : Str, density : Str, accent_title : Bool, custom_palette : Bool, custom_accent : Bool, hue : I64, border : Str, corners : Str }
@@ -158,9 +159,14 @@ surfaces = |window, card, text| { window, card, text }
 
 theme = |key, label, accent, summary, light, dark| { key, label, accent, summary, light, dark }
 
-windows_light = surfaces(rgb(243, 243, 243), rgb(251, 251, 251), rgb(27, 27, 27))
-
-windows_dark = surfaces(rgb(32, 32, 32), rgb(43, 43, 43), rgb(255, 255, 255))
+windows = theme(
+	"default",
+	"Windows 11 Default",
+	rgb(0, 120, 212),
+	"Windows 11's neutral greys with the Communication Blue accent.",
+	surfaces(rgb(243, 243, 243), rgb(251, 251, 251), rgb(27, 27, 27)),
+	surfaces(rgb(32, 32, 32), rgb(43, 43, 43), rgb(255, 255, 255)),
+)
 
 luminance : Theme.Rgb -> Dec
 luminance = |{ red, green, blue }| {

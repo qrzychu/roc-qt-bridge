@@ -22,7 +22,11 @@ connection_id = 2.U64
 allowed_hid = { vendor: 0x1209, product: 0x0001, usage_page: 0xFF00 }
 
 allowed : Devices.Device -> Bool
-allowed = |device| device.bus == Serial or (device.vendor == allowed_hid.vendor and device.product == allowed_hid.product and device.usage_page == allowed_hid.usage_page)
+allowed = |device|
+	match device.bus {
+		Serial => Bool.True
+		Hid => device.vendor == allowed_hid.vendor and device.product == allowed_hid.product and device.usage_page == allowed_hid.usage_page
+	}
 
 Target : [NoTarget, EchoDevice, Picked(Devices.Device)]
 
@@ -182,22 +186,30 @@ serial_settings = |model, port| {
 ## real one.
 simulate! = |slots, answer| slots.trigger!(DeviceAnswer({ id: connection_id, answer }))
 
+## 1.5 stop bits only go with 5 data bits, and 2 only with more.
+impossible_framing : Model -> Bool
+impossible_framing = |model|
+	match model.stops {
+		"1.5" => model.bits != "5"
+		"2" => model.bits == "5"
+		_ => Bool.False
+	}
+
 ## The state shows that it is opening; the rest comes with the answer.
 connect! = |model, slots| {
 	closed = close!(model)
 	opening = { ..closed, busy: Opening, status: "Connecting…", problem: "" }
-	impossible = model.bits == "5" and model.stops == "2" or model.bits != "5" and model.stops == "1.5"
 	match model.target {
 		NoTarget => closed
 		EchoDevice => {
-			simulate!(slots, if impossible { Failed(InvalidSettings) } else { Opened })
+			simulate!(slots, if impossible_framing(model) { Failed(InvalidSettings) } else { Opened })
 			{ ..opening, connection: Simulated(Simulation.echo) }
 		}
 		Picked(device) if !allowed(device) => { ..closed, problem: "NotGranted · Choose a serial port or a HID device that this app allows." }
 		Picked(device) if !model.real =>
 			match Simulation.open(device.address, { dtr: model.dtr, rts: model.rts }) {
 				Ok(state) => {
-					simulate!(slots, if device.bus == Serial and impossible { Failed(InvalidSettings) } else { Opened })
+					simulate!(slots, if device.bus == Serial and impossible_framing(model) { Failed(InvalidSettings) } else { Opened })
 					{ ..opening, connection: Simulated(state) }
 				}
 				Err(problem) => {
@@ -261,7 +273,10 @@ on_answer! = |model, slots, answer| {
 		Received(bytes) => {
 			status = "Received ${bytes.len().to_str()} bytes"
 			logged = { ..append(sent, "RX", bytes), status }
-			if is_get(model.busy) { { ..logged, feature: Protocol.hex(bytes) } } else { logged }
+			match model.busy {
+				Running(GetFeature(_)) => { ..logged, feature: Protocol.hex(bytes) }
+				_ => logged
+			}
 		}
 		TimedOut => { ..sent, status: if model.listening { "Listening for input…" } else { "Read timed out · Connection still open" } }
 		Failed(problem) =>
@@ -286,16 +301,9 @@ on_answer! = |model, slots, answer| {
 	}
 }
 
-is_get : Busy -> Bool
-is_get = |busy|
-	match busy {
-		Running(GetFeature(_)) => Bool.True
-		_ => Bool.False
-	}
-
 ## Bytes to send, or why they can't be.
-payload : Model -> Try(List(U8), Str)
-payload = |model| {
+command_bytes : Model -> Try(List(U8), Str)
+command_bytes = |model| {
 	parsed = if model.format == "Hex" { Protocol.parse_hex(model.payload) } else { Protocol.parse_ascii(model.payload) }
 	match parsed {
 		Ok(bytes) => Ok(bytes)
@@ -331,20 +339,42 @@ describe_target = |target|
 			}
 	}
 
+## A device as the list shows it.
+device_row = |device| {
+	address: device.address,
+	bus: match device.bus {
+		Serial => "COM"
+		Hid => "HID"
+	},
+	name: if device.name.is_empty() { device.address } else { device.name },
+	ids: if device.vendor == 0 { "" } else { "${Protocol.id(device.vendor)}:${Protocol.id(device.product)}" },
+	allowed: allowed(device),
+}
+
+connection_state : Model -> Str
+connection_state = |model|
+	if model.busy != Idle {
+		"Active"
+	} else if model.connection == Offline {
+		"Offline"
+	} else {
+		"Connected"
+	}
+
+## The selected row of the log, in full.
+detail : Model -> Str
+detail = |model|
+	match model.rows.find_first(|row| row.number == model.selected) {
+		Ok(row) => "${row.side} · ${row.hex} · ${row.ascii}"
+		Err(_) => "Send a command to see the reply here."
+	}
+
 qt_configurator = QtObject.create(configurator, "/devices")
 	.with_public_props(
 		|model| {
 			target = describe_target(model.target)
 			{
-				devices: available(model).map(
-					|device| {
-						address: device.address,
-						bus: if device.bus == Serial { "COM" } else { "HID" },
-						name: if device.name.is_empty() { device.address } else { device.name },
-						ids: if device.vendor == 0 { "" } else { "${Protocol.id(device.vendor)}:${Protocol.id(device.product)}" },
-						allowed: allowed(device),
-					},
-				),
+				devices: available(model).map(device_row),
 				simulated: Simulation.devices.map(|d| { address: d.device.address, name: d.device.name, plugged: !List.contains(model.unplugged, d.device.address) }),
 				real: model.real,
 				badge: model.badge,
@@ -357,7 +387,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 				can_connect: model.busy == Idle and model.target != NoTarget,
 				can_listen: can_listen(model) and (is_online(model) or model.listening),
 				listening: model.listening,
-				state: if model.busy != Idle { "Active" } else if model.connection == Offline { "Offline" } else { "Connected" },
+				state: connection_state(model),
 				status: model.status,
 				problem: model.problem,
 				saved: model.saved,
@@ -374,27 +404,24 @@ qt_configurator = QtObject.create(configurator, "/devices")
 				frames: model.frames,
 				rows: model.rows,
 				selected: model.selected,
-				detail: match model.rows.find_first(|row| row.number == model.selected) {
-					Ok(row) => "${row.side} · ${row.hex} · ${row.ascii}"
-					Err(_) => "Send a command to see the reply here."
-				},
+				detail: detail(model),
 			}
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot|
-			match slot {
-				SetBaud(baud) => Ok(({ ..state, baud }, []))
-				SetBits(bits) => Ok(({ ..state, bits }, []))
-				SetParity(parity) => Ok(({ ..state, parity }, []))
-				SetStops(stops) => Ok(({ ..state, stops }, []))
-				SetFlow(flow) => Ok(({ ..state, flow }, []))
-				SetDtr(dtr) => Ok(({ ..state, dtr }, []))
-				SetRts(rts) => Ok(({ ..state, rts }, []))
-				SetFormat(format) => Ok(({ ..state, format }, []))
-				SetPayload(text) => Ok(({ ..state, payload: text }, []))
-				SetFeature(feature) => Ok(({ ..state, feature }, []))
-				SetSaved(saved) => Ok(({ ..state, saved }, []))
+		|{ state, slots, .. }, slot| {
+			next = match slot {
+				SetBaud(baud) => { ..state, baud }
+				SetBits(bits) => { ..state, bits }
+				SetParity(parity) => { ..state, parity }
+				SetStops(stops) => { ..state, stops }
+				SetFlow(flow) => { ..state, flow }
+				SetDtr(dtr) => { ..state, dtr }
+				SetRts(rts) => { ..state, rts }
+				SetFormat(format) => { ..state, format }
+				SetPayload(payload) => { ..state, payload }
+				SetFeature(feature) => { ..state, feature }
+				SetSaved(saved) => { ..state, saved }
 
 				ListReal(real) => {
 					if real {
@@ -403,53 +430,65 @@ qt_configurator = QtObject.create(configurator, "/devices")
 						Devices.close!(watch_id)
 					}
 					closed = if state.connection == Offline { state } else { close!(state) }
-					Ok((with_devices(closed, { ..closed, real, found: [], target: EchoDevice }), []))
+					with_devices(closed, { ..closed, real, found: [], target: EchoDevice })
 				}
 				Refresh => {
 					if state.real {
 						Devices.refresh!(watch_id)
 					}
-					Ok(({ ..state, badge: "Ready" }, []))
+					{ ..state, badge: "Ready" }
 				}
 				DevicesFound({ answer: found, .. }) => {
-					next = with_devices(state, { ..state, found })
-					if state.connection == Real and next.connection == Offline {
+					listed = with_devices(state, { ..state, found })
+					if state.connection == Real and listed.connection == Offline {
 						Devices.close!(connection_id)
 					}
-					Ok((next, []))
+					listed
 				}
 				Plug(address, plugged) => {
 					others = state.unplugged.drop_if(|a| a == address)
-					Ok((with_devices(state, { ..state, unplugged: if plugged { others } else { others.append(address) } }), []))
+					with_devices(state, { ..state, unplugged: if plugged { others } else { others.append(address) } })
 				}
 
-				UseEcho(on) => Ok(({ ..state, target: if on { EchoDevice } else { NoTarget } }, []))
+				UseEcho(on) => { ..state, target: if on { EchoDevice } else { NoTarget } }
 				Choose(address) =>
 					match find_device(state, address) {
-						Ok(device) => Ok(({ ..state, target: Picked(device), status: device.name, problem: "" }, []))
-						Err(_) => Ok(({ ..state, problem: "No device with the path ${address} is plugged in." }, []))
+						Ok(device) => { ..state, target: Picked(device), status: device.name, problem: "" }
+						Err(_) => { ..state, problem: "No device with the path ${address} is plugged in." }
 					}
 
-				Open => Ok((connect!(state, slots), []))
-				Close => Ok((close!(state), []))
+				Open => connect!(state, slots)
+				Close => close!(state)
 				SendCommand =>
-					match payload(state) {
-						Ok(bytes) => Ok((run!(state, slots, Exchange(bytes)), []))
-						Err(problem) => Ok(({ ..state, problem }, []))
+					match command_bytes(state) {
+						Ok(bytes) => run!(state, slots, Exchange(bytes))
+						Err(problem) => { ..state, problem }
 					}
-				Receive => Ok((run!(state, slots, Read), []))
-				Listen(on) => Ok((if on { run!({ ..state, listening: Bool.True }, slots, Read) } else { { ..state, listening: Bool.False } }, []))
-				FlushOutput => Ok((run!(state, slots, Flush), []))
-				ReadFeature => Ok((feature!(state, slots, |bytes| GetFeature(bytes.first() ?? 0)), []))
-				WriteFeature => Ok((feature!(state, slots, |bytes| SetFeature(bytes)), []))
+				Receive => run!(state, slots, Read)
+				Listen(on) =>
+					if on {
+						run!({ ..state, listening: Bool.True }, slots, Read)
+					} else {
+						{ ..state, listening: Bool.False }
+					}
+				FlushOutput => run!(state, slots, Flush)
+				ReadFeature => feature!(state, slots, |bytes| GetFeature(bytes.first() ?? 0))
+				WriteFeature => feature!(state, slots, |bytes| SetFeature(bytes))
 				# One that comes late, after a device was unplugged, has nobody
 				# waiting for it.
-				DeviceAnswer({ answer, .. }) => Ok((if state.busy == Idle { state } else { on_answer!(state, slots, answer) }, []))
+				DeviceAnswer({ answer, .. }) =>
+					if state.busy == Idle {
+						state
+					} else {
+						on_answer!(state, slots, answer)
+					}
 
-				SelectRow(number) => Ok(({ ..state, selected: number }, []))
-				Clear => Ok(({ ..state, frames: 0, rows: [], selected: 0 }, []))
-				DismissProblem => Ok(({ ..state, problem: "" }, []))
-			},
+				SelectRow(number) => { ..state, selected: number }
+				Clear => { ..state, frames: 0, rows: [], selected: 0 }
+				DismissProblem => { ..state, problem: "" }
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
@@ -467,8 +506,21 @@ main = |{}|
 adapter : Devices.Device
 adapter = { address: "COM7", bus: Serial, name: "", vendor: 0, product: 0, usage_page: 0, usage: 0 }
 
-# The app never opens a HID device that isn't the allowed one.
-expect allowed(adapter) and !allowed({ ..adapter, bus: Hid }) and allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 1, usage_page: 0xFF00 })
+# The app opens any serial port, but never a HID device that isn't the allowed one.
+expect allowed(adapter)
+
+expect !allowed({ ..adapter, bus: Hid })
+
+expect !allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 2, usage_page: 0xFF00 })
+
+expect allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 1, usage_page: 0xFF00 })
+
+# 1.5 stop bits only go with 5 data bits, and 2 only with more.
+expect !impossible_framing(initial)
+
+expect impossible_framing({ ..initial, stops: "1.5" }) and !impossible_framing({ ..initial, stops: "1.5", bits: "5" })
+
+expect impossible_framing({ ..initial, stops: "2", bits: "5" }) and !impossible_framing({ ..initial, stops: "2" })
 
 # Only the newest rows are kept, but all are counted.
 expect {
@@ -483,5 +535,14 @@ expect append(initial, "TX", List.repeat(65, 40)).rows.map(|row| (row.count, row
 expect {
 	using = { ..initial, target: Picked(adapter), connection: Simulated(Simulation.echo) }
 	without = |address| with_devices(using, { ..using, unplugged: [address] })
-	without("COM7").connection == Offline and without("COM7").problem == "Disconnected · Device removed" and without("other").connection != Offline and without("other").badge == "Removed"
+	in_use = without("COM7")
+	another = without("other")
+	in_use.connection == Offline and in_use.target == NoTarget and in_use.problem == "Disconnected · Device removed" and another.connection != Offline and another.badge == "Removed"
 }
+
+# The detail line follows the selected row.
+expect detail(initial) == "Send a command to see the reply here."
+
+expect detail(append(initial, "RX", "PONG".to_utf8())) == "RX · 50 4F 4E 47 · PONG"
+
+expect command_bytes({ ..initial, format: "Hex", payload: "50 4" }) == Err("Enter complete hex pairs such as 50 49 4E 47.")

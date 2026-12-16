@@ -50,7 +50,12 @@ Simulation := [].{
 			Err(_) => Err(NotFound)
 			Ok({ recording, .. }) =>
 				match steps(recording) {
-					[Open(recorded), .. as rest] => if recorded == lines { Ok(Recording(rest)) } else { Err(Other("the recording was made with other settings for DTR and RTS")) }
+					[Open(recorded), .. as rest] =>
+						if recorded == lines {
+							Ok(Recording(rest))
+						} else {
+							Err(Other("the recording was made with other settings for DTR and RTS"))
+						}
 					all => Ok(Recording(all))
 				}
 		}

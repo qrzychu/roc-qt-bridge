@@ -8,8 +8,9 @@ computer, so small differences mean nothing.
 
 - **Memory is the same** as for C++. Qt takes nearly all of it.
 - **A call takes a few µs longer** than in C++, 17 against 14 µs for a digit in the calculator.
-- **Long lists cost more.** After a change Roc compares the whole list, where C++ only touches one row. At 1,000
-  rows that is 1.3 ms against 0.01 ms.
+- **Long lists cost more.** Only the rows that changed go to QML, but to find them Roc looks at every row, where
+  C++ touches one. Changing one of 1,000 contacts takes 0.44 ms, and 0.13 ms with `with_rows`, against 0.005 ms
+  in C++. See [Lists](#lists).
 - **An app that does nothing uses no processor time**, in both.
 
 ## Roc against C++, with the same QML
@@ -32,9 +33,7 @@ time includes what QML does with the result. Medians of five runs.
 | calculator: `12 + 34 =`, seven calls | 99 µs | 78 µs |
 | subscription: change the age | 18 µs | 14 µs |
 | subscription: change the country | 28 µs | 30 µs |
-| contactlist: change one of 11 contacts | 157 µs | 43 µs |
-| contactlist: add one, on the way to 1,000 | 468 µs | 19 µs |
-| contactlist: change one of 1,000 | 1,310 µs | 10 µs |
+| contactlist | see [Lists](#lists) | |
 | **The exe, without Qt** | 1.1 MB | 0.05 to 0.12 MB |
 
 Starting took about half a second of processor time in both. The Roc apps were a little quicker (0.41 to 0.55 s
@@ -51,12 +50,51 @@ The rest is Qt, as in C++: it tells QML, which runs its bindings and lays out th
 - **QML finds the objects as singleton types**, as it does C++'s. They used to be context properties, which Qt looks up by
   name each time, and a call took 2 to 4 times as long as now. QML files in a folder whose `qmldir` has no `import Roc`
   still get them that way.
-- For a list it grows with the list, also if one row changed. `with_computed` leaves it out when the list did *not*
-  change: typing in another field next to 10,000 rows took 8.8 ms without it and 0.1 ms with it.
-- Objects of their own (`create_many`, as in [todos](../examples/todos)) don't help with this yet: the whole group is sent.
+- For a list it grows with the list, also if one row changed: see [Lists](#lists). `with_computed` leaves it out when
+  the list did *not* change: typing in another field next to 10,000 rows took 8.8 ms without it and 0.1 ms with it.
 
 The measuring also found a slow function in the contact list itself, which copied the list once per row. Fixing it made
 a change 3 times faster. C++ code can have the same mistake, but there a list isn't copied unless you ask for it.
+
+### Lists
+
+Measured on 17 December 2026 with the contact list, built with `roc-qt build` (optimised, not packaged). The time of
+one call in µs, medians of three runs. Other work ran on the computer: single runs differed by up to a third.
+
+| | Before | Roc | Roc, `with_rows` | C++ |
+| --- | --- | --- | --- | --- |
+| **1,000 contacts** | | | | |
+| change one where it is | 1,035 | 441 | 128 | 4.5 |
+| add one | 1,130 | 347 | 120 | 23 |
+| remove one | 1,090 | 290 | 77 | 10 |
+| rename one, which sorts it in again | 1,700 | 331 | 156 | 23 |
+| change all | 2,410 | 1,810 | 1,975 | 85 |
+| **10,000 contacts** | | | | |
+| change one where it is | 10,070 | 6,320 | 2,010 | 5.3 |
+| add one | 10,670 | 6,350 | 1,090 | 133 |
+| remove one | 10,350 | 5,440 | 777 | 60 |
+| rename one, which sorts it in again | 16,200 | 5,950 | 1,770 | 157 |
+| change all | 21,430 | 22,120 | 22,550 | 210 |
+| **One of many objects** (`create_many`, [todos](../examples/todos)) | | | | |
+| edit one of 1,000 todos | 2,060 | 32 | | 3.2 |
+| edit one of 10,000 todos | 38,100 | 247 | | 3.5 |
+
+- **Before**: Roc encoded the whole list, compared it and sent it whole, and the host hashed every row. For a group it
+  sent the props of every object.
+- **Roc**: the app as it is. Roc still encodes every row, then compares the rows and sends the ones that changed.
+- **`with_rows`**: Roc compares the rows of the state with `==` and encodes only the rows that changed. About 25 ns
+  for a row. The app's own code is then what takes longest: sorting a contact in is half of the 128 µs, because Roc
+  has no order for text and the app compares bytes it has to copy first.
+- **C++**: Qt's own model. Its `set` leaves a renamed contact where it is; for "rename one" it got a `setSorted` that
+  moves the row. The C++ of the todos was written for this, with the same QML.
+- A row that comes, goes or moves is drawn at the view's next frame, in both. That time is not in these numbers.
+
+What is left grows with the list, because a Roc value doesn't change: a changed list is a new list. The app copies it,
+Roc compares it with the old one and frees the old one. Removing a contact shows what that costs, as the app does
+nothing else there: 0.08 ms for 1,000 rows and 0.8 ms for 10,000. C++ changes the one row.
+
+"Change all" is no faster than before: every row is encoded, and the host makes Qt values of all of them at once,
+which takes 1 µs for a row. C++ keeps its own strings and hands Qt only the rows on screen.
 
 ## All examples
 

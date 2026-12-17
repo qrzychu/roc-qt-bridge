@@ -26,7 +26,8 @@ Each Roc object becomes a real `QObject` (`Counter`) with:
 - `send(tag, payload)` for slots;
 - writable props for two-way bindings, through slots like `SetDraft`.
 
-Roc diffs the props, and only changed fields cross into Qt. See
+Roc diffs the props, and only changed fields cross into Qt: of a list only the
+rows that changed, and of a group of objects only the one that changed. See
 [the native boundary](docs/native-boundary.md) for what crosses and why.
 
 ## Layout
@@ -341,6 +342,18 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The second function gets the state and the key. If it reads something from the
   state that the key doesn't cover, the props go stale, and nothing warns you.
+- **long lists** (`with_rows`): any list prop sends only the rows that changed,
+  but Roc finds them by encoding all rows first. `with_rows` compares the rows
+  as they are in the state and encodes only those that changed, which is several
+  times faster for a list of a thousand rows:
+
+  ```roc
+  .with_rows(|model| model.contacts, |contacts| { items: contacts })
+  ```
+
+  The first function picks the list from the state, the second names the prop.
+  It may also make each row what QML sees (`contacts.map(...)`), but only row
+  by row: it gets just the rows that changed, so it can't sort, filter or count.
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:

@@ -5,7 +5,7 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocListModel   QAbstractListModel per List prop, row diffing
+   RocListModel   QAbstractListModel per List prop; takes the rows that changed
    Host           objects ↔ entity index, invoke, post queue, reload
    QtValue        nodes ↔ Qt values (in place, no JSON)
    runtime.cpp    roc_alloc & co, hosted functions (Host.post!, SQLite, ...)
@@ -41,10 +41,19 @@
    never re-enters Roc. The slot's error handlers run too.
 4. Roc re-projects the props and diffs them against the old props
    (`QtValue.changed_fields`). It returns the new app box, only the changed
-   fields as `Field(index)` + value, and the signals as tags.
-5. The host stores each changed value. A list prop goes to its model, which
-   diffs rows. The host then emits `<field>Changed()` and the signals, in
-   order.
+   fields as `Field(index)` + value, and the signals as tags. Of a list it
+   returns only the rows that changed, as splices: "from row 7 on, 1 row goes
+   and these 2 come". Of a group (`create_many`) it returns only the object
+   that changed, was created or was removed.
+5. The host stores each changed value. The rows of a list go to its model,
+   which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just
+   them, so the other delegates and the view's position stay. The host then
+   emits `<field>Changed()` and the signals, in order.
+
+Roc compares the rows after encoding them (`with_public_props`,
+`with_computed`), which takes time for every row of the list, or before, with
+`==` on the rows of the state (`with_rows`), and then encodes only the rows
+that changed. See [performance.md](performance.md).
 
 Writing a writable prop (`Todos.draft = text`) takes the same path. The
 WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls

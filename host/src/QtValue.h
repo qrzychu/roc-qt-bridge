@@ -8,6 +8,7 @@
 //   List  item... End
 //   Record (Field text, value)... End
 //   Tag text int=payload count, payload...
+//   Splice int=first row, Int rows that go, List new rows End   (in prop changes only)
 //
 // A tag becomes what QML would send for it: a string without payload
 // (`"CounterAtZero"`), `{ Name: payload }` with one, `{ Name: [p1, p2] }` with
@@ -32,7 +33,7 @@ using QtNode = InvokeForHostArg2;
 
 namespace qtvalue {
 
-enum Kind : uint8_t { Null = 0, Bool, Int, Float, Str, List, Record, Field, Tag, End };
+enum Kind : uint8_t { Null = 0, Bool, Int, Float, Str, List, Record, Field, Tag, End, Splice };
 
 struct Nodes
 {

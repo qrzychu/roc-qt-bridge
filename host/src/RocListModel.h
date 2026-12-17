@@ -6,16 +6,20 @@
 // - rows of anything else: `modelData`
 // - `count` and `get(i)` for JS
 //
-// Roc sends the whole list when the prop changed (it diffs per prop). The
-// model hashes each row's nodes in place, keeps the unchanged prefix and
-// suffix, and converts only the rows in between, emitting dataChanged /
-// rowsInserted / rowsRemoved for them.
+// Roc sends the rows that changed, as splices (platform/QtValue.roc,
+// `splices`): the model converts those rows and emits dataChanged /
+// rowsInserted / rowsRemoved for them, so the delegates of the other rows and
+// the view's position stay. A whole list comes at the start and after a hot
+// reload: the model then hashes each row's nodes in place, keeps the unchanged
+// rows in front and at the end, and replaces the rows in between.
 #pragma once
 
 #include <QAbstractListModel>
 #include <QByteArray>
 #include <QList>
 #include <QVariant>
+
+#include <vector>
 
 #include "QtValue.h"
 #include "RowType.h"
@@ -40,7 +44,8 @@ public:
     // The whole row (what `modelData` is in a delegate).
     Q_INVOKABLE QVariant get(int row) const;
 
-    // The list value at `pos` (a List node); `pos` moves past it.
+    // The whole list at `pos` (a List node), or a change to its rows (a Splice
+    // node); `pos` moves past it.
     void update(const qtvalue::Nodes &nodes, size_t &pos);
 
     // Fix the roles and the row type before the first row arrives.
@@ -65,7 +70,17 @@ private:
         QVariantList fields; // role values, in the row type's order
     };
 
+    struct Span
+    {
+        size_t begin, end;
+        quint64 hash;
+    };
     Row makeRow(const qtvalue::Nodes &nodes, size_t begin, size_t end, quint64 hash) const;
+    // The rows of the list at `pos`; `pos` moves past it.
+    static std::vector<Span> rowsAt(const qtvalue::Nodes &nodes, size_t &pos);
+    void splice(const qtvalue::Nodes &nodes, size_t &pos);
+    // `removed` rows from `first` on make way for `added` rows.
+    void replaceRows(int first, int removed, const qtvalue::Nodes &nodes, const Span *rows, int added);
 
     const QByteArray m_rowTypeName;
     const RowType *m_rowType = nullptr; // its fields are the roles

@@ -825,7 +825,7 @@ void Host::invoke(quint64 index, RocList message)
         const qtvalue::Nodes changes(result.changes), signalNodes(result.signals);
         if (RocGroup *group = m_objects[index].group.get()) {
             if (changes.count > 0)
-                group->update(changes);
+                group->apply(changes);
             group->emitSignals(signalNodes);
         } else {
             m_objects[index].object->applyChanges(changes);

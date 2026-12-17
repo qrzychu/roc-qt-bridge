@@ -30,50 +30,105 @@ QtObject(state, props, msg, signal, err) := {
 	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
 }.{
 
-	## Some of the props, for one state. `next` makes them for another state, and
-	## says whether any may be different: if not, nothing was calculated.
+	## Some of the props, for one state.
 	Part(state) := {
-		# One record.
-		nodes : List(QtValue.Node),
+		# One record. Made when asked for: at the start and for a hot reload.
+		nodes : {} -> List(QtValue.Node),
 		count : U64,
-		next : state -> { part : Part(state), changed : Bool },
+
+		# The part for another state, and what changed (see `QtValue.changed_fields`).
+		# The number is the index of this part's first prop.
+		next : state, U64 -> { part : Part(state), changes : List(QtValue.Node) },
 	}.{
 		public : (state -> props), state -> Part(state)
 			where [props.QtValue.Encodable([])]
 		public = |project, state| {
 			nodes = QtValue.encode(project(state))
-			{
-				nodes,
-				count: QtValue.field_spans(nodes).len(),
-				next: |new| { part: Part.public(project, new), changed: Bool.True },
-			}
+			Part.encoded(project, nodes, QtValue.layout(nodes))
+		}
+
+		encoded : (state -> props), List(QtValue.Node), QtValue.Layout -> Part(state)
+			where [props.QtValue.Encodable([])]
+		encoded = |project, nodes, layout| {
+			nodes: |{}| nodes,
+			count: layout.len(),
+			next: |new, first| {
+				new_nodes = QtValue.encode(project(new))
+				new_layout = QtValue.layout(new_nodes)
+				{ part: Part.encoded(project, new_nodes, new_layout), changes: QtValue.changes_between(first, nodes, layout, new_nodes, new_layout) }
+			},
 		}
 
 		computed : (state -> key), (state, key -> props), state, key -> Part(state)
 			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
 		computed = |key_of, compute, state, key| {
 			nodes = QtValue.encode(compute(state, key))
-			Part.kept(key_of, compute, key, nodes, QtValue.field_spans(nodes).len())
+			Part.kept(key_of, compute, key, nodes, QtValue.layout(nodes))
 		}
 
-		kept : (state -> key), (state, key -> props), key, List(QtValue.Node), U64 -> Part(state)
+		kept : (state -> key), (state, key -> props), key, List(QtValue.Node), QtValue.Layout -> Part(state)
 			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
-		kept = |key_of, compute, key, nodes, count| {
-			nodes,
-			count,
-			next: |new| {
+		kept = |key_of, compute, key, nodes, layout| {
+			nodes: |{}| nodes,
+			count: layout.len(),
+			next: |new, first| {
 				new_key = key_of(new)
 				if new_key == key {
-					{ part: Part.kept(key_of, compute, key, nodes, count), changed: Bool.False }
+					{ part: Part.kept(key_of, compute, key, nodes, layout), changes: [] }
 				} else {
-					{ part: Part.computed(key_of, compute, new, new_key), changed: Bool.True }
+					new_nodes = QtValue.encode(compute(new, new_key))
+					new_layout = QtValue.layout(new_nodes)
+					{ part: Part.kept(key_of, compute, new_key, new_nodes, new_layout), changes: QtValue.changes_between(first, nodes, layout, new_nodes, new_layout) }
 				}
 			},
 		}
 
+		## A list whose rows are compared as they are in the state, before anything
+		## is encoded: only the rows that changed are.
+		rows : (state -> List(row)), (List(row) -> props), state -> Part(state)
+			where [row.is_eq : row, row -> Bool, props.QtValue.Encodable([])]
+		rows = |list_of, wrap, state| Part.rows_of(list_of, wrap, list_of(state), QtValue.layout(QtValue.encode(wrap([]))).len())
+
+		rows_of : (state -> List(row)), (List(row) -> props), List(row), U64 -> Part(state)
+			where [row.is_eq : row, row -> Bool, props.QtValue.Encodable([])]
+		rows_of = |list_of, wrap, list, count| {
+			nodes: |{}| QtValue.encode(wrap(list)),
+			count,
+			next: |state, first| {
+				new = list_of(state)
+				splices = QtValue.splices(list.len(), new.len(), |i, j, len| list.sublist({ start: i, len }) == new.sublist({ start: j, len }))
+				{ part: Part.rows_of(list_of, wrap, new, count), changes: Part.row_changes(wrap, new, first, splices) }
+			},
+		}
+
+		## The splices with their rows. If `wrap` makes anything but one list with a
+		## row for each row it gets, all it makes of the whole list is sent.
+		row_changes : (List(row) -> props), List(row), U64, List(QtValue.Splice) -> List(QtValue.Node)
+			where [props.QtValue.Encodable([])]
+		row_changes = |wrap, new, first, splices| {
+			done = splices.fold_until(
+				Ok([]),
+				|so_far, splice| {
+					nodes = QtValue.encode(wrap(new.sublist({ start: splice.from, len: splice.count })))
+					match (so_far, QtValue.layout(nodes)) {
+						(Ok(changes), [only]) if only.rows.len() == splice.count + 1 =>
+							Continue(Ok(changes.concat(QtValue.splice_start(first, splice)).append_sublist(nodes, { start: only.start, len: only.len })))
+						_ => Break(Err(NotRows))
+					}
+				},
+			)
+			match done {
+				Ok(changes) => changes
+				Err(NotRows) => {
+					nodes = QtValue.encode(wrap(new))
+					QtValue.all_fields(first, nodes, QtValue.layout(nodes))
+				}
+			}
+		}
+
 		## All parts as one record.
 		merge : List(Part(state)) -> List(QtValue.Node)
-		merge = |parts| parts.fold([QtValue.record_start], |nodes, part| nodes.concat(part.nodes.drop_first(1).drop_last(1))).append(QtValue.end)
+		merge = |parts| parts.fold([QtValue.record_start], |nodes, part| nodes.concat((part.nodes)({}).drop_first(1).drop_last(1))).append(QtValue.end)
 
 		## The parts for a new state, and the changed props with their indexes.
 		advance : List(Part(state)), state -> { parts : List(Part(state)), changes : List(QtValue.Node) }
@@ -81,11 +136,11 @@ QtObject(state, props, msg, signal, err) := {
 			done = parts.fold(
 				{ parts: [], changes: [], first: 0 },
 				|so_far, part| {
-					{ part: new, changed } = (part.next)(state)
+					next = (part.next)(state, so_far.first)
 					{
-						parts: so_far.parts.append(new),
-						changes: if changed { so_far.changes.concat(QtValue.changed_fields_from(so_far.first, part.nodes, new.nodes)) } else { so_far.changes },
-						first: so_far.first + new.count,
+						parts: so_far.parts.append(next.part),
+						changes: if so_far.changes.is_empty() { next.changes } else { so_far.changes.concat(next.changes) },
+						first: so_far.first + part.count,
 					}
 				},
 			)
@@ -193,6 +248,33 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), compute(state, key_of(state))),
 		parts: builder.makers().append(|state| Part.computed(key_of, compute, state, key_of(state))),
+		signal_specs: builder.signal_specs,
+		write_specs: builder.write_specs,
+		examples: builder.examples,
+		run!: builder.run!,
+		on_error!: builder.on_error!,
+	}
+
+	## A list prop of which only the rows that changed are encoded and sent:
+	##
+	##     .with_rows(|model| model.contacts, |contacts| { items: contacts })
+	##
+	## The first function picks the list from the state. Its rows are compared with
+	## `==` as they are, which takes a few ns for a row, so a change to one of 10,000
+	## rows costs little. The second function names the prop and may make each row
+	## what QML sees, row by row:
+	##
+	##     |todos| { items: todos.map(|todo| { title: todo.title, done: todo.done }) }
+	##
+	## It gets only the rows that changed, so it must not sort, filter or count
+	## them, and has to return this one list. Use it after `with_public_props`.
+	with_rows : QtObject(state, props, msg, signal, err), (state -> List(row)), (List(row) -> more) -> QtObject(state, (props, more), msg, signal, err)
+		where [props.QtValue.Encodable([]), row.is_eq : row, row -> Bool, more.QtValue.Encodable([])]
+	with_rows = |builder, list_of, wrap| {
+		object: builder.object,
+		uri: builder.uri,
+		public: |state| ((builder.public)(state), wrap(list_of(state))),
+		parts: builder.makers().append(|state| Part.rows(list_of, wrap, state)),
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
@@ -367,6 +449,9 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	## - `properties` is `List (Int id, Record props)... End`
 	## - messages are `At id message`, `Create id state` or `Remove id`
+	## - `changes` are about one object: `Changed`, its id and its changed props
+	##   as for a single object; `Created`, its id and its props; or `Removed`
+	##   and its id
 	## - the signals of a call come after the id of the object that sent them
 	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
@@ -388,27 +473,25 @@ QtObject(state, props, msg, signal, err) := {
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {
 			same = { registration: QtObject.registered_many(builder, members), changes: [], signals: [], unhandled: [] }
-			# All of the group goes: the host compares it object by object.
-			changed = |now| {
-				new = QtObject.registered_many(builder, now)
-				{ ..same, registration: new, changes: (new.properties)({}) }
-			}
 			head = message.first() ?? QtValue.null
 			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()
+			about = |what| [QtValue.tag(what, 0), QtValue.int(id.to_i64_wrap())]
 			body = message.drop_first(2)
 			match members.find_first(|member| member.id == id) {
 				Ok(member) =>
 					if head.text == "At" {
 						result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, member.state, body)
 						next = Part.advance(member.parts, result.state)
-						now = members.map(|m| if m.id == id { { id, state: result.state, parts: next.parts } } else { m })
+						row = members.find_first_index(|m| m.id == id) ?? 0
+						now = members.set(row, { id, state: result.state, parts: next.parts }) ?? members
 						{
-							..if next.changes.is_empty() { { ..same, registration: QtObject.registered_many(builder, now) } } else { changed(now) },
+							registration: QtObject.registered_many(builder, now),
+							changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
 							signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
 							unhandled: result.unhandled,
 						}
 					} else if head.text == "Remove" {
-						changed(members.drop_if(|m| m.id == id))
+						{ ..same, registration: QtObject.registered_many(builder, members.drop_if(|m| m.id == id)), changes: about("Removed") }
 					} else {
 						same
 					}
@@ -417,7 +500,10 @@ QtObject(state, props, msg, signal, err) := {
 						parsed : Try(state, [InvalidQtValue])
 						parsed = QtValue.parse(body)
 						match parsed {
-							Ok(state) => changed(members.append({ id, state, parts: builder.parts_of(state) }))
+							Ok(state) => {
+								parts = builder.parts_of(state)
+								{ ..same, registration: QtObject.registered_many(builder, members.append({ id, state, parts })), changes: about("Created").concat(Part.merge(parts)) }
+							}
 							Err(_) => same
 						}
 					} else {
@@ -467,7 +553,7 @@ test_changes = |state| QtObject.Part.advance(test_parts(test_start), state).chan
 expect QtValue.render(QtObject.Part.merge(test_parts(test_start))) == "{\"draft\":\"\",\"count\":2,\"total\":\"3 kg\"}"
 
 # Same key: kept, although the result would be different now.
-expect test_changes({ ..test_start, unit: "g" }) == []
+expect test_changes({ ..test_start, unit: "g" }).is_empty()
 
 # Only the changed part, and its fields count on from the part before.
 expect test_changes({ ..test_start, draft: "a" }) == [QtValue.node(QtValue.kind_field, "", 0)].concat(QtValue.encode("a"))
@@ -477,5 +563,41 @@ expect test_changes({ ..test_start, items: [1, 3] }) == [QtValue.node(QtValue.ki
 # The new result is what the next change is compared with.
 expect {
 	later = QtObject.Part.advance(test_parts(test_start), { ..test_start, items: [4] })
-	QtValue.render(QtObject.Part.merge(later.parts)) == "{\"draft\":\"\",\"count\":1,\"total\":\"4 kg\"}" and QtObject.Part.advance(later.parts, { ..test_start, items: [4] }).changes == []
+	QtValue.render(QtObject.Part.merge(later.parts)) == "{\"draft\":\"\",\"count\":1,\"total\":\"4 kg\"}" and QtObject.Part.advance(later.parts, { ..test_start, items: [4] }).changes.is_empty()
+}
+
+# `with_rows`: only the rows that changed, as the rows QML sees.
+test_todos_of : { todos : List({ id : U64, title : Str }) } -> List({ id : U64, title : Str })
+test_todos_of = |model| model.todos
+
+test_shown : List({ id : U64, title : Str }) -> { items : List({ title : Str }) }
+test_shown = |todos| { items: todos.map(|todo| { title: todo.title }) }
+
+test_rows_part = |todos| QtObject.Part.rows(test_todos_of, test_shown, { todos: todos })
+
+test_todos = [{ id: 1.U64, title: "a" }, { id: 2, title: "b" }, { id: 3, title: "c" }]
+
+expect QtValue.render((test_rows_part(test_todos).nodes)({})) == "{\"items\":[{\"title\":\"a\"},{\"title\":\"b\"},{\"title\":\"c\"}]}"
+
+expect ((test_rows_part(test_todos).next)({ todos: test_todos }, 0)).changes.is_empty()
+
+expect {
+	next = (test_rows_part(test_todos).next)({ todos: [{ id: 1, title: "A" }, { id: 2, title: "b" }, { id: 3, title: "C" }] }, 5)
+	next.changes
+	== QtValue.splice_start(5, { at: 0, remove: 1, from: 0, count: 1 })
+		.concat(QtValue.encode([{ title: "A" }]))
+		.concat(QtValue.splice_start(5, { at: 2, remove: 1, from: 2, count: 1 }))
+		.concat(QtValue.encode([{ title: "C" }]))
+	and QtValue.render((next.part.nodes)({})) == "{\"items\":[{\"title\":\"A\"},{\"title\":\"b\"},{\"title\":\"C\"}]}"
+}
+
+# A function that doesn't keep to rows still shows the right thing: all of it goes.
+expect {
+	titles_of : { todos : List(Str) } -> List(Str)
+	titles_of = |model| model.todos
+	counted : List(Str) -> { count : U64, items : List(Str) }
+	counted = |todos| { items: todos, count: todos.len() }
+	part = QtObject.Part.rows(titles_of, counted, { todos: ["a", "b"] })
+	(part.next)({ todos: ["a", "b", "c"] }, 0).changes
+	== [QtValue.node(QtValue.kind_field, "", 0), QtValue.int(3), QtValue.node(QtValue.kind_field, "", 1)].concat(QtValue.encode(["a", "b", "c"]))
 }

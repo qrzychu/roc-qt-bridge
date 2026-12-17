@@ -75,7 +75,8 @@ public:
     const QList<SlotSpec> &slotMethods() const { return m_slotMethods; }
 
     // Apply Roc's changes: `Field(index)` nodes, each followed by the new
-    // value. Emits `<field>Changed()` for each, after storing all.
+    // value, or for a list by a change to its rows (RocListModel::update).
+    // Emits `<field>Changed()` for each, after storing all.
     void applyChanges(const qtvalue::Nodes &changes);
 
     // Take over the props that differ from these (an object of a group).

@@ -18,10 +18,11 @@
 ## | Field  | a record field name        | `text`; in prop changes `int` is the field index |
 ## | Tag    | a tag                      | `text` name, `int` payload count; payloads follow |
 ## | End    | closes a List or Record    |                           |
+## | Splice | rows of a list prop change | `int`: the first row; see `splices` |
 ##
 ## A node is `{ kind : U8, text : Str, int : I64 }`, 40 bytes in C. Floats
 ## travel as bits so that encoded values compare with `==`, which is how the
-## platform diffs props before anything reaches the host.
+## platform diffs props before anything reaches the host: see `changed_fields`.
 ##
 ## `Counter(Save)` is `[Tag "Counter" 1, Tag "Save" 0]`;
 ## `{ count: 1, dirty: true }` is `[Record, Field "count", Int 1, Field "dirty", Bool 1, End]`.
@@ -61,6 +62,9 @@ QtValue := [].{
 
 	kind_end : U8
 	kind_end = 9
+
+	kind_splice : U8
+	kind_splice = 10
 
 	node : U8, Str, I64 -> Node
 	node = |kind, text, payload| { kind, text, int: payload }
@@ -133,59 +137,192 @@ QtValue := [].{
 		if parsed.rest.pos == nodes.len() Ok(parsed.value) else Err(InvalidQtValue)
 	}
 
-	## Where each top-level field value of an encoded record sits.
-	field_spans : List(Node) -> List({ start : U64, len : U64 })
-	field_spans = |nodes| QtValue.field_spans_from(nodes, 1, [])
+	## Where the value of each top-level field of an encoded record sits. For a
+	## list, `rows` says where each row starts, and last where the list's `End` is;
+	## it is empty for any other value.
+	Layout : List({ start : U64, len : U64, rows : List(U64) })
 
-	field_spans_from : List(Node), U64, List({ start : U64, len : U64 }) -> List({ start : U64, len : U64 })
-	field_spans_from = |nodes, pos, spans|
-		match nodes.get(pos) {
-			Ok(n) if n.kind == QtValue.kind_field => {
-				start = pos + 1
+	layout : List(Node) -> Layout
+	layout = |nodes| {
+		var $pos = 1
+		var $fields = []
+		while QtValue.kind_at(nodes, $pos) == QtValue.kind_field {
+			start = $pos + 1
+			if QtValue.kind_at(nodes, start) == QtValue.kind_list {
+				var $rows = []
+				var $row = start + 1
+				while $row < nodes.len() and QtValue.kind_at(nodes, $row) != QtValue.kind_end {
+					$rows = $rows.append($row)
+					$row = QtValue.skip_value(nodes, $row)
+				}
+				$fields = $fields.append({ start, len: $row + 1 - start, rows: $rows.append($row) })
+				$pos = $row + 1
+			} else {
 				after = QtValue.skip_value(nodes, start)
-				QtValue.field_spans_from(nodes, after, spans.append({ start, len: after - start }))
+				$fields = $fields.append({ start, len: after - start, rows: [] })
+				$pos = after
 			}
-			_ => spans
 		}
+		$fields
+	}
+
+	kind_at : List(Node), U64 -> U8
+	kind_at = |nodes, pos|
+		match nodes.get(pos) {
+			Ok(n) => n.kind
+			Err(OutOfBounds) => QtValue.kind_null
+		}
+
+	## One change to the rows of a list: `remove` rows from row `at` on go, and the
+	## `count` new rows from row `from` of the new list on take their place.
+	Splice : { at : U64, remove : U64, from : U64, count : U64 }
+
+	## How a list of `old` rows becomes one of `new` rows: splices to make in this
+	## order. `same(i, j, count)` says whether `count` old rows from row `i` on equal
+	## the new rows from row `j` on.
+	##
+	## Rows that stay in front and at the end are left alone. Between them it finds
+	## rows that changed where they are, and one row that went from one end of the
+	## others to the other end (a row that was sorted in again). Anything else
+	## replaces all rows in between.
+	splices : U64, U64, (U64, U64, U64 -> Bool) -> List(Splice)
+	splices = |old, new, same| {
+		shorter = if old < new { old } else { new }
+		prefix = QtValue.run_length(shorter, |at, count| same(at, at, count))
+		suffix = QtValue.run_length(shorter - prefix, |at, count| same(old - at - count, new - at - count, count))
+		old_mid = old - prefix - suffix
+		new_mid = new - prefix - suffix
+		if old_mid == 0 and new_mid == 0 {
+			[]
+		} else if old_mid == new_mid and old_mid > 1 {
+			last = prefix + old_mid - 1
+			if same(prefix + 1, prefix, old_mid - 1) {
+				# The first of them left, and a row came after the others.
+				[{ at: prefix, remove: 1, from: prefix, count: 0 }, { at: last, remove: 0, from: last, count: 1 }]
+			} else if same(prefix, prefix + 1, old_mid - 1) {
+				# The last of them left, and a row came before the others.
+				[{ at: last, remove: 1, from: last, count: 0 }, { at: prefix, remove: 0, from: prefix, count: 1 }]
+			} else {
+				QtValue.changed_runs(prefix, last + 1, |at, count| same(at, at, count))
+			}
+		} else {
+			[{ at: prefix, remove: old_mid, from: prefix, count: new_mid }]
+		}
+	}
+
+	## How many rows at a time are compared where most are the same: one call for
+	## them all takes far less than one for each.
+	stride : U64
+	stride = 32
+
+	## How many rows from the first on are the same, of `limit` rows.
+	## `same_from(at, count)` says it for `count` rows from row `at` on.
+	run_length : U64, (U64, U64 -> Bool) -> U64
+	run_length = |limit, same_from| {
+		var $rows = 0
+		while $rows + QtValue.stride <= limit and same_from($rows, QtValue.stride) {
+			$rows = $rows + QtValue.stride
+		}
+		while $rows < limit and same_from($rows, 1) {
+			$rows = $rows + 1
+		}
+		$rows
+	}
+
+	## A splice for each run of rows from `start` up to `stop` that differ from the
+	## rows at the same place.
+	changed_runs : U64, U64, (U64, U64 -> Bool) -> List(Splice)
+	changed_runs = |start, stop, same_from| {
+		var $runs = []
+		var $i = start
+		while $i < stop {
+			if $i + QtValue.stride <= stop and same_from($i, QtValue.stride) {
+				$i = $i + QtValue.stride
+			} else if same_from($i, 1) {
+				$i = $i + 1
+			} else {
+				first = $i
+				$i = $i + 1
+				while $i < stop and !same_from($i, 1) {
+					$i = $i + 1
+				}
+				$runs = $runs.append({ at: first, remove: $i - first, from: first, count: $i - first })
+			}
+		}
+		$runs
+	}
+
+	## What comes before the new rows of a splice of prop `index`: the rows follow
+	## as a list.
+	splice_start : U64, Splice -> List(Node)
+	splice_start = |index, splice| [
+		QtValue.node(QtValue.kind_field, "", index.to_i64_wrap()),
+		QtValue.node(QtValue.kind_splice, "", splice.at.to_i64_wrap()),
+		QtValue.int(splice.remove.to_i64_wrap()),
+	]
 
 	## The fields of `after` whose values differ from `before` (two encodings
 	## of the same record type), as `Field` nodes whose `int` is the field's
 	## index, each followed by its new value. Unchanged fields don't cross the
 	## boundary at all; the host never compares or converts them.
+	##
+	## Of a list only the rows that changed cross: a `Field`, a `Splice` whose
+	## `int` is the first row, an `Int` with the number of rows that go, and the
+	## new rows as a list. A list can have several, in the order to make them.
 	changed_fields : List(Node), List(Node) -> List(Node)
-	changed_fields = |before, after| QtValue.changed_fields_from(0, before, after)
+	changed_fields = |before, after| QtValue.changes_between(0, before, QtValue.layout(before), after, QtValue.layout(after))
 
-	## The same for a record whose first field has the index `first`.
-	changed_fields_from : U64, List(Node), List(Node) -> List(Node)
-	changed_fields_from = |first, before, after| {
-		old_spans = QtValue.field_spans(before)
-		new_spans = QtValue.field_spans(after)
-		if old_spans.len() != new_spans.len() {
+	## The same with the layouts at hand, for a record whose first field has the
+	## index `first`.
+	changes_between : U64, List(Node), Layout, List(Node), Layout -> List(Node)
+	changes_between = |first, before, old_layout, after, new_layout| {
+		if old_layout.len() != new_layout.len() {
 			# Not two encodings of one record type: send every field.
-			QtValue.all_fields(first, after, new_spans)
-		} else {
-			new_spans.fold_with_index(
-				[],
-				|changes, span, index| {
-					same = match old_spans.get(index) {
-						Ok(old) => before.sublist(old) == after.sublist(span)
-						Err(OutOfBounds) => Bool.False
-					}
-					if same {
-						changes
-					} else {
-						changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).concat(after.sublist(span))
-					}
-				},
-			)
+			return QtValue.all_fields(first, after, new_layout)
 		}
+		new_layout.fold_with_index(
+			[],
+			|changes, new, index|
+				match old_layout.get(index) {
+					Err(OutOfBounds) => changes
+					Ok(old) =>
+						if !old.rows.is_empty() and !new.rows.is_empty() {
+							QtValue.splices(old.rows.len() - 1, new.rows.len() - 1, |i, j, count| QtValue.same_rows(before, old.rows, i, after, new.rows, j, count)).fold(
+								changes,
+								|so_far, splice| {
+									start = new.rows.get(splice.from) ?? 0
+									stop = new.rows.get(splice.from + splice.count) ?? start
+									so_far
+										.concat(QtValue.splice_start(first + index, splice))
+										.append(QtValue.list_start)
+										.append_sublist(after, { start, len: stop - start })
+										.append(QtValue.end)
+								},
+							)
+						} else if before.sublist({ start: old.start, len: old.len }) == after.sublist({ start: new.start, len: new.len }) {
+							changes
+						} else {
+							changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(after, { start: new.start, len: new.len })
+						}
+				},
+		)
 	}
 
-	all_fields : U64, List(Node), List({ start : U64, len : U64 }) -> List(Node)
-	all_fields = |first, nodes, spans|
-		spans.fold_with_index(
+	## Whether `count` rows from row `i` of one list on equal those from row `j` of
+	## another on; see `Layout`.
+	same_rows : List(Node), List(U64), U64, List(Node), List(U64), U64, U64 -> Bool
+	same_rows = |before, old_rows, i, after, new_rows, j, count|
+		match (old_rows.get(i), old_rows.get(i + count), new_rows.get(j), new_rows.get(j + count)) {
+			(Ok(old), Ok(old_end), Ok(new), Ok(new_end)) =>
+				old_end - old == new_end - new and before.sublist({ start: old, len: old_end - old }) == after.sublist({ start: new, len: new_end - new })
+			_ => Bool.False
+		}
+
+	all_fields : U64, List(Node), Layout -> List(Node)
+	all_fields = |first, nodes, fields|
+		fields.fold_with_index(
 			[],
-			|changes, span, index| changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).concat(nodes.sublist(span)),
+			|changes, value, index| changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(nodes, { start: value.start, len: value.len }),
 		)
 
 	## JSON-like text for one value, for logs, error messages and tests only:
@@ -257,36 +394,38 @@ QtValue := [].{
 
 	## Position after the value starting at `pos`.
 	skip_value : List(Node), U64 -> U64
-	skip_value = |nodes, pos|
-		match nodes.get(pos) {
-			Err(OutOfBounds) => pos
-			Ok(n) =>
-				if n.kind == QtValue.kind_list or n.kind == QtValue.kind_record {
-					QtValue.skip_seq(nodes, pos + 1)
-				} else if n.kind == QtValue.kind_tag {
-					QtValue.skip_n(nodes, pos + 1, n.int.to_u64_wrap())
-				} else {
-					pos + 1
+	skip_value = |nodes, pos| {
+		var $pos = pos
+		# Lists and records that are open, and the values still to pass outside them:
+		# the payloads of a tag follow it.
+		var $open = 0.U64
+		var $left = 1.I64
+		while $left > 0 {
+			match nodes.get($pos) {
+				Err(OutOfBounds) => {
+					return $pos
 				}
-		}
-
-	skip_seq : List(Node), U64 -> U64
-	skip_seq = |nodes, pos|
-		match nodes.get(pos) {
-			Err(OutOfBounds) => pos
-			Ok(n) =>
-				if n.kind == QtValue.kind_end {
-					pos + 1
-				} else if n.kind == QtValue.kind_field {
-					QtValue.skip_seq(nodes, pos + 1)
-				} else {
-					QtValue.skip_seq(nodes, QtValue.skip_value(nodes, pos))
+				Ok(n) => {
+					$pos = $pos + 1
+					if n.kind == QtValue.kind_list or n.kind == QtValue.kind_record {
+						$open = $open + 1
+					} else if $open > 0 {
+						if n.kind == QtValue.kind_end {
+							$open = $open - 1
+							if $open == 0 {
+								$left = $left - 1
+							}
+						}
+					} else if n.kind == QtValue.kind_tag and n.int > 0 {
+						$left = $left + n.int - 1
+					} else {
+						$left = $left - 1
+					}
 				}
+			}
 		}
-
-	skip_n : List(Node), U64, U64 -> U64
-	skip_n = |nodes, pos, count|
-		if count == 0 pos else QtValue.skip_n(nodes, QtValue.skip_value(nodes, pos), count - 1)
+		$pos
+	}
 
 	## Parser position: an index into the nodes, so parsing never copies them.
 	Cursor : { nodes : List(Node), pos : U64 }
@@ -695,7 +834,8 @@ expect {
 	parsed.is_err()
 }
 
-# Only changed fields cross, tagged with their index.
+# Only changed fields cross, tagged with their index, and of a list only the
+# rows that changed: here no row goes, and one comes as row 1.
 expect {
 	before = QtValue.encode({ count: 1.I32, dirty: Bool.True, items: ["a"] })
 	after = QtValue.encode({ count: 2.I32, dirty: Bool.True, items: ["a", "b"] })
@@ -705,11 +845,19 @@ expect {
 		QtValue.node(QtValue.kind_field, "", 0),
 		QtValue.int(2),
 		QtValue.node(QtValue.kind_field, "", 2),
+		QtValue.node(QtValue.kind_splice, "", 1),
+		QtValue.int(0),
 		QtValue.list_start,
-		QtValue.str("a"),
 		QtValue.str("b"),
 		QtValue.end,
 	]
+}
+
+# A value that stops being a list, or becomes one, goes whole.
+expect {
+	before = [QtValue.record_start, QtValue.field("x"), QtValue.int(1), QtValue.end]
+	after = [QtValue.record_start, QtValue.field("x"), QtValue.list_start, QtValue.int(1), QtValue.end, QtValue.end]
+	QtValue.changed_fields(before, after) == [QtValue.node(QtValue.kind_field, "", 0), QtValue.list_start, QtValue.int(1), QtValue.end]
 }
 
 expect {
@@ -745,4 +893,72 @@ expect {
 	parsed : Try(Dec, _)
 	parsed = QtValue.parse([QtValue.float(0.1)])
 	parsed == Ok(0.1)
+}
+
+# Rows can be anything: here records with a list and a tag with payloads in them.
+expect {
+	row = |name, tags| { name, tags, state: if tags.is_empty() { Idle } else { Busy(tags.len(), "x") } }
+	before = QtValue.encode({ rows: [row("a", []), row("b", ["t"]), row("c", [])] })
+	after = QtValue.encode({ rows: [row("a", []), row("b", ["t", "u"]), row("c", [])] })
+	QtValue.changed_fields(before, after) == QtValue.splice_start(0, { at: 1, remove: 1, from: 1, count: 1 }).concat(QtValue.encode([row("b", ["t", "u"])]))
+}
+
+expect QtValue.skip_value(QtValue.encode((Busy(2.U64, ["x"]), 1.U64)), 1) == 6
+
+expect QtValue.layout(QtValue.encode({ a: 1.U8, rows: ["x", "y"], none: [].map(|x| x + 1.U8) })) == [{ start: 2, len: 1, rows: [] }, { start: 4, len: 2, rows: [5] }, { start: 7, len: 4, rows: [8, 9, 10] }]
+
+test_splices = |old, new| QtValue.splices(old.len(), new.len(), |i, j, count| old.sublist({ start: i, len: count }) == new.sublist({ start: j, len: count }))
+
+# What the host does with them.
+test_spliced = |old, new|
+	test_splices(old, new).fold(
+		old,
+		|rows, splice| rows.take_first(splice.at).concat(new.sublist({ start: splice.from, len: splice.count })).concat(rows.drop_first(splice.at + splice.remove)),
+	)
+
+test_rows = ["a", "b", "c", "d", "e", "f"]
+
+expect test_splices(test_rows, test_rows) == []
+
+# One row changed, came or went.
+expect test_splices(test_rows, ["a", "b", "C", "d", "e", "f"]) == [{ at: 2, remove: 1, from: 2, count: 1 }]
+expect test_splices(test_rows, ["a", "b", "x", "c", "d", "e", "f"]) == [{ at: 2, remove: 0, from: 2, count: 1 }]
+expect test_splices(test_rows, ["a", "b", "c", "d", "e", "f", "g"]) == [{ at: 6, remove: 0, from: 6, count: 1 }]
+expect test_splices(test_rows, ["b", "c", "d", "e", "f"]) == [{ at: 0, remove: 1, from: 0, count: 0 }]
+expect test_splices(test_rows, []) == [{ at: 0, remove: 6, from: 0, count: 0 }]
+expect test_splices([], test_rows) == [{ at: 0, remove: 0, from: 0, count: 6 }]
+
+# A row that was sorted in again further down or up, changed or not: the rows
+# it passed are left alone.
+expect test_splices(test_rows, ["a", "c", "d", "e", "B", "f"]) == [{ at: 1, remove: 1, from: 1, count: 0 }, { at: 4, remove: 0, from: 4, count: 1 }]
+expect test_splices(test_rows, ["a", "e", "b", "c", "d", "f"]) == [{ at: 4, remove: 1, from: 4, count: 0 }, { at: 1, remove: 0, from: 1, count: 1 }]
+
+# Rows that changed here and there.
+expect test_splices(test_rows, ["A", "b", "c", "D", "E", "f"]) == [{ at: 0, remove: 1, from: 0, count: 1 }, { at: 3, remove: 2, from: 3, count: 2 }]
+
+# Anything else: all rows between the ones that stay.
+expect test_splices(test_rows, ["a", "x", "y", "f"]) == [{ at: 1, remove: 4, from: 1, count: 2 }]
+
+expect
+	[
+		["a", "b", "C", "d", "e", "f"],
+		["a", "c", "d", "e", "B", "f"],
+		["a", "e", "b", "c", "d", "f"],
+		["A", "b", "c", "D", "E", "f"],
+		["a", "x", "y", "f"],
+		["f", "e", "d", "c", "b", "a"],
+		["a", "a", "a"],
+		["b", "a"],
+		[],
+	].all(|new| test_spliced(test_rows, new) == new and test_spliced(new, test_rows) == test_rows)
+
+# Long lists are compared many rows at a time.
+expect {
+	old = List.repeat("row", 100).concat(["a", "b"]).concat(List.repeat("row", 100))
+	new = List.repeat("row", 100).concat(["b", "A"]).concat(List.repeat("row", 100))
+	changed = List.repeat("row", 70).append("x").concat(List.repeat("row", 29)).concat(["a", "b"]).concat(List.repeat("row", 99)).append("y")
+	test_splices(old, new) == [{ at: 100, remove: 1, from: 100, count: 0 }, { at: 101, remove: 0, from: 101, count: 1 }]
+	and test_splices(old, changed) == [{ at: 70, remove: 1, from: 70, count: 1 }, { at: 201, remove: 1, from: 201, count: 1 }]
+	and test_spliced(old, new) == new
+	and test_spliced(old, changed) == changed
 }

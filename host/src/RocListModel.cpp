@@ -77,8 +77,25 @@ RocListModel::Row RocListModel::makeRow(const qtvalue::Nodes &nodes, size_t begi
     return row;
 }
 
+std::vector<RocListModel::Span> RocListModel::rowsAt(const qtvalue::Nodes &nodes, size_t &pos)
+{
+    std::vector<Span> rows;
+    size_t p = pos + 1;
+    while (p < nodes.count && nodes[p].kind != qtvalue::End) {
+        const size_t end = qtvalue::skip(nodes, p);
+        rows.push_back({p, end, qtvalue::hash(nodes, p, end)});
+        p = end;
+    }
+    pos = p + 1;
+    return rows;
+}
+
 void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
 {
+    if (pos < nodes.count && nodes[pos].kind == qtvalue::Splice) {
+        splice(nodes, pos);
+        return;
+    }
     if (pos >= nodes.count || nodes[pos].kind != qtvalue::List) {
         qWarning("roc-qt: list prop isn't a list");
         pos = qtvalue::skip(nodes, pos);
@@ -86,19 +103,7 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
     }
 
     const size_t listStart = pos;
-    struct Span
-    {
-        size_t begin, end;
-        quint64 hash;
-    };
-    std::vector<Span> spans;
-    size_t p = pos + 1;
-    while (p < nodes.count && nodes[p].kind != qtvalue::End) {
-        const size_t end = qtvalue::skip(nodes, p);
-        spans.push_back({p, end, qtvalue::hash(nodes, p, end)});
-        p = end;
-    }
-    pos = p + 1;
+    const std::vector<Span> spans = rowsAt(nodes, pos);
 
     const int oldCount = count();
     const int newCount = static_cast<int>(spans.size());
@@ -129,34 +134,54 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
            && m_rows[oldCount - 1 - suffix].hash == spans[newCount - 1 - suffix].hash)
         ++suffix;
 
-    const int oldMiddle = oldCount - prefix - suffix;
-    const int newMiddle = newCount - prefix - suffix;
-    const int common = qMin(oldMiddle, newMiddle);
+    replaceRows(prefix, oldCount - prefix - suffix, nodes, spans.data() + prefix, newCount - prefix - suffix);
+}
 
-    for (int i = 0; i < common; ++i) {
-        const Span &s = spans[prefix + i];
-        m_rows[prefix + i] = makeRow(nodes, s.begin, s.end, s.hash);
+// `Splice first`, `Int removed`, `List row... End`.
+void RocListModel::splice(const qtvalue::Nodes &nodes, size_t &pos)
+{
+    const qint64 first = nodes[pos].int_field;
+    const qint64 removed = pos + 1 < nodes.count && nodes[pos + 1].kind == qtvalue::Int ? nodes[pos + 1].int_field : -1;
+    pos += 2;
+    if (first < 0 || removed < 0 || first + removed > count() || pos >= nodes.count || nodes[pos].kind != qtvalue::List) {
+        // What follows can't be trusted either.
+        qWarning("roc-qt: a change to the rows of a list doesn't fit the list");
+        pos = nodes.count;
+        return;
     }
-    if (common > 0)
-        Q_EMIT dataChanged(index(prefix), index(prefix + common - 1));
+    if (count() == 0) {
+        update(nodes, pos); // the first rows, which settle the row type
+        return;
+    }
+    const std::vector<Span> rows = rowsAt(nodes, pos);
+    replaceRows(static_cast<int>(first), static_cast<int>(removed), nodes, rows.data(), static_cast<int>(rows.size()));
+}
 
-    if (newMiddle > oldMiddle) {
-        const int first = prefix + common;
-        const int last = prefix + newMiddle - 1;
-        beginInsertRows(QModelIndex(), first, last);
-        for (int i = first; i <= last; ++i)
-            m_rows.insert(i, makeRow(nodes, spans[i].begin, spans[i].end, spans[i].hash));
+void RocListModel::replaceRows(int first, int removed, const qtvalue::Nodes &nodes, const Span *rows, int added)
+{
+    const int common = qMin(removed, added);
+    for (int i = 0; i < common; ++i)
+        m_rows[first + i] = makeRow(nodes, rows[i].begin, rows[i].end, rows[i].hash);
+    if (common > 0)
+        Q_EMIT dataChanged(index(first), index(first + common - 1));
+
+    if (added > removed) {
+        const int from = first + common;
+        const int last = first + added - 1;
+        beginInsertRows(QModelIndex(), from, last);
+        m_rows.insert(from, added - common, Row());
+        for (int i = common; i < added; ++i)
+            m_rows[first + i] = makeRow(nodes, rows[i].begin, rows[i].end, rows[i].hash);
         endInsertRows();
-    } else if (oldMiddle > newMiddle) {
-        const int first = prefix + common;
-        const int last = prefix + oldMiddle - 1;
-        beginRemoveRows(QModelIndex(), first, last);
-        m_rows.remove(first, last - first + 1);
+    } else if (removed > added) {
+        const int from = first + common;
+        beginRemoveRows(QModelIndex(), from, first + removed - 1);
+        m_rows.remove(from, removed - common);
         endRemoveRows();
     }
 
-    if (oldCount != newCount)
+    if (removed != added)
         Q_EMIT countChanged();
-    if (oldMiddle > 0 || newMiddle > 0)
+    if (removed > 0 || added > 0)
         Q_EMIT valuesChanged();
 }

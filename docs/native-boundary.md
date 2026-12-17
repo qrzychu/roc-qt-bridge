@@ -33,7 +33,8 @@ knowing about Qt.
 | --- | --- | --- |
 | Roc → Qt, startup | each object's props | one node list, read in place |
 | Roc → Qt, per call | **only the changed fields** | `Field(index)` + value. Roc diffs the projected props itself (`QtValue.changed_fields`) |
-| Roc → Qt, lists | a changed list prop | the full node list. `RocListModel` hashes rows **without converting them** and converts only the changed middle range. Views get `dataChanged`/insert/remove, not a reset |
+| Roc → Qt, lists | **only the changed rows** | splices: the first row, how many rows go, and the new rows. Roc finds them (`QtValue.splices`); `RocListModel` converts just those rows. Views get `dataChanged`/insert/remove, not a reset |
+| Roc → Qt, groups | **only the changed object** | its id, and its changed fields as above; or that it was created or removed |
 | Roc → Qt, signals | the slot's signals | tags, emitted as real Qt signals with typed arity |
 | Qt → Roc, per call | the message | `QJSValue` walked **directly** into nodes: no `QVariant` detour, no JSON |
 
@@ -91,9 +92,10 @@ In order of payoff:
    concrete type, which needs one generated platform per app (Roc's
    "platform per app" pattern) or compiler support. This is the step from
    "minimal serialization" to "none".
-3. **Keyed list diffs.** Rows are matched by position plus content hash. An
-   optional key field (`id`) would let moves become `beginMoveRows` and keep
-   delegate state across reorders.
+3. **Keyed list diffs.** Rows are matched by position and content. A row that
+   moves is removed and inserted, so its delegate is made again. An optional key
+   field (`id`) would let moves become `beginMoveRows` and keep delegate state
+   across reorders.
 4. **Batching.** Several `trigger!`ed messages could be applied before one
    notification pass.
 

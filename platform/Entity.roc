@@ -51,7 +51,9 @@ Entity := {
 		entity : Entity,
 
 		## What changed in `properties`: `Field(index)` nodes, each with its new
-		## value. For a group, all of its `properties` if any changed.
+		## value, or for a list with the rows that changed (`QtValue.changed_fields`).
+		## For a group, which object it is about comes first
+		## (`QtObject.registration_many`).
 		changes : List(QtValue.Node),
 
 		## The signals, one value after another (`CounterAtZero`, `Saved({...})`).

@@ -442,3 +442,10 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.
+
+## Licence
+
+roc-qt is under the Universal Permissive License, like Roc itself: see
+[LICENSE](LICENSE). Some examples contain code and media from other projects,
+which keep their own licences. Their READMEs and the `LICENSE-*` files next to
+them say which.

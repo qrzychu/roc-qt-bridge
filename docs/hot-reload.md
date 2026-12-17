@@ -44,7 +44,8 @@ Tested on the counter example:
 
 Limits in dev mode:
 
-- Each reload leaks one DLL and the old app state.
+- Each reload of Roc code leaves the old DLL loaded, and the old app state in memory, until the dev session ends: about
+  0.8 MB per reload for `todos`, nearly all of it the DLL. Built apps don't reload, so they aren't affected.
 - C++ changes need Ctrl+Shift+R.
 - QML-local state is lost on a QML reload.
 
@@ -309,7 +310,7 @@ snapshot → restore → snapshot round trip.
 
 ## Limitations
 
-- Leaks one DLL plus the old app box per Roc reload. Fine for a dev session.
+- The old DLL and the old app box stay in memory after each Roc reload. Fine for a dev session.
 - QML-local state is lost on a QML reload, and the window is recreated (a
   flash). A persistent window with a content `Loader` would fix both.
 - C++ host changes need a restart (Ctrl+Shift+R), which means fresh state

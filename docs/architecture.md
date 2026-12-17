@@ -4,7 +4,7 @@
  QML  ── Counter.count / Counter.send("Update", "Inc") / onSaved(payload) ──┐
                                                                            │
  C++ host (host.lib, Qt)                                                   │
-   RocObject      dynamic QObject per Roc object: typed props, signals, send
+   RocObject      QObject whose props and signals are made at run time, one per Roc object
    RocListModel   QAbstractListModel per List prop, row diffing
    Host           objects ↔ entity index, invoke, post queue, reload
    QtValue        nodes ↔ Qt values (in place, no JSON)

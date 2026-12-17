@@ -44,10 +44,20 @@ about Roc.
 
 ### Why Roc takes longer
 
-Each call becomes a message. Roc handles it, calculates the props, and compares them with the ones before, and only what
-changed goes to QML. C++ sets a variable and emits a signal.
+Mostly not because of Roc. Typing a digit in the calculator, timed inside the host on a quieter computer:
 
-- For a few props this is the 30 to 90 µs.
+| | Roc | Roc, singleton types (tried) | C++ |
+| --- | --- | --- | --- |
+| Roc: read the message, run the slot, make and compare the props | 3.3 µs | 2.9 µs | |
+| Qt: tell QML, run its bindings, lay out the text | 17 µs | 11 µs | 9 µs |
+| the rest: QML's call, making the message, C++'s own logic | 7 µs | 2 µs | 2 µs |
+| **together** | **27 µs** | **16 µs** | **11 µs** |
+
+- **Looking up the object costs the most.** The host gives objects to QML as context properties, which Qt looks up by name
+  each time: reading `Calculator.display` takes 4.1 µs, against 0.3 µs in C++. Registered as singleton types, as C++ does,
+  ours takes 0.3 µs too. That was an experiment; the host doesn't do it yet.
+- **Values are converted, but not to text.** A message and the changed props cross as a flat list of small nodes in memory,
+  because the host can't know the types of the app ([native boundary](native-boundary.md)). It is part of the 3 µs.
 - For a list it grows with the list, also if one row changed. `with_computed` leaves it out when the list did *not*
   change: typing in another field next to 10,000 rows took 8.8 ms without it and 0.1 ms with it.
 - Objects of their own (`create_many`, as in [todos](../examples/todos)) don't help with this yet: the whole group is sent.

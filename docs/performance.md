@@ -7,7 +7,8 @@ computer, so small differences mean nothing.
 ## In short
 
 - **Memory is the same** as for C++. Qt takes nearly all of it.
-- **A call into Roc costs about 30 to 90 µs more** than one into C++. A frame at 60 Hz has 16,700 µs, so nobody
+- **A call takes about 30 to 90 µs longer** than in C++, mostly because of how QML finds the object
+  ([below](#why-roc-takes-longer)). A frame at 60 Hz has 16,700 µs, so nobody
   notices it on a click or a key.
 - **Long lists cost more.** After a change Roc compares the whole list, where C++ only touches one row. At 1,000
   rows that is 1.7 ms against 0.01 ms.

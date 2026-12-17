@@ -10,6 +10,7 @@ platform ""
 		"roc_qt_invoke": invoke_for_host!,
 		"roc_qt_snapshot": snapshot_for_host,
 		"roc_qt_restore": restore_for_host,
+		"roc_qt_drop": drop_for_host,
 	}
 	hosted {
 		"roc_qt_host_post": Host.post!,
@@ -87,3 +88,7 @@ snapshot_for_host = |boxed| Bridge.snapshot(boxed)
 
 restore_for_host : Box(Bridge.App), List(Bridge.Snapshot) -> { qapp : Box(Bridge.App), restored : Bool }
 restore_for_host = |boxed, snapshots| Bridge.restore(boxed, snapshots)
+
+
+drop_for_host : Box(Bridge.App) -> {}
+drop_for_host = Bridge.drop

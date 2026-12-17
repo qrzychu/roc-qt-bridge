@@ -724,6 +724,8 @@ typedef AnonStructB1a8293604ea4c71 RestoreForHostArg1State;
 typedef AnonStruct49a24364dfa7c68d RestoreForHost;
 typedef AnonStruct854ec096b5bd41c2 RestoreForHostQapp;
 typedef Entity RestoreForHostQappEntities;
+typedef AnonStruct854ec096b5bd41c2 DropForHostArg0;
+typedef Entity DropForHostArg0Entities;
 
 // Hosted Function Infrastructure
 
@@ -961,6 +963,9 @@ extern RocList roc_qt_snapshot(AnonStruct854ec096b5bd41c2* arg0);
 
 /* Entrypoint: restore_for_host */
 extern AnonStruct49a24364dfa7c68d roc_qt_restore(AnonStruct854ec096b5bd41c2* arg0, RocList arg1);
+
+/* Entrypoint: drop_for_host */
+extern void roc_qt_drop(AnonStruct854ec096b5bd41c2* arg0);
 
 
 // HostedFunctions Registry

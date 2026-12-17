@@ -16,7 +16,7 @@
 
 // Bump when either table or the platform's host-facing types change; the exe
 // refuses a DLL built against another version.
-#define ROC_QT_DEV_API_VERSION 4u
+#define ROC_QT_DEV_API_VERSION 5u
 
 struct RocQtHostApi
 {

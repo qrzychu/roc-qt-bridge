@@ -7,11 +7,9 @@ computer, so small differences mean nothing.
 ## In short
 
 - **Memory is the same** as for C++. Qt takes nearly all of it.
-- **A call takes about 30 to 90 µs longer** than in C++, mostly because of how QML finds the object
-  ([below](#why-roc-takes-longer)). A frame at 60 Hz has 16,700 µs, so nobody
-  notices it on a click or a key.
+- **A call takes a few µs longer** than in C++, 17 against 14 µs for a digit in the calculator.
 - **Long lists cost more.** After a change Roc compares the whole list, where C++ only touches one row. At 1,000
-  rows that is 1.7 ms against 0.01 ms.
+  rows that is 1.3 ms against 0.01 ms.
 - **An app that does nothing uses no processor time**, in both.
 
 ## Roc against C++, with the same QML
@@ -22,43 +20,37 @@ time includes what QML does with the result. Medians of five runs.
 | | Roc | C++ |
 | --- | --- | --- |
 | **Memory after the start** (private) | | |
-| calculator | 25.1 MB | 25.4 MB |
-| subscription | 24.5 MB | 24.8 MB |
-| contactlist | 27.7 MB | 28.1 MB |
+| calculator | 25.1 MB | 25.6 MB |
+| subscription | 24.6 MB | 24.7 MB |
+| contactlist | 27.8 MB | 27.9 MB |
 | **Memory after the calls below** | | |
-| calculator, 55,000 calls | 26.0 MB | 25.7 MB |
-| subscription, 60,000 calls | 25.2 MB | 25.7 MB |
-| contactlist, 1,000 contacts | 33.7 MB | 32.7 MB |
+| calculator, 55,000 calls | 25.6 MB | 26.1 MB |
+| subscription, 60,000 calls | 25.3 MB | 25.5 MB |
+| contactlist, 1,000 contacts | 33.8 MB | 32.6 MB |
 | **Time of one call** | | |
-| calculator: type a digit | 41 µs | 13 µs |
-| calculator: `12 + 34 =`, seven calls | 232 µs | 74 µs |
-| subscription: change the age | 43 µs | 13 µs |
-| subscription: change the country | 120 µs | 27 µs |
-| contactlist: change one of 11 contacts | 165 µs | 30 µs |
-| contactlist: add one, on the way to 1,000 | 515 µs | 15 µs |
-| contactlist: change one of 1,000 | 1,730 µs | 10 µs |
+| calculator: type a digit | 17 µs | 14 µs |
+| calculator: `12 + 34 =`, seven calls | 99 µs | 78 µs |
+| subscription: change the age | 18 µs | 14 µs |
+| subscription: change the country | 28 µs | 30 µs |
+| contactlist: change one of 11 contacts | 157 µs | 43 µs |
+| contactlist: add one, on the way to 1,000 | 468 µs | 19 µs |
+| contactlist: change one of 1,000 | 1,310 µs | 10 µs |
 | **The exe, without Qt** | 1.1 MB | 0.05 to 0.12 MB |
 
-Starting took about half a second of processor time in both. The Roc apps were a little quicker (0.44 to 0.56 s
-against 0.50 to 0.67 s), but they ran from a package, with fewer Qt plugins to look through, so that says nothing
+Starting took about half a second of processor time in both. The Roc apps were a little quicker (0.41 to 0.55 s
+against 0.48 to 0.64 s), but they ran from a package, with fewer Qt plugins to look through, so that says nothing
 about Roc.
 
 ### Why Roc takes longer
 
-Mostly not because of Roc. Typing a digit in the calculator, timed inside the host on a quieter computer:
+For a digit in the calculator, Roc needs about 3 µs to read the message, run the slot, make the props and compare them.
+The rest is Qt, as in C++: it tells QML, which runs its bindings and lays out the text.
 
-| | Roc | Roc, singleton types (tried) | C++ |
-| --- | --- | --- | --- |
-| Roc: read the message, run the slot, make and compare the props | 3.3 µs | 2.9 µs | |
-| Qt: tell QML, run its bindings, lay out the text | 17 µs | 11 µs | 9 µs |
-| the rest: QML's call, making the message, C++'s own logic | 7 µs | 2 µs | 2 µs |
-| **together** | **27 µs** | **16 µs** | **11 µs** |
-
-- **Looking up the object costs the most.** The host gives objects to QML as context properties, which Qt looks up by name
-  each time: reading `Calculator.display` takes 4.1 µs, against 0.3 µs in C++. Registered as singleton types, as C++ does,
-  ours takes 0.3 µs too. That was an experiment; the host doesn't do it yet.
 - **Values are converted, but not to text.** A message and the changed props cross as a flat list of small nodes in memory,
   because the host can't know the types of the app ([native boundary](native-boundary.md)). It is part of the 3 µs.
+- **QML finds the objects as singleton types**, as it does C++'s. They used to be context properties, which Qt looks up by
+  name each time, and a call took 2 to 4 times as long as now. QML files in a folder whose `qmldir` has no `import Roc`
+  still get them that way.
 - For a list it grows with the list, also if one row changed. `with_computed` leaves it out when the list did *not*
   change: typing in another field next to 10,000 rows took 8.8 ms without it and 0.1 ms with it.
 - Objects of their own (`create_many`, as in [todos](../examples/todos)) don't help with this yet: the whole group is sent.

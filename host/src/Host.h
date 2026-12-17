@@ -1,5 +1,5 @@
 // The Qt side of a running Roc app: one RocObject per Roc object, exposed to
-// QML as a context property under its name (`Counter`, `Snackbar`), and the
+// QML as a singleton type of the module `Roc` under its name (`Counter`, `Snackbar`), and the
 // app box Roc threads through every call.
 //
 // A call from QML (`Counter.send("Update", "Inc")`): the JS values are walked
@@ -50,7 +50,8 @@ public:
         bool newFields = false;   // ... with the initial values of fields the old state didn't have
         bool qmlReloaded = false; // objects changed shape (or reloadQml was asked)
     };
-    // Replace the running app with `api`'s, keeping the state if it parses.
+    // Replace the running app with `api`'s, keeping the state if it parses. Nothing
+    // uses the old code afterwards: its DLL can be unloaded.
     ReloadResult reload(const RocAppApi &api, bool reloadQml = false);
 
     // Only describe `api`'s objects to the QML tools (see QmlTypes.h), without
@@ -139,6 +140,11 @@ private:
     QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
+    // A message for later. A reload copies those that wait, as their texts can be
+    // part of the old code.
+    using Waiting = std::shared_ptr<RocList>;
+    Waiting keep(RocList message);
+    RocList take(const Waiting &message);
     QString resolveQml(const QString &path, QDir &baseDir);
     bool findQml(const QString &path);
     void addTypes(Described &described);
@@ -152,8 +158,8 @@ private:
     AppBox m_app = nullptr;
     std::vector<Exposed> m_objects;
     QHash<QString, quint64> m_indexByName;
+    std::vector<Waiting> m_waiting;
     bool m_inRoc = false;
-    quint64 m_generation = 0; // bumped on reload; stale queued posts are dropped
     QString m_qmlFile;
     QDir m_projectDir;
     QSqlDatabase m_db;

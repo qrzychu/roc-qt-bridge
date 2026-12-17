@@ -50,7 +50,7 @@ ROC_QT_EXPORT const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
 {
     static const RocQtAppApi api = {
         ROC_QT_DEV_API_VERSION,
-        {roc_qt_init, roc_qt_describe, roc_qt_invoke, roc_qt_snapshot, roc_qt_restore},
+        {roc_qt_init, roc_qt_describe, roc_qt_invoke, roc_qt_snapshot, roc_qt_restore, roc_qt_drop},
     };
     if (!host || host->version != ROC_QT_DEV_API_VERSION)
         return nullptr;

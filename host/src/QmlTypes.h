@@ -1,6 +1,6 @@
 // Describes the app's Roc objects to the QML tools (qmlls, qmllint), so editors
-// complete and check `Todos.draft`. The objects only exist at runtime, as
-// context properties, so the tools can't find them on their own.
+// complete and check `Todos.draft`. The objects only exist at runtime,
+// so the tools can't find them on their own.
 //
 // Two files:
 // - the type file (`<app>/build/roc.qmltypes`): one singleton per object,

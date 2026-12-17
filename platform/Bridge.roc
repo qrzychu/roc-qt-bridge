@@ -78,6 +78,11 @@ Bridge := [].{
 	snapshot : Box(Bridge.App) -> List(Bridge.Snapshot)
 	snapshot = |boxed| Box.unbox(boxed).entities.map(|entity| { object: entity.object, state: (entity.snapshot)({}) })
 
+	## Hot reload, the last step (old build): frees the app, with all its state and
+	## functions, so that nothing points into the old build any more.
+	drop : Box(Bridge.App) -> {}
+	drop = |_| {}
+
 	## Hot reload, step 2 (new build, freshly initialised): parse the old build's
 	## snapshots into the new state types. All or nothing: if every object has a
 	## snapshot and every snapshot parses, the state survives (`restored`);

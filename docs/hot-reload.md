@@ -44,8 +44,6 @@ Tested on the counter example:
 
 Limits in dev mode:
 
-- Each reload of Roc code leaves the old DLL loaded, and the old app state in memory, until the dev session ends: about
-  0.8 MB per reload for `todos`, nearly all of it the DLL. Built apps don't reload, so they aren't affected.
 - C++ changes need Ctrl+Shift+R.
 - QML-local state is lost on a QML reload.
 
@@ -69,7 +67,7 @@ The rest of this file is the original research. It used the prototype in
 
 - **QML** reloads in place. A file watcher deletes the root window, calls
   `QQmlEngine::clearComponentCache()` and creates the root again at the same
-  geometry. The Roc objects are context properties, so they and their state
+  geometry. The Roc objects belong to the host, so they and their state
   survive. Takes about 100 ms.
 - **Roc logic** reloads in place too. The app is built as a **DLL**
   (`output: Shared` in the platform's target), and the dev host loads each new
@@ -148,14 +146,14 @@ top.
 - The exe↔DLL contract is two versioned function tables (`host/dev_api.h`):
   - The exe passes `roc_alloc`/`dealloc`/`realloc`/`dbg`/`expect_failed`/`crashed`
     and the hosted effects (`post`, `wait`, `log_error`, `sqlite_execute`).
-  - The DLL returns `init`/`describe`/`invoke`/`snapshot`/`restore`.
+  - The DLL returns `init`/`describe`/`invoke`/`snapshot`/`restore`/`drop`.
   - Allocations therefore come from one allocator, and refcounted values can
     cross generations.
 - Each build is copied to `build/loaded/app-<pid>-<n>.dll` before
   `LoadLibrary`, so the linker can overwrite `app.dll` while the session runs.
-- Old DLLs are **never unloaded**. Values may still point into them: static
-  strings, and closures in queued messages. A session leaks one DLL and one old
-  app box per reload.
+- The old DLL is **unloaded** right after the reload. Nothing points into it any more: the state was copied out, the
+  messages still waiting in the queue are copied too (their texts can be literals inside the DLL), and the old code
+  frees its own app with `drop`. Tested with 20 reloads while a message was always waiting: memory stayed the same.
 - Queued `post`s resolve their target **by name** when they run, because a
   reload can renumber the objects.
 
@@ -310,7 +308,6 @@ snapshot → restore → snapshot round trip.
 
 ## Limitations
 
-- The old DLL and the old app box stay in memory after each Roc reload. Fine for a dev session.
 - QML-local state is lost on a QML reload, and the window is recreated (a
   flash). A persistent window with a content `Loader` would fix both.
 - C++ host changes need a restart (Ctrl+Shift+R), which means fresh state

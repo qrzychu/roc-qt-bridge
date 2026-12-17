@@ -11,7 +11,7 @@
    runtime.cpp    roc_alloc & co, hosted functions (Host.post!, SQLite, ...)
                                                                            │
  Roc platform (platform/*.roc)                                             │
-   main.roc       provides init/describe/invoke/snapshot/restore           │
+   main.roc       provides init/describe/invoke/snapshot/restore/drop      │
    QApp, Entity   type-erases each QtObject into an Entity                 │
    QtObject       builder: state, props projection, slots, signals, errors │
    QtValue        the value format + derived encoder/parser                │
@@ -81,7 +81,7 @@ names anonymous records by hash and adds stable aliases
 See [hot-reload.md](hot-reload.md). The host's side is `Host::reload`:
 
 1. Snapshot every object with the old code and deep-copy the snapshots.
-2. Start the new code.
+2. The old code frees its app, messages that wait are copied, and the new code starts. The old DLL can then go.
 3. Restore all the snapshots or none.
 4. Keep the QObjects (and the loaded QML) when every object kept its shape:
    same props, same types, same signals. Otherwise rebuild them and reload

@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
+#include <QJSEngine>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -13,6 +15,7 @@
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlError>
+#include <QPointer>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -146,6 +149,24 @@ bool copyDir(const QString &from, const QString &to, const QString &skip)
             return false;
     }
     return true;
+}
+
+QHash<QString, QPointer<QObject>> &singletons()
+{
+    static QHash<QString, QPointer<QObject>> objects;
+    return objects;
+}
+
+// Makes `object` the singleton `name` of the QML module `Roc`, for engines that
+// haven't used the name yet. Types can't be taken back, so each is registered once.
+void exposeSingleton(const QString &name, QObject *object)
+{
+    const bool known = singletons().contains(name);
+    singletons()[name] = object;
+    QJSEngine::setObjectOwnership(object, QJSEngine::CppOwnership);
+    if (!known)
+        qmlRegisterSingletonType<QObject>("Roc", 1, 0, name.toUtf8().constData(),
+                                          [name](QQmlEngine *, QJSEngine *) -> QObject * { return singletons().value(name); });
 }
 
 // `At(id, message)`: for one object of a group. Takes ownership of `message`.
@@ -509,10 +530,12 @@ bool Host::loadQml()
     }
     ++m_qmlLoads;
     for (const Exposed &exposed : m_objects) {
-        if (exposed.group)
-            engine->rootContext()->setContextProperty(exposed.group->modelName(), exposed.group.get());
-        else
-            engine->rootContext()->setContextProperty(exposed.object->name(), exposed.object.get());
+        QObject *object = exposed.group ? static_cast<QObject *>(exposed.group.get()) : exposed.object.get();
+        const QString name = exposed.group ? exposed.group->modelName() : exposed.object->name();
+        exposeSingleton(name, object);
+        // For QML that doesn't see the types: in a folder without `import Roc` in
+        // its qmldir. QML looks it up by name each time, which is slow.
+        engine->rootContext()->setContextProperty(name, object);
     }
 
     QQmlComponent main(engine, QUrl::fromLocalFile(file));
@@ -674,9 +697,14 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         qtvalue::release(s.state);
     });
 
-    // 2. The new code, fresh. The old app box is dropped without freeing: its
-    //    closures belong to the old code, which may already be unloaded (a
-    //    small, dev-only leak per reload).
+    // 2. The old code frees its app, and the messages that wait get texts of
+    //    their own. Then the new code, fresh.
+    for (const Waiting &waiting : m_waiting) {
+        const RocList old = *waiting;
+        *waiting = qtvalue::toRoc(qtvalue::copy(qtvalue::Nodes(old)));
+        qtvalue::release(old);
+    }
+    m_api->drop(m_app);
     m_api = &api;
     m_app = m_api->init();
 
@@ -753,7 +781,8 @@ void Host::reloadQml()
 // queued before a hot reload reaches the reloaded object.
 void Host::post(const QString &object, RocList message, std::function<bool()> wanted)
 {
-    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, message, wanted = std::move(wanted)] {
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, waiting = keep(message), wanted = std::move(wanted)] {
+        const RocList message = take(waiting);
         if (wanted && !wanted()) {
             qtvalue::release(message);
             return;
@@ -769,11 +798,22 @@ void Host::post(const QString &object, RocList message, std::function<bool()> wa
 }
 
 // Takes ownership of `message` and passes it on to Roc.
+Host::Waiting Host::keep(RocList message)
+{
+    return m_waiting.emplace_back(std::make_shared<RocList>(message));
+}
+
+RocList Host::take(const Waiting &message)
+{
+    std::erase(m_waiting, message);
+    return *message;
+}
+
 void Host::invoke(quint64 index, RocList message)
 {
     if (m_inRoc) {
         // Only if a hosted function re-entered QML; keep Roc single-entry.
-        QTimer::singleShot(0, QCoreApplication::instance(), [this, index, message] { invoke(index, message); });
+        QTimer::singleShot(0, QCoreApplication::instance(), [this, index, waiting = keep(message)] { invoke(index, take(waiting)); });
         return;
     }
     m_inRoc = true;

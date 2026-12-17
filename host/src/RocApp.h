@@ -14,6 +14,7 @@ struct RocAppApi
     InvokeForHost (*invoke)(AppBox app, uint64_t index, RocList message);
     RocList (*snapshot)(AppBox app); // List(SnapshotForHost)
     RestoreForHost (*restore)(AppBox app, RocList snapshots);
+    void (*drop)(AppBox app); // frees it
 };
 
 // The app linked into this executable (static_app.cpp).

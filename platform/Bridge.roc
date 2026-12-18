@@ -72,7 +72,7 @@ Bridge := [].{
 				# A host bug, not an app error: the host only knows registered indices.
 				Logger.for_object("").log_error!("unknown object index ${index.to_str()}")
 				{
-					qapp: Box.box({ qml, entities: [] }),
+					qapp: Box.box({ qml, entities }),
 					changes: [],
 					signals: [],
 				}
@@ -84,7 +84,7 @@ Bridge := [].{
 	put_back = |entities, index, entity|
 		match entities.set(index, entity) {
 			Ok(all) => all
-			Err(OutOfBounds) => []
+			Err(OutOfBounds) => entities
 		}
 
 	## Hot reload, step 1 (old build): every object's whole state.

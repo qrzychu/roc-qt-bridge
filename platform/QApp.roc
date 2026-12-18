@@ -50,27 +50,35 @@ QApp(err, _handler) := {
 
 	erase : QtObject.Registration(err), (ErrorContext, err => {}) -> Entity
 	erase = |registration, on_error!| {
-		object: registration.object,
-		uri: registration.uri,
-		properties: registration.properties,
-		signals: registration.signals,
-		writes: registration.writes,
-		many: registration.many,
-		example: registration.example,
-		snapshot: registration.snapshot,
-		restore: |nodes| (registration.restore)(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
-		invoke!: |message| {
-			result = (registration.invoke!)(message)
-			if !result.unhandled.is_empty() {
-				ctx = {
-					object: registration.object,
-					message: QtValue.render(message),
-					logger: Logger.for_object(registration.object),
-					slots: Slots.for_address({ object: registration.object, path: [] }),
+		# The entity's `invoke!` has only the registration's `invoke!`, not the whole
+		# registration: its other functions hold the state too, and what holds the
+		# state during a call makes the handler change a copy of it.
+		object = registration.object
+		run! = registration.invoke!
+		restore = registration.restore
+		{
+			object,
+			uri: registration.uri,
+			properties: registration.properties,
+			signals: registration.signals,
+			writes: registration.writes,
+			many: registration.many,
+			example: registration.example,
+			snapshot: registration.snapshot,
+			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
+			invoke!: |message| {
+				result = run!(message)
+				if !result.unhandled.is_empty() {
+					ctx = {
+						object,
+						message: QtValue.render(message),
+						logger: Logger.for_object(object),
+						slots: Slots.for_address({ object, path: [] }),
+					}
+					result.unhandled.for_each!(|error| on_error!(ctx, error))
 				}
-				result.unhandled.for_each!(|error| on_error!(ctx, error))
-			}
-			{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals }
-		},
+				{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals }
+			},
+		}
 	}
 }

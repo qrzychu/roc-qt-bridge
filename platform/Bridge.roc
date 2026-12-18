@@ -54,12 +54,16 @@ Bridge := [].{
 	## order.
 	invoke! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
 	invoke! = |boxed, index, message| {
-		qapp = Box.unbox(boxed)
-		match qapp.entities.get(index) {
-			Ok(entity) => {
-				result = (entity.invoke!)(message)
+		# The entity is taken out of the app, and of it only `invoke!` is kept, so
+		# that nothing but the call names the object's state. The handler can then
+		# change the state where it is.
+		{ qml, entities } = Box.unbox(boxed)
+		match entities.replace(index, Entity.away({})) {
+			Ok({ list, prev }) => {
+				{ invoke!: run!, .. } = prev
+				result = run!(message)
 				{
-					qapp: Box.box({ ..qapp, entities: qapp.entities.set(index, result.entity) ?? qapp.entities }),
+					qapp: Box.box({ qml, entities: Bridge.put_back(list, index, result.entity) }),
 					changes: result.changes,
 					signals: result.signals,
 				}
@@ -68,13 +72,20 @@ Bridge := [].{
 				# A host bug, not an app error: the host only knows registered indices.
 				Logger.for_object("").log_error!("unknown object index ${index.to_str()}")
 				{
-					qapp: Box.box(qapp),
+					qapp: Box.box({ qml, entities: [] }),
 					changes: [],
 					signals: [],
 				}
 			}
 		}
 	}
+
+	put_back : List(Entity), U64, Entity -> List(Entity)
+	put_back = |entities, index, entity|
+		match entities.set(index, entity) {
+			Ok(all) => all
+			Err(OutOfBounds) => []
+		}
 
 	## Hot reload, step 1 (old build): every object's whole state.
 	snapshot : Box(Bridge.App) -> List(Bridge.Snapshot)

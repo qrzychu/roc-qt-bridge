@@ -59,4 +59,21 @@ Entity := {
 		## The signals, one value after another (`CounterAtZero`, `Saved({...})`).
 		signals : List(QtValue.Node),
 	}
+
+	## Stands in the app's list for the entity that is handling a call. While it
+	## does, the list must not hold that entity: it would hold its state too, and
+	## the handler could then only change a copy of it.
+	away : {} -> Entity
+	away = |{}| {
+		object: "",
+		uri: "",
+		properties: |{}| [],
+		signals: [],
+		writes: [],
+		many: Bool.False,
+		example: |{}| [],
+		invoke!: |_| { entity: Entity.away({}), changes: [], signals: [] },
+		snapshot: |{}| [],
+		restore: |_| Err(InvalidQtValue),
+	}
 }

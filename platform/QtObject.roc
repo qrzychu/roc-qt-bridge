@@ -26,7 +26,9 @@ QtObject(state, props, msg, signal, err) := {
 	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
 	examples : List(state),
-	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), err),
+
+	# An error comes with the state the object keeps.
+	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), (state, err)),
 	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
 }.{
 
@@ -209,7 +211,7 @@ QtObject(state, props, msg, signal, err) := {
 		signal_specs: [],
 		write_specs: [],
 		examples: [],
-		run!: |_, message| Err(BadMessage(QtValue.render(message))),
+		run!: |ctx, message| Err((ctx.state, BadMessage(QtValue.render(message)))),
 		on_error!: |_, e| Err(e),
 	}
 
@@ -348,8 +350,44 @@ QtObject(state, props, msg, signal, err) := {
 			parsed : Try(msg, [InvalidQtValue])
 			parsed = QtValue.parse(nodes)
 			match parsed {
+				Ok(message) => {
+					# After an error the state is the one from before the call. Keeping
+					# it for that means the handler changes a copy of what it changes.
+					before = ctx.state
+					match handler(ctx, message) {
+						Ok(done) => Ok(done)
+						Err(e) => Err((before, e))
+					}
+				}
+				Err(_) => Err((ctx.state, BadMessage(QtValue.render(nodes))))
+			}
+		}
+
+		{ ..builder, run!: run! }
+	}
+
+	## `with_slots` for a state with long lists. Nothing but the handler holds the
+	## state during a call, so `List.set`, `append` and the like change a list
+	## where it is instead of a copy of it:
+	##
+	##     .with_owned_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	##
+	## The platform has no other state to go back to, so an error comes with the
+	## state the object is to have: `Err((state, NotFound))`.
+	##
+	## Whatever else holds the list makes the change a copy again: `with_rows`
+	## and `with_computed` with that list do, as they keep it to compare the next
+	## one with.
+	with_owned_slots :
+		QtObject(state, props, msg, signal, [BadMessage(Str), ..err]), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, msg => Try((state, List(signal)), (state, [BadMessage(Str), ..err]))) -> QtObject(state, props, msg, signal, [BadMessage(Str), ..err])
+			where [msg.QtValue.Parseable]
+	with_owned_slots = |builder, handler| {
+		run! = |ctx, nodes| {
+			parsed : Try(msg, [InvalidQtValue])
+			parsed = QtValue.parse(nodes)
+			match parsed {
 				Ok(message) => handler(ctx, message)
-				Err(_) => Err(BadMessage(QtValue.render(nodes)))
+				Err(_) => Err((ctx.state, BadMessage(QtValue.render(nodes))))
 			}
 		}
 
@@ -430,17 +468,20 @@ QtObject(state, props, msg, signal, err) := {
 	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(err) }
 		where [signal.QtValue.Encodable([])]
 	call! = |builder, target, id, state, message| {
-		ctx = { state, id, logger: Logger.for_object(builder.object), slots: Slots.for_address(target) }
-		match (builder.run!)(ctx, message) {
+		# The state goes to the handler and is not named here again: what the
+		# handler returns is the state from then on, also after an error.
+		logger = Logger.for_object(builder.object)
+		slots = Slots.for_address(target)
+		match (builder.run!)({ state, id, logger, slots }, message) {
 			Ok((new_state, signals)) => {
 				state: new_state,
 				signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
 				unhandled: [],
 			}
-			Err(e) =>
-				match (builder.on_error!)(ctx, e) {
-					Ok({}) => { state, signals: [], unhandled: [] }
-					Err(rest) => { state, signals: [], unhandled: [rest] }
+			Err((kept, e)) =>
+				match (builder.on_error!)({ state: kept, id, logger, slots }, e) {
+					Ok({}) => { state: kept, signals: [], unhandled: [] }
+					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
 				}
 		}
 	}
@@ -456,44 +497,58 @@ QtObject(state, props, msg, signal, err) := {
 	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration_many = |builder, members|
-		QtObject.registered_many(builder, members.map(|{ id, state }| { id, state, parts: builder.parts_of(state) }))
+		QtObject.registered_many(builder, members.map(|{ id, state }| { id, live: Live({ state, parts: builder.parts_of(state) }) }))
 
-	## `parts`: the props of each state.
-	registered_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state, parts : List(Part(state)) }) -> Registration(err)
+	## One object of a group. `parts`: the props of its state. `Away` while its
+	## handler runs: the group must not hold the state then, or the handler could
+	## only change a copy of it.
+	Member(state) : { id : U64, live : [Live({ state : state, parts : List(Part(state)) }), Away] }
+
+	registered_many : QtObject(state, props, msg, signal, err), List(Member(state)) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registered_many = |builder, members| {
 		object: builder.object,
 		uri: builder.uri,
-		properties: |{}| QtObject.by_id(members, |member| Part.merge(member.parts)),
+		properties: |{}| QtObject.by_id(members, |live| Part.merge(live.parts)),
 		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.True,
 		example: |{}| builder.example_properties(),
-		snapshot: |{}| QtObject.by_id(members, |member| QtValue.encode(member.state)),
+		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode(live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {
-			same = { registration: QtObject.registered_many(builder, members), changes: [], signals: [], unhandled: [] }
 			head = message.first() ?? QtValue.null
 			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()
 			about = |what| [QtValue.tag(what, 0), QtValue.int(id.to_i64_wrap())]
 			body = message.drop_first(2)
-			match members.find_first(|member| member.id == id) {
-				Ok(member) =>
+
+			# Made where it is needed, not up here: it would hold `members`, and the
+			# list could then not be changed where it is.
+			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], unhandled: [] }
+			match members.find_first_index(|member| member.id == id) {
+				Ok(row) =>
 					if head.text == "At" {
-						result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, member.state, body)
-						next = Part.advance(member.parts, result.state)
-						row = members.find_first_index(|m| m.id == id) ?? 0
-						now = members.set(row, { id, state: result.state, parts: next.parts }) ?? members
-						{
-							registration: QtObject.registered_many(builder, now),
-							changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
-							signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
-							unhandled: result.unhandled,
+						match members.replace(row, { id, live: Away }) {
+							Ok({ list, prev }) =>
+								match prev.live {
+									Live({ state, parts }) => {
+										result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, state, body)
+										next = Part.advance(parts, result.state)
+										{
+											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, live: Live({ state: result.state, parts: next.parts }) })),
+											changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
+											signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
+											unhandled: result.unhandled,
+										}
+									}
+									Away => same(list)
+								}
+							Err(OutOfBounds) => same(members)
 						}
 					} else if head.text == "Remove" {
-						{ ..same, registration: QtObject.registered_many(builder, members.drop_if(|m| m.id == id)), changes: about("Removed") }
+						{ registration: QtObject.registered_many(builder, members.drop_at(row)), changes: about("Removed"), signals: [], unhandled: [] }
 					} else {
-						same
+						same(members)
 					}
 				Err(_) =>
 					if head.text == "Create" {
@@ -502,20 +557,35 @@ QtObject(state, props, msg, signal, err) := {
 						match parsed {
 							Ok(state) => {
 								parts = builder.parts_of(state)
-								{ ..same, registration: QtObject.registered_many(builder, members.append({ id, state, parts })), changes: about("Created").concat(Part.merge(parts)) }
+								changes = about("Created").concat(Part.merge(parts))
+								{ registration: QtObject.registered_many(builder, members.append({ id, live: Live({ state, parts }) })), changes, signals: [], unhandled: [] }
 							}
-							Err(_) => same
+							Err(_) => same(members)
 						}
 					} else {
-						same
+						same(members)
 					}
 			}
 		},
 	}
 
-	by_id : List({ id : U64, ..rest }), ({ id : U64, ..rest } -> List(QtValue.Node)) -> List(QtValue.Node)
+	put_member : List(Member(state)), U64, Member(state) -> List(Member(state))
+	put_member = |members, row, member|
+		match members.set(row, member) {
+			Ok(all) => all
+			Err(OutOfBounds) => members.append(member)
+		}
+
+	by_id : List(Member(state)), ({ state : state, parts : List(Part(state)) } -> List(QtValue.Node)) -> List(QtValue.Node)
 	by_id = |members, encode|
-		members.fold([QtValue.list_start], |nodes, member| nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(member))).append(QtValue.end)
+		members.fold(
+			[QtValue.list_start],
+			|nodes, member|
+				match member.live {
+					Live(live) => nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(live))
+					Away => nodes
+				},
+		).append(QtValue.end)
 
 	## The states in a group's snapshot, from `pos` on.
 	parse_members : List(QtValue.Node), U64, List({ id : U64, state : state }) -> Try(List({ id : U64, state : state }), [InvalidQtValue])

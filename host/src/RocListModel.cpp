@@ -1,5 +1,6 @@
 #include "RocListModel.h"
 
+#include <cstring>
 #include <vector>
 
 namespace {
@@ -158,9 +159,25 @@ void RocListModel::move(const qtvalue::Nodes &nodes, size_t &pos)
     if (!beginMoveRows(QModelIndex(), static_cast<int>(from), static_cast<int>(from), QModelIndex(),
                        static_cast<int>(to > from ? to + 1 : to)))
         return;
-    m_rows.move(from, to);
+    moveRow(from, to);
     endMoveRows();
     Q_EMIT valuesChanged();
+}
+
+// QList::move turns the rows between the two places around one by one
+// (std::rotate), which is several times the work: the bytes of the rows in
+// between are shifted by one row instead, and the row's own put in the gap.
+void RocListModel::moveRow(qsizetype from, qsizetype to)
+{
+    static_assert(QTypeInfo<Row>::isRelocatable);
+    Row *rows = m_rows.data();
+    alignas(Row) char moved[sizeof(Row)];
+    memcpy(moved, static_cast<const void *>(rows + from), sizeof(Row));
+    if (from < to)
+        memmove(static_cast<void *>(rows + from), static_cast<const void *>(rows + from + 1), (to - from) * sizeof(Row));
+    else
+        memmove(static_cast<void *>(rows + to + 1), static_cast<const void *>(rows + to), (from - to) * sizeof(Row));
+    memcpy(static_cast<void *>(rows + to), moved, sizeof(Row));
 }
 
 // `Splice first`, `Int removed`, `List row... End`.

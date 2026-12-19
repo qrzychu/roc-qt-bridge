@@ -25,6 +25,18 @@
 #include "QtValue.h"
 #include "RowType.h"
 
+struct RocListRow
+{
+    quint64 hash = 0;
+    QVariant value;      // the whole row
+    QVariantList fields; // role values, in the row type's order
+};
+// Its bytes can be moved as they are, as those of its members can. So a row
+// that comes, goes or moves shifts the others with one memmove, and a row
+// array that grows doesn't move them one by one. Without this Qt moves each
+// row on its own, which took most of the time of such a change.
+Q_DECLARE_TYPEINFO(RocListRow, Q_RELOCATABLE_TYPE);
+
 class RocListModel final : public QAbstractListModel
 {
     Q_OBJECT
@@ -64,12 +76,7 @@ Q_SIGNALS:
     void valuesChanged();
 
 private:
-    struct Row
-    {
-        quint64 hash = 0;
-        QVariant value;      // the whole row
-        QVariantList fields; // role values, in the row type's order
-    };
+    using Row = RocListRow;
 
     struct Span
     {
@@ -81,6 +88,8 @@ private:
     static std::vector<Span> rowsAt(const qtvalue::Nodes &nodes, size_t &pos);
     void splice(const qtvalue::Nodes &nodes, size_t &pos);
     void move(const qtvalue::Nodes &nodes, size_t &pos);
+    // Row `from` becomes row `to`; the rows between them make room.
+    void moveRow(qsizetype from, qsizetype to);
     // `removed` rows from `first` on make way for `added` rows.
     void replaceRows(int first, int removed, const qtvalue::Nodes &nodes, const Span *rows, int added);
 

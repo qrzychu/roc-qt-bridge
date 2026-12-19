@@ -25,6 +25,8 @@ Each Roc object becomes a real `QObject` (`Counter`) with:
 - `send(tag, payload)` for slots;
 - writable props for two-way bindings, through slots like `SetDraft`.
 
+To see what apps look like, start with [the showcase](docs/showcase.md).
+
 Roc diffs the props, and only changed fields cross into Qt: of a list only the
 rows that changed, and of a group of objects only the one that changed. See
 [the native boundary](docs/native-boundary.md) for what crosses and why.
@@ -40,7 +42,7 @@ rows that changed, and of a group of objects only the one that changed. See
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
-| `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
+| `docs/` | [Showcase](docs/showcase.md) (what the code of each example looks like, and how it compares), [architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
 

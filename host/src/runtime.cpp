@@ -159,6 +159,7 @@ struct TokenTable
     std::vector<TokenKey> freed;                 // ids that lost a block since the last flush
     std::vector<TokenKey> gone;
     size_t minted = 0;
+    uint64_t lastId = roc::tokens::FirstObjectId - 1; // ids the host picked for objects
     bool flushQueued = false;
     void (*handler)(uint64_t, uint64_t) = nullptr;
 };
@@ -291,6 +292,12 @@ RocStr roc::tokens::mint(uint64_t kind, uint64_t id)
     return block;
 }
 
+uint64_t roc::tokens::freshId()
+{
+    std::lock_guard lock(tokenTable().mutex);
+    return ++tokenTable().lastId;
+}
+
 size_t roc::tokens::blocks()
 {
     std::lock_guard lock(tokenTable().mutex);
@@ -331,6 +338,14 @@ extern "C" uint64_t roc_qt_host_token_stat(uint64_t which)
     case 2: return roc::tokens::goneIds().size();
     case 10: return roc::tokens::measureMisses(1000000);
     case 11: return roc::tokens::measureTokens(100000);
+    // EXPERIMENT (owning-research): an id for a new object, and a clock for measurements in Roc.
+    case 20: return roc::tokens::freshId();
+    case 21: {
+        static QElapsedTimer clock;
+        if (!clock.isValid())
+            clock.start();
+        return static_cast<uint64_t>(clock.nsecsElapsed());
+    }
     default: return roc::tokens::minted();
     }
 }

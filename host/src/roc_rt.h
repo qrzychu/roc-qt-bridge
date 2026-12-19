@@ -55,6 +55,10 @@ std::shared_ptr<const Pin> pinOf(const RocStr &text);
 // tokens, and for `times` tokens made and freed.
 uint64_t measureMisses(uint64_t times);
 uint64_t measureTokens(uint64_t times);
+// EXPERIMENT (owning-research): ids the host picks for objects made with a
+// handle start here, so they are told apart from ids the app picked.
+constexpr uint64_t FirstObjectId = 1000000;
+uint64_t freshId();
 size_t blocks();
 size_t minted();
 // Ids with a block, in order; ids that are gone, in the order they went.

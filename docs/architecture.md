@@ -17,6 +17,8 @@
    QtObject       builder: state, props projection, slots, signals, errors │
    QtValue        the value format + derived encoder/parser                │
    QtList         a list that writes down its changes, for long lists      │
+   QtCache        rows by key that write down their changes, and views     │
+                  of them: filtered, sorted, one page at a time            │
                                                                            │
  Roc app (examples/*/main.roc) ────────────────────────────────────────────┘
 ```
@@ -107,6 +109,62 @@ WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls
 `Host::invoke`. If the prop then differs from the written value (Roc rejected
 or changed it), `applyChanges` emits `draftChanged()` as well. QML still
 shows what it wrote, and the bindings have to read Roc's value again.
+
+A `QtList` that is not a prop itself (inside a record, a tuple or a list, or in what
+`with_computed` made) is sent with all its rows at every change. It marks the list node it is
+sent as, and the host warns once for the prop when the object is made.
+
+### A view of a `QtCache`
+
+A `QtCache` (`platform/QtCache.roc`) is rows by key, in no order: a list of slots, each with a
+key and a row or free, a `Dict` from key to slot, and the last changes, each with the slot and
+the row from before. A row keeps its slot while it is in the cache. Like a `QtList` it has a
+version and a stamp, and its functions are pure.
+
+QML never gets the cache. `QtObject.with_view` takes a function from the state to a
+`QtCache.View`: the cache, a filter, what to sort by, a direction, a page and a function that
+makes a row what QML sees. That is a description, made anew at every call, and costs nothing
+until it is used. What the view has worked out lives in its part of the props:
+
+    shown     the slots of the rows that pass the filter, in the view's order
+    number,   the version and stamp of the cache that is for
+    stamp
+    on        what the filter and the order depend on (`filter_with`, `sort_with`)
+    first,    the rows of the page QML has, counted in the order QML shows them
+    stop,
+    reversed
+
+For 100,000 rows that pass, `shown` is 800 KB. The part holds no row and not the cache, so the
+handler still has the only reference to the cache.
+
+At a call the part's `next` makes the description for the new state and follows it:
+
+1. `on` is another value, or the cache can't say what happened since `number` (more changes
+   than its threshold, `clear`, another cache): filter and sort all rows, and send the whole page.
+2. Otherwise read the changes since `number`. Several to one slot count once, with the row from
+   before the first. For each slot: was the old row in the view, is the new one? Its old place
+   is found by halving with the old row, its new place with the new row, and the slots between
+   shift in one go (`List.copy_range_within`). Slots that changed but were not gone into yet
+   are compared by their old rows, so the order holds at every step.
+3. Each of those is a row that goes, comes, moves or changes at a place of all rows. For the
+   page that becomes: the row at a place of the page changes (`Splice`, one row for one), a row
+   comes in and the last one drops out, a row goes and the next one comes in at the end, or a
+   row moves (`Move`). The host gets them as it gets a `QtList`'s, so `RocListModel` needed no
+   change.
+4. If the page, its size or the direction is another one, or the page asked for is past the end
+   now, the whole page is sent instead: a list, of which the model keeps the rows that are the
+   same in front and at the end.
+
+The direction is not in `shown`: a view that shows last to first reads it from the end. So
+turning the order around sends a page and sorts nothing.
+
+**The order is changed where it is.** A part is a record of functions that captured what it
+remembers. `Part.advance` takes each part out of the list of parts, keeps only its `next`, and
+calls that: the function dies at its call, and Roc hands it what it captured unshared. With
+the part still in the list during its call, each call copies `shown`, and
+`examples/data-grid/tests-in-place` fails ("the largest block Roc asked for had 120024 bytes",
+for 10,000 rows). The part's `nodes` (for the start and a hot reload) doesn't capture `shown`
+either; it works the view out from all rows.
 
 ## Ownership
 

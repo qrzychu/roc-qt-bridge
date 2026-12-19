@@ -40,6 +40,7 @@ rows that changed, and of a group of objects only the one that changed. See
 | `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
+| `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, pages, edits in place, live updates; with a grid component in QML |
 | `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
@@ -361,6 +362,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **very long lists** (`QtList`): a list type that writes down its own changes,
   so nothing is compared and a call costs the same however long the list is.
   See [Long lists: `QtList`](#long-lists-qtlist).
+- **tables** (`QtCache` and `with_view`): rows by key, shown filtered, sorted and one page at
+  a time, where a change moves just the rows it is about.
+  See [Tables: `QtCache` and views](#tables-qtcache-and-views).
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:
@@ -517,7 +521,10 @@ list as it was, and `insert` past the end appends.
   The list keeps that many changes, and up to twice as many before it drops the older half.
 - **It must be a prop itself**: `{ items: model.contacts }` in `with_public_props`, or a field
   of the state when the state is the props. Inside another value (a record in a prop, a list of
-  lists), and in `with_computed`, it still works, but as a plain list: all rows are encoded.
+  lists), and in `with_computed`, it still works, but as a plain list: all rows are encoded,
+  at every change. Nothing in the window shows that, so the host says it once when the app
+  starts: `roc-qt: Long.page: a QtList inside another value, or made in with_computed, sends
+  all its rows on every change; make it a prop of its own in with_public_props`.
   The rows go to QML as they are in the state; there is no function for each row.
 - **Change it only with its own functions.** To put other rows in its place use `replace`, not
   a new `QtList.from_list`: the platform tells two lists apart by their history, and two new
@@ -547,3 +554,94 @@ memory Roc asks for (`watch-allocations` and `expect-allocations-below`, with
 
 Numbers are in [docs/performance.md](docs/performance.md#lists). In short, for 10,000 rows a
 change to one row is about as fast as for ten, and two to three times what C++ takes.
+
+### Tables: `QtCache` and views
+
+A `QtList` is for a list whose order the app decides. For a table that the user searches,
+sorts and pages through, keep the rows in a `QtCache`, by key and in no order, and let a view
+say what QML sees:
+
+```roc
+import pf.QtCache
+
+Model : { people : QtCache(U64, Person), search : Str, column : Str, descending : Bool, page : U64 }
+
+initial = { people: QtCache.from_list(rows, |p| p.id), search: "", column: "name", descending: Bool.False, page: 0 }
+
+update = |model, slot|
+	match slot {
+		Rename(id, name) => { ..model, people: model.people.update(id, |p| { ..p, name }) }
+		Add(person) => { ..model, people: model.people.insert(person.id, person) }
+		Remove(id) => { ..model, people: model.people.remove(id) }
+		Loaded(rows) => { ..model, people: model.people.load(rows, |p| p.id) }
+		SetSearch(text) => { ..model, search: text, page: 0 }
+	}
+
+qt_people = QtObject.create(people, "/people")
+	.with_public_props(|model| { search: model.search, column: model.column })
+	.with_view(
+		|model|
+			model.people.view()
+				.filter_with(model.search, |p, text| p.name.contains(text))
+				.sort_with(model.column, |p, column| if column == "age" { Nat(p.age) } else { Text(p.name) })
+				.descending(model.descending)
+				.page(model.page, 50)
+				.map(|p| { id: p.id, name: p.name, age: p.age }),
+		|rows, info| { rows, total: info.total, page: info.page, pages: info.pages },
+	)
+	.with_owned_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+```
+
+In QML `People.rows` is a list model with the 50 rows of the page, and `total`, `page` and
+`pages` are props like any other.
+
+**The cache.** All pure, like a `Dict` that remembers its changes:
+
+| | |
+| --- | --- |
+| `empty()`, `from_list(rows, key_of)` | a new cache |
+| `insert(key, row)` | a new row, or in the place of the one with that key |
+| `update(key, function)`, `remove(key)` | a key that isn't there changes nothing |
+| `insert_many(rows, key_of)`, `remove_many(keys)`, `clear()` | several at once |
+| `load(rows, key_of)` | make it hold exactly these rows: compared by key, and only rows that came, went or differ are changes |
+| `get`, `contains`, `len`, `is_empty`, `keys`, `rows`, `fold`, `version` | reading |
+| `change_threshold_for_full_reset(n)` | after more than `n` changes since a view last looked, the view starts over; 64 unless set |
+
+No function fails for a key that isn't there: a result that could be an error would not have
+the cache in it, so the handler would have to hold on to its state for that case, and whether
+the change is then still made in place is up to Roc's optimiser. Look with `get` or `contains`
+first when it matters.
+
+**The view.** The steps work in this order, however they are written:
+
+| | |
+| --- | --- |
+| `filter(keep)`, `filter_with(value, keep)` | only these rows |
+| `sort_by(key)`, `sort_with(value, key)` | in this order: `Text` (capital or not), `TextExact`, `Int`, `Nat`, `Dec` or `Float` of something in the row |
+| `descending(bool)` | last to first |
+| `page(number, size)` | only this page, counted from 0; one past the end shows the last |
+| `map(function)` | what a row is for QML |
+
+- **What a filter or an order reads from the model goes through `filter_with` and
+  `sort_with`**, as the first argument. When that value is another one than at the last call,
+  all rows are filtered and sorted again. A function that reads the model on its own shows
+  stale rows, as a `with_computed` whose key doesn't cover what it reads.
+- **A call that changes rows moves just those rows.** The platform keeps the order of the rows
+  between calls, as numbers, and QML hears of the rows of its page: one that changed
+  (`dataChanged`), came or went (`rowsInserted`, `rowsRemoved`), or moved (`rowsMoved`, and it
+  keeps its delegate). A change to a row on another page, or one the filter leaves out, is
+  nothing to tell.
+- **QML gets its page anew** when the page, its size or the direction is another one. The
+  model keeps the rows that are the same in front and at the end. Turning the order around
+  sorts nothing.
+- **`map` must depend on the row only.** It is asked when a row comes into the page or changes.
+- **Selection belongs to a key**, not to a row number: keep the selected key in the state and
+  let the delegate compare (`highlighted: id === People.selected`). It then stays with its row
+  through sorting, filtering and paging.
+- **Hot reload** keeps the rows, their keys and the threshold. The view is worked out again.
+- **In place**, as for a `QtList`: `with_owned_slots` or a handler that can't fail, and an
+  optimised build. Neither the cache nor the view's order is copied at a change;
+  [examples/data-grid](examples/data-grid) has the test for it.
+
+Not built: a step that fetches something for each row in the background. Numbers are in
+[docs/performance.md](docs/performance.md#tables).

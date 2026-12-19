@@ -12,6 +12,10 @@ computer, so small differences mean nothing.
   Roc looks at every row of a plain list, where C++ touches one. A `QtList` writes down its own changes: changing
   one of 10,000 contacts takes 0.02 ms with it, 1.7 ms with `with_rows` and 5 ms without, against 0.006 ms in
   C++. See [Lists](#lists).
+- **A table that is searched, sorted and paged** (`QtCache` and a view): a change to one of 100,000 rows takes
+  8 to 21 µs, also when the row moves in the order, against 2 µs in C++ when it stays and 223 µs when it moves.
+  Adding and removing take 68 and 84 µs against 335 and 920. A new search text or sort column goes over all
+  rows in both, and takes Roc a half to a third of the time. See [Tables](#tables).
 - **An app that does nothing uses no processor time**, in both.
 
 ## Roc against C++, with the same QML
@@ -202,6 +206,79 @@ nothing else there: 0.08 ms for 1,000 rows and 0.8 ms for 10,000. C++ changes th
 
 "Change all" is no faster than before: every row is encoded, and the host makes Qt values of all of them at once,
 which takes 1 µs for a row. C++ keeps its own strings and hands Qt only the rows on screen.
+
+### Tables
+
+Measured on 19 December 2026 with the table of [examples/data-grid](../examples/data-grid): a `QtCache` of people
+and a view of it (search in two fields, sort by a column, pages of 50), built with `roc-qt build`. Against the same
+table in C++ for the same QML: a `QAbstractListModel`, a `QSortFilterProxyModel` that reads the people directly, and
+a model for one page of it. Both without a window. µs for one call, without what QML takes to make the call: in Roc
+the call into Roc and the host taking the changes, in C++ the method with the signals it sends. 1,000 calls of each
+kind (30 of the three that go over all rows, 10 loads), medians of three runs.
+
+| | Roc | 99 of 100 below | Slowest | C++ | 99 of 100 below | Slowest |
+| --- | --- | --- | --- | --- | --- | --- |
+| **10,000 people** | | | | | | |
+| change one on the page | 24 | 293 | 377 | 1.3 | 2.5 | 15 |
+| change one on another page | 14 | 30 | 84 | 1.6 | 3.0 | 17 |
+| change one that the filter leaves out | 9.0 | 19 | 52 | 1.0 | 1.9 | 11 |
+| add one | 46 | 149 | 1,001 | 62 | 134 | 976 |
+| remove one | 59 | 157 | 672 | 122 | 267 | 592 |
+| change one so that it moves in the order | 13 | 48 | 74 | 36 | 71 | 135 |
+| type a letter in the search field | 1,275 | | 10,816 | 2,037 | | 12,930 |
+| sort by another column | 3,742 | | 10,309 | 8,664 | | 23,365 |
+| turn the order around | 55 | | 259 | 5,908 | | 13,083 |
+| another page | 74 | 197 | 638 | 27 | 91 | 620 |
+| load the list again, 5 differences | 4,259 | | 4,974 | 2,262 | | 3,191 |
+| **100,000 people** | | | | | | |
+| change one on the page | 17 | 170 | 266 | 2.5 | 4.0 | 26 |
+| change one on another page | 13 | 23 | 60 | 2.3 | 4.5 | 25 |
+| change one that the filter leaves out | 8.1 | 14 | 46 | 1.6 | 3.0 | 12 |
+| add one | 68 | 205 | 1,134 | 335 | 786 | 4,837 |
+| remove one | 84 | 191 | 564 | 920 | 2,003 | 2,503 |
+| change one so that it moves in the order | 21 | 60 | 108 | 223 | 506 | 767 |
+| type a letter in the search field | 11,201 | | 89,620 | 24,272 | | 851,924 |
+| sort by another column | 44,270 | | 90,320 | 151,454 | | 358,683 |
+| turn the order around | 48 | | 274 | 204,455 | | 234,158 |
+| another page | 51 | 191 | 344 | 39 | 116 | 534 |
+| load the list again, 41 differences | 42,694 | | 50,053 | 38,814 | | 55,368 |
+
+The run at 10,000 had more other work on the computer than the one at 100,000: an earlier run gave 16, 12, 7, 37,
+49, 10 µs for the first six rows in Roc and about the same as here in C++.
+
+- **A change that doesn't move a row: 8 to 24 µs against 1 to 2.5.** It doesn't grow with the table in either. Roc's
+  are the fixed costs of a call (26 to 68 small blocks of memory, the props encoded in short, the message parsed),
+  plus finding the row's place by halving, which C++ doesn't need when the sort column didn't change. A row that is on
+  screen takes 150 to 300 µs in Roc, one call in about 20 here: the model says the whole row changed, so all its cells
+  are read again, where the C++ names the one role.
+- **Adding, removing and moving: Roc is 3 to 11 times faster at 100,000.** The view moves numbers of 8 bytes, half
+  of them on average, in one go. `QSortFilterProxyModel` keeps two tables of rows and goes over them at each such
+  change.
+- **Typing in the search field and sorting by another column go over all rows in both**: 11 and 44 ms in Roc for
+  100,000 people, 24 and 151 ms in C++. Roc makes each row's sort key once, lower case, and compares bytes; the C++
+  compares two `QString`s without regard to case each time.
+- **Turning the order around: 48 µs against 204 ms.** The view reads its order from the other end.
+  `QSortFilterProxyModel` sorts again.
+- **Another page: 51 to 74 µs against 27 to 39.** Roc encodes the 50 rows and the model compares them with the ones
+  it has; the C++ says "these rows changed".
+- **Loading the list again: 43 against 39 ms** at 100,000. Both make the fresh list, which is most of it, and
+  compare it with what is there by key.
+- **The slowest calls** are QML's garbage collector and the blocks that grow, as for a `QtList`.
+
+**Memory**, with 100,000 people, after the load: 47 MB in Roc and 57 MB in C++ for the whole process (both 29 to 30
+MB with five people). In Roc that is the cache (a slot of 88 bytes for each person, names up to 23 bytes inside it,
+and 16 bytes for each in the index of keys) and the view's order (8 bytes for each row that passes the filter). The
+model in the host has the 50 rows of the page.
+
+**Nothing of the table's size is copied.** The largest block Roc asked for in a call that changed, moved or removed a
+row was 14,992 bytes, at 10,000 and at 100,000 people, where the view's order is 800,008 bytes and the cache's
+slots 8.8 MB. In 1,000 calls that add a row, one asked for 1,600,008 bytes: the view's order growing. A new search
+text or sort column asks for blocks of that size (4.8 MB: each row's sort key next to its slot), as it goes over
+all rows. [examples/data-grid/tests-in-place](../examples/data-grid/tests-in-place) fails when a change copies.
+
+What still grows with the table: the numbers that shift when a row comes, goes or moves (about 25 µs more for 100,000
+than for 10,000 when it is the first row), a new search text or sort column (every row), `load` (every row is looked up and
+compared), and more changes in one call than the cache's threshold (the view starts over).
 
 ## All examples
 

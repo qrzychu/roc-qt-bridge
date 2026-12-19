@@ -25,6 +25,21 @@ Remove(at) => { made, rows: rows.remove(at) }
 Down(at) => { made, rows: rows.move(at, at + 1) }
 ```
 
+**A list kept in order.** The rows start in the order of their titles. "Insert Row 25" puts a new
+row where its title belongs, and "Rename first to Row 35" gives the first row a new title and
+moves it there. The place is found by halving (`place`), 14 steps for 10,000 rows, and looked up
+before the list is changed:
+
+```roc
+Rename(at, title) => {
+    to = place(rows.items(), title, at)
+    { made, rows: rows.update(at, |old| { ..old, title }).move(at, to) }
+}
+```
+
+Reading the list after a change to it has begun would make the change a copy of the list. For a
+table that the user sorts and searches, see [data-grid](../data-grid): a `QtCache` keeps the order itself.
+
 Each row in the window is a button that can be pressed in. That is the delegate's own state, so
 it shows what QML was told: after "First down" the pressed row is still pressed, because a move
 is a move. After "Shift 9" it is not: the list's threshold is set to 8 here, nine changes in one

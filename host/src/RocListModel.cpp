@@ -69,15 +69,19 @@ void RocListModel::learn(const RowFields &fields)
     m_rowType = RowType::get(m_rowTypeName, fields);
 }
 
-QList<QByteArray> RocListModel::rowsAt(const qtvalue::Nodes &nodes, size_t &pos) const
+RocListModel::Packed RocListModel::rowsAt(const qtvalue::Nodes &nodes, size_t &pos) const
 {
-    QList<QByteArray> rows;
-    QByteArray row;
+    Packed rows;
     size_t p = pos + 1;
-    while (p < nodes.count && nodes[p].kind != qtvalue::End) {
-        row.resize(0); // keeps its block
-        qtvalue::pack(nodes, p, m_rowType != nullptr, row);
-        rows.append(QByteArray(row.constData(), row.size()));
+    {
+        // A guess that is right for rows of a few short fields; the block
+        // grows if it was not.
+        rows.bytes.reserve(static_cast<qsizetype>(nodes.count - pos) * 8);
+        qtvalue::Packer packer(rows.bytes);
+        while (p < nodes.count && nodes[p].kind != qtvalue::End) {
+            packer.value(nodes, p, m_rowType != nullptr);
+            rows.ends.push_back(packer.size());
+        }
     }
     pos = p + 1;
     return rows;
@@ -108,8 +112,8 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
     if (newRoles)
         learn(*fields);
 
-    QList<QByteArray> rows = rowsAt(nodes, pos);
-    const int newCount = static_cast<int>(rows.size());
+    const Packed rows = rowsAt(nodes, pos);
+    const int newCount = rows.count();
 
     if (newRoles) {
         // The roles change: views must re-read roleNames, which a reset makes
@@ -117,8 +121,8 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
         beginResetModel();
         m_rows.clear();
         m_rows.reserve(newCount);
-        for (QByteArray &row : rows)
-            m_rows.append(Row{std::move(row), {}});
+        for (int i = 0; i < newCount; ++i)
+            m_rows.append(Row{rows.row(i).toByteArray(), {}});
         endResetModel();
         if (oldCount != newCount)
             Q_EMIT countChanged();
@@ -127,11 +131,11 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
     }
 
     int prefix = 0;
-    while (prefix < oldCount && prefix < newCount && m_rows[prefix].packed == rows[prefix])
+    while (prefix < oldCount && prefix < newCount && m_rows[prefix].packed == rows.row(prefix))
         ++prefix;
     int suffix = 0;
     while (suffix < oldCount - prefix && suffix < newCount - prefix
-           && m_rows[oldCount - 1 - suffix].packed == rows[newCount - 1 - suffix])
+           && m_rows[oldCount - 1 - suffix].packed == rows.row(newCount - 1 - suffix))
         ++suffix;
 
     replaceRows(prefix, oldCount - prefix - suffix, rows, prefix, newCount - prefix - suffix);
@@ -175,15 +179,19 @@ void RocListModel::splice(const qtvalue::Nodes &nodes, size_t &pos)
         update(nodes, pos); // the first rows, which settle the row type
         return;
     }
-    QList<QByteArray> rows = rowsAt(nodes, pos);
-    replaceRows(static_cast<int>(first), static_cast<int>(removed), rows, 0, static_cast<int>(rows.size()));
+    const Packed rows = rowsAt(nodes, pos);
+    replaceRows(static_cast<int>(first), static_cast<int>(removed), rows, 0, rows.count());
 }
 
-void RocListModel::replaceRows(int first, int removed, QList<QByteArray> &rows, int from, int added)
+void RocListModel::replaceRows(int first, int removed, const Packed &rows, int from, int added)
 {
     const int common = qMin(removed, added);
-    for (int i = 0; i < common; ++i)
-        m_rows[first + i] = Row{std::move(rows[from + i]), {}};
+    for (int i = 0; i < common; ++i) {
+        // Into the block the row has, if the new bytes fit.
+        Row &row = m_rows[first + i];
+        row.packed.assign(rows.row(from + i));
+        row.value.clear();
+    }
     if (common > 0)
         Q_EMIT dataChanged(index(first), index(first + common - 1));
 
@@ -193,7 +201,7 @@ void RocListModel::replaceRows(int first, int removed, QList<QByteArray> &rows, 
         beginInsertRows(QModelIndex(), at, last);
         m_rows.insert(at, added - common, Row());
         for (int i = common; i < added; ++i)
-            m_rows[first + i] = Row{std::move(rows[from + i]), {}};
+            m_rows[first + i].packed = rows.row(from + i).toByteArray();
         endInsertRows();
     } else if (removed > added) {
         const int at = first + common;

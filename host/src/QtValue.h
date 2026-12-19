@@ -104,18 +104,40 @@ void release(const RocList &nodes);
 // row when QML asks for it (RocListModel.h). Nothing in the bytes points into
 // Roc's memory, so they outlive the call, the node list and the app's DLL.
 //
-// `pack` appends the value at `pos` to `out` and moves `pos` past it. With
-// `asRow`, a record is kept without its field names (the row type of the list
-// has them), and `packedField` reads one of its values without the others.
 // Equal values give equal bytes.
-void pack(const Nodes &nodes, size_t &pos, bool asRow, QByteArray &out);
+class Packer
+{
+public:
+    // Appends to `out`, which has its final size when the packer is gone.
+    explicit Packer(QByteArray &out);
+    ~Packer();
+
+    // Appends the value at `pos` and moves `pos` past it. With `asRow`, a
+    // record is kept without its field names (the row type of the list has
+    // them), and `packedField` reads one of its values without the others.
+    void value(const Nodes &nodes, size_t &pos, bool asRow);
+    // The bytes in `out` so far.
+    qsizetype size() const { return m_at - m_begin; }
+
+private:
+    void room(size_t bytes);
+    void byte(uint8_t value);
+    void number(int64_t value);
+    void length(size_t value);
+    void text(const RocStr &str);
+    void any(const Nodes &nodes, size_t &pos);
+
+    QByteArray &m_out;
+    char *m_begin = nullptr, *m_at = nullptr, *m_end = nullptr;
+};
+
 // What `read` would have made of the nodes. A record packed as a row comes
 // back as the list of its values.
-QVariant unpack(const QByteArray &packed);
-bool isPackedRow(const QByteArray &packed);
+QVariant unpack(QByteArrayView packed);
+bool isPackedRow(QByteArrayView packed);
 // The value of field `index` of a record packed as a row; nothing if it has
 // no such field.
-QVariant packedField(const QByteArray &packed, int index);
-QVariantList packedFields(const QByteArray &packed);
+QVariant packedField(QByteArrayView packed, int index);
+QVariantList packedFields(QByteArrayView packed);
 
 } // namespace qtvalue

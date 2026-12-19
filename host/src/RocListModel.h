@@ -79,14 +79,29 @@ private:
         mutable QVariant value; // the whole row for QML, once it was asked for
     };
 
+    // Rows as they come out of Roc's nodes: packed one after another in one
+    // block, so that taking 10,000 rows is not 10,000 blocks to ask for.
+    struct Packed
+    {
+        QByteArray bytes;
+        std::vector<qsizetype> ends; // where each row ends in `bytes`
+
+        int count() const { return static_cast<int>(ends.size()); }
+        QByteArrayView row(int i) const
+        {
+            const qsizetype begin = i == 0 ? 0 : ends[i - 1];
+            return QByteArrayView(bytes.constData() + begin, ends[i] - begin);
+        }
+    };
+
     const QVariant &valueOf(const Row &row) const;
-    // The rows of the list at `pos`, packed; `pos` moves past it.
-    QList<QByteArray> rowsAt(const qtvalue::Nodes &nodes, size_t &pos) const;
+    // The rows of the list at `pos`; `pos` moves past it.
+    Packed rowsAt(const qtvalue::Nodes &nodes, size_t &pos) const;
     void splice(const qtvalue::Nodes &nodes, size_t &pos);
     void move(const qtvalue::Nodes &nodes, size_t &pos);
     // `removed` rows from `first` on make way for the `added` rows from
-    // `rows[from]` on, which are taken out of `rows`.
-    void replaceRows(int first, int removed, QList<QByteArray> &rows, int from, int added);
+    // row `from` of `rows` on.
+    void replaceRows(int first, int removed, const Packed &rows, int from, int added);
 
     const QByteArray m_rowTypeName;
     const RowType *m_rowType = nullptr; // its fields are the roles

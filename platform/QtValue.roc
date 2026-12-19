@@ -394,7 +394,14 @@ QtValue := [].{
 			changes,
 			|so_far, ask|
 				match fields.get(ask.index - first) {
-					Ok(value) if value.len >= 2 => so_far.append_sublist(more, { start: value.start + 1, len: value.len - 2 })
+					Ok(value) if value.len >= 2 =>
+						if so_far.is_empty() {
+							# No copy: these nodes are a part of `more`, which goes to
+							# the host as it is. All rows of a long list can be here.
+							more.sublist({ start: value.start + 1, len: value.len - 2 })
+						} else {
+							so_far.append_sublist(more, { start: value.start + 1, len: value.len - 2 })
+						}
 					_ => so_far
 				},
 		)

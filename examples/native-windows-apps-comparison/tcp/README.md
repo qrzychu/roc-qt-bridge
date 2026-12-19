@@ -37,6 +37,10 @@ also a value, so it closes when nothing has it any more; here it is a number, an
 close it. What you get in return is that there are no tasks to declare, and that the app hears at once
 when the server closes a connection it isn't using.
 
+The streamed lines are a [`QtList`](../../../README.md#long-lists-qtlist). Once 1,000 lines are
+shown, each new one pushes out the oldest, and QML hears of those two rows. With a plain `List`,
+every row would have moved up one place, and all of them would have been sent again.
+
 ## Tests
 
 `tests/tcp.scm` has the original's specs, nearly unchanged, with its fixtures. A server inside the

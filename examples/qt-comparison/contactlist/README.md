@@ -31,7 +31,7 @@ needs the right `beginInsertRows`, `endInsertRows` or `dataChanged`. In Roc:
 .with_public_props(|list| { items: list })
 ```
 
-The host compares the lists and tells the view which rows changed.
+Roc compares the old and the new list, and tells the view which rows changed.
 
 ## A bug in the original
 
@@ -52,9 +52,10 @@ do, and moving it needs `beginMoveRows`.
 - **Sorting text.** `fullName > other.fullName` is one operator, and Qt has
   `localeAwareCompare`. Roc 0.1.0 has no order for text, so `before` compares bytes: it
   puts `É` after `Z`.
-- **Control over rows.** The host compares whole lists and only keeps the start and end that
-  stayed the same. Moving a contact far updates every row in between, and the view can't
-  animate it as a move.
+- **Control over rows.** Roc finds the rows that changed by comparing the whole old and new list, and
+  only keeps the start and end that stayed the same. Moving a contact far updates every row in
+  between, and the view can't animate it as a move. A `QtList` has `move` for that (see
+  [long-list](../../long-list)); this list is a plain `List`.
 
 ## Running it
 
@@ -63,3 +64,18 @@ do, and moving it needs `beginMoveRows`.
 
 `package` makes `examples\qt-comparison\contactlist\build\package\contactlist\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. The Roc version, from the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- package examples/qt-comparison/contactlist
+
+It needs nothing beyond `qt6-main`.
+
+There is no C++ version to build: the C++ here is Qt's own (`original/`, with its `main.cpp`, model and QML, unchanged), kept
+to read and not part of `CMakeLists.txt`.

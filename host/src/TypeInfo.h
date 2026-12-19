@@ -1,7 +1,9 @@
 // What is known about an object's Roc types, beyond its current values: the
 // tags of its slot and signal unions, and the records in its list props. With
-// it, QML gets a method per slot (`Todos.toggle(id)`), and rows are typed even
-// while a list is empty. Everything works without it too, through `send`.
+// it, QML gets a method per slot (`Todos.toggle(id)`), the signals, and rows
+// that are typed even while a list is empty. The signals, the row types and the
+// shape of a group without objects come from here only, so an object without
+// types is an error (Host::addTypes); `send` works whatever the types say.
 //
 // It arrives as JSON:
 //   {"object":"Todos",

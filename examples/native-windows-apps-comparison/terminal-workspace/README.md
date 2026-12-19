@@ -87,3 +87,21 @@ simulated shell also makes its tests independent of the computer; here they need
 PowerShell and WSL haven't been run yet, only `cmd.exe`: the tests here don't start programs with the
 user's own settings. The tests in `Screen.roc` cover the sequences PowerShell is expected to send, but no
 real output of it.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/terminal-workspace
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/terminal-workspace
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/terminal-workspace
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/terminal-workspace
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\terminal-workspace.exe`.
+
+**Windows 10 or later**, because a shell runs in a Windows pseudoconsole; the UI tests start a real `cmd.exe`.
+
+`bench.roc` is a separate program that measures `Screen.roc`. In this folder: `roc build --opt=speed --output=build/bench.exe bench.roc`,
+then `build\bench.exe`. It is a basic-cli app, so the first build downloads basic-cli 0.28.1.

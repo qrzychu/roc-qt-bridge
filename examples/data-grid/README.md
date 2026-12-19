@@ -91,3 +91,17 @@ A view changes its order where it is only while nothing else holds it, and the c
 That can be lost without any of those tests failing, so there is one for it, with an optimised build:
 
     roc cli/roc-qt.roc -- ui-test examples/data-grid examples/data-grid/tests-in-place --opt=speed
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/data-grid
+    roc cli/roc-qt.roc -- dev examples/data-grid
+    roc cli/roc-qt.roc -- build examples/data-grid
+    roc cli/roc-qt.roc -- package examples/data-grid
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\data-grid.exe`.
+It needs nothing beyond `qt6-main`.

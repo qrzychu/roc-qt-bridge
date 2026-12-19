@@ -123,3 +123,17 @@ can be changed while the app runs without building anything, and a missing contr
 The tests are the original's where they apply, in fewer files. Left out are its counts of redraws,
 the tray, file dialogs, and the demo. Its steps for data grids and pickers are written with clicks
 and typing here.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/fluent
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\fluent.exe`.
+It needs nothing beyond `qt6-main`.

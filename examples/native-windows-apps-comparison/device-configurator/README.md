@@ -50,6 +50,10 @@ Devices.run!(connection_id, Exchange(bytes))               # DeviceAnswer(Receiv
 The simulation takes the same commands and its answers arrive as the same `DeviceAnswer` message. So
 the tests go through everything in Roc that a real device would use.
 
+The log keeps the newest 256 rows in a [`QtList`](../../../README.md#long-lists-qtlist): a new row
+goes in at the top and the oldest goes, and QML hears of those two rows. With a plain `List`, every
+row would have moved down one place, and all of them would have been sent again.
+
 Qt has a module for serial ports, `QtSerialPort`, but the Qt used here doesn't include it, and it has
 none for HID. So both use the Windows API.
 

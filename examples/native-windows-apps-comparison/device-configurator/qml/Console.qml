@@ -91,7 +91,7 @@ ColumnLayout {
         ScrollBar.vertical: ScrollBar {}
         delegate: ItemDelegate {
             id: row
-            required property configuratorRowsRow modelData
+            required property traffic modelData
             width: ListView.view.width
             leftPadding: 12
             rightPadding: 12

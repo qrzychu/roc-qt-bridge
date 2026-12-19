@@ -389,7 +389,8 @@ void Host::buildObjects(const Described &described)
               writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
         for (const QString &prop : object ? object->propNames() : QStringList()) {
             const RocListModel *model = object->model(prop);
-            if (model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
+            // Only rows that are records have a type: a List(Str) has none, and needs none.
+            if (model && model->count() == 0 && info.types.rows.contains(prop) && !RowType::latest(model->rowTypeName()))
                 qCritical("roc-qt: %s.%s is empty and its row type %s isn't in the types, so QML can't use it",
                           qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
         }

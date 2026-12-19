@@ -94,7 +94,7 @@ kinds = |items|
 		[],
 		|found, item| {
 			kind = Queue.extension(item.file.name)
-			if List.contains(found, kind) { found } else { found.append(kind) }
+			if found.contains(kind) { found } else { found.append(kind) }
 		},
 	)
 

@@ -149,7 +149,7 @@ with_digest = |view, answer|
 	}
 
 ## Opens a group that is closed, and closes one that is open.
-toggle = |expanded, group| if List.contains(expanded, group) { expanded.drop_if(|open| open == group) } else { expanded.append(group) }
+toggle = |expanded, group| if expanded.contains(group) { expanded.drop_if(|open| open == group) } else { expanded.append(group) }
 
 ## Everything but what the second window reads.
 stop_all! = || [job.picked, job.folder, job.text, job.bytes, job.digest, job.watch, job.changed].for_each!(|id| Files.stop!(id))
@@ -328,7 +328,7 @@ qt_inspector = QtObject.create(inspector, "/inspector")
 				# The group of the selected file is open in the tree.
 				ToggleGrouped => {
 					expanded = match state.selected {
-						Showing({ view, .. }) if !List.contains(state.expanded, group_of(view.file)) => state.expanded.append(group_of(view.file))
+						Showing({ view, .. }) if !state.expanded.contains(group_of(view.file)) => state.expanded.append(group_of(view.file))
 						_ => state.expanded
 					}
 					{ ..state, grouped: !state.grouped, group: "", expanded }

@@ -21,9 +21,9 @@ Model : { people : QtCache(U64, Person), search : Str, column : Str, descending 
 The changes are pure functions on the cache, in a pure `update`:
 
 ```roc
-Rename(id, name) => { people: all.update(id, |p| { ..p, name }), ... }
-Remove(id) => { people: all.remove(id), ... }
-Reload => { people: all.load(rows, |p| p.id), ... }
+Rename(id, name) => { ..model, people: model.people.update(id, |p| { ..p, name }) }
+Remove(id) => { ..model, people: model.people.remove(id), selected: ... }
+Reload => { ..model, people: model.people.load(fresh(model), |p| p.id), made: model.made + 1 }
 ```
 
 What QML sees is a view of the cache, defined once. The filter and the order each name what they

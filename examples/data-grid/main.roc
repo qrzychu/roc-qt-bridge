@@ -64,15 +64,7 @@ person = |id| {
 }
 
 people : U64 -> List(Person)
-people = |count| {
-	var $all = List.with_capacity(count)
-	var $id = 0
-	while $id < count {
-		$all = $all.append(person($id))
-		$id = $id + 1
-	}
-	$all
-}
+people = |count| List.from_iter((0..<count).iter()).map(person)
 
 initial : Model
 initial = {
@@ -93,17 +85,14 @@ dice = |n| (n.times_wrap(6364136223846793005).plus_wrap(1442695040888963407)) //
 ## Ten people get another score, as a feed of live data would give them.
 tick : Model -> Model
 tick = |model| {
-	{ people: all, search, column, descending, selected, live, ticks, made } = model
-	var $people = all
-	var $n = 0
-	while $n < 10 {
-		roll = dice(ticks * 10 + $n)
+	var $people = model.people
+	for n in 0..<10 {
+		roll = dice(model.ticks * 10 + n)
 		# The first of them is the next person by id.
-		id = if $n == 0 { ticks % made } else { roll % made }
+		id = if n == 0 { model.ticks % model.made } else { roll % model.made }
 		$people = $people.update(id, |p| { ..p, score: ((roll // 65536) % 1000).to_i64_wrap() })
-		$n = $n + 1
 	}
-	{ people: $people, search, column, descending, selected, live, ticks: ticks + 1, made }
+	{ ..model, people: $people, ticks: model.ticks + 1 }
 }
 
 ## The list as a server would send it again: all people, of whom a few have
@@ -117,26 +106,21 @@ fresh = |model|
 
 ## A pure function: a `QtCache` needs no handler to be changed.
 update : Model, Slot -> Model
-update = |model, slot| {
-	{ people: all, search, column, descending, selected, live, ticks, made } = model
+update = |model, slot|
 	match slot {
-		SetSearch(text) => { people: all, search: text, column, descending, selected, live, ticks, made }
+		SetSearch(search) => { ..model, search }
 		# The same column again turns the order around.
-		SortBy(name) => { people: all, search, column: name, descending: name == column and !descending, selected, live, ticks, made }
-		Select(id) => { people: all, search, column, descending, selected: id, live, ticks, made }
-		Rename(id, name) => { people: all.update(id, |p| { ..p, name }), search, column, descending, selected, live, ticks, made }
-		Move(id, city) => { people: all.update(id, |p| { ..p, city }), search, column, descending, selected, live, ticks, made }
-		Add => { people: all.insert(made, { ..person(made), name: "Aaron Aardvark" }), search, column, descending, selected, live, ticks, made: made + 1 }
-		Remove(id) => { people: all.remove(id), search, column, descending, selected: if selected == id.to_i64_wrap() { -1 } else { selected }, live, ticks, made }
-		SetLive(on) => { people: all, search, column, descending, selected, live: on, ticks, made }
-		Tick => tick({ people: all, search, column, descending, selected, live, ticks, made })
-		Reload => {
-			rows = fresh({ people: all, search, column, descending, selected, live, ticks, made })
-			{ people: all.load(rows, |p| p.id), search, column, descending, selected, live, ticks, made: made + 1 }
-		}
-		Fill(count) => { people: all.load(people(count), |p| p.id), search, column, descending, selected: -1, live, ticks, made: count }
+		SortBy(column) => { ..model, column, descending: column == model.column and !model.descending }
+		Select(selected) => { ..model, selected }
+		Rename(id, name) => { ..model, people: model.people.update(id, |p| { ..p, name }) }
+		Move(id, city) => { ..model, people: model.people.update(id, |p| { ..p, city }) }
+		Add => { ..model, people: model.people.insert(model.made, { ..person(model.made), name: "Aaron Aardvark" }), made: model.made + 1 }
+		Remove(id) => { ..model, people: model.people.remove(id), selected: if model.selected == id.to_i64_wrap() { -1 } else { model.selected } }
+		SetLive(live) => { ..model, live }
+		Tick => tick(model)
+		Reload => { ..model, people: model.people.load(fresh(model), |p| p.id), made: model.made + 1 }
+		Fill(count) => { ..model, people: model.people.load(people(count), |p| p.id), selected: -1, made: count }
 	}
-}
 
 ## What a person is sorted by, for the column the user clicked.
 sort_key : Person, Str -> QtCache.SortKey

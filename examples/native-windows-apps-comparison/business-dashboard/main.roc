@@ -239,21 +239,14 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				SetDriver(driver) => { ..state, driver }
 				SetSubset(subset) => { ..state, subset }
 				Freeze => freeze(state)
-				ExportCsv(path) => {
-					Files.write!(path, state.frozen.csv)?
-					{ ..state, status: "Saved ${file_name(path)}" }
-				}
-				ShowStatus(status) => { ..state, status }
+				ExportCsv(path) =>
+					match Files.write!(path, state.frozen.csv) {
+						Ok({}) => { ..state, status: "Saved ${file_name(path)}" }
+						Err(WriteFailed(message)) => { ..state, status: "Could not save: ${message}" }
+					}
 			}
 			Ok((next, []))
 		},
-	)
-	.handle_errors(
-		|{ slots, .. }, err|
-			match err {
-				WriteFailed(message) => Ok(slots.trigger!(ShowStatus("Could not save: ${message}")))
-				other => Err(other)
-			},
 	)
 
 main = |{}|
@@ -264,7 +257,6 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
 				},
 		)
 		.run()

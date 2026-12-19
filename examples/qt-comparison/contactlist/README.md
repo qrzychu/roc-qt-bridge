@@ -64,3 +64,18 @@ do, and moving it needs `beginMoveRows`.
 
 `package` makes `examples\qt-comparison\contactlist\build\package\contactlist\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. The Roc version, from the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/contactlist
+    roc cli/roc-qt.roc -- package examples/qt-comparison/contactlist
+
+It needs nothing beyond `qt6-main`.
+
+There is no C++ version to build: the C++ here is Qt's own (`original/`, with its `main.cpp`, model and QML, unchanged), kept
+to read and not part of `CMakeLists.txt`.

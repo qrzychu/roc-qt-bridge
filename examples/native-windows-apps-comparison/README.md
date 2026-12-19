@@ -37,3 +37,17 @@ Each app, with hot reload, and as a folder that runs on a Windows computer witho
 | [shaders](shaders) | done, except uncapped rendering | |
 | [device-configurator](device-configurator) | done with simulated devices; the real connection has never been tried with hardware | |
 | [terminal-workspace](terminal-workspace) | done; only run with Command Prompt so far, not PowerShell or WSL | |
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. Every app has a
+"Building from scratch" section with its commands. Most need nothing beyond the `qt6-main` package; these need more:
+
+| App | Needs |
+| --- | --- |
+| [business-dashboard](business-dashboard), [system-monitor](system-monitor) | `qt6-graphs` (Qt Graphs; brings Qt Quick 3D) |
+| [media-player](media-player) | `qt6-multimedia` (with a GPL build of ffmpeg), installed before `roc-qt host` so that the `RocQt.Audio` module is built |
+| [tcp](tcp) | Python 3, only for the optional local test server |
+| [terminal-workspace](terminal-workspace) | Windows 10 or later (pseudoconsole) |
+| [shaders](shaders), [media-player](media-player) | `qsb.exe` (in `qt6-main`), only to rebuild the shaders |

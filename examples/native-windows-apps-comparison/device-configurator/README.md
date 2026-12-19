@@ -73,3 +73,19 @@ that is closed.
 - Lines other than DTR and RTS, like CTS and DSR, and errors such as a wrong parity bit.
 - Ports that Windows lists without the usual device interface, as some old drivers do.
 - Resizable panes.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/device-configurator
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\device-configurator.exe`.
+
+Nothing more. Qt Serial Port is not used: `Devices` talks to serial ports and HID devices through the Windows API
+(`host/src/Devices.cpp`), and the app starts with simulated devices.

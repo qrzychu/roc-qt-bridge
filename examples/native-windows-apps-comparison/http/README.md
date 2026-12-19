@@ -61,3 +61,19 @@ The time limit is tested with a clock that the test moves.
 - progress on the taskbar button
 - opening from a link (`roc-http://inspect?url=...`), and remembering where the window was
 - icons, tooltips and the bundled font
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/http
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/http
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/http
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/http
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\http.exe`.
+
+Nothing more. The UI tests answer the requests with a server inside the test runner, so they need no network; for the real
+requests the app needs one.

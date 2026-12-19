@@ -28,3 +28,17 @@ of their own are worth it when rows have a life of their own, such as loading or
 
 `package` makes `examples\todos\build\package\todos\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/todos
+    roc cli/roc-qt.roc -- dev examples/todos
+    roc cli/roc-qt.roc -- build examples/todos
+    roc cli/roc-qt.roc -- package examples/todos
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\todos.exe`.
+It needs nothing beyond `qt6-main`.

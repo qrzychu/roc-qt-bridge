@@ -6,8 +6,9 @@
 //   // TodoRow.qml
 //   required property TodoItem modelData    // modelData.done, modelData.toggle()
 //
-// Roc sends the props of all of the group's objects when any changed
-// (`List (Int id, Record props)... End`); each object takes over what changed.
+// Roc says what happened to which object (`apply`). All the objects with all
+// their props (`List (Int id, Record props)... End`) come at the start and
+// after a hot reload; each object then takes over what changed.
 #pragma once
 
 #include <QAbstractListModel>
@@ -49,6 +50,10 @@ public:
                    const QList<WriteSpec> &writeSpecs, const ObjectTypes &types) const;
 
     void update(const qtvalue::Nodes &members);
+    // One change: `Changed`, `Int id` and the object's changed props as for
+    // RocObject::applyChanges; `Created`, `Int id` and its props; or `Removed`
+    // and `Int id`.
+    void apply(const qtvalue::Nodes &change);
     // `Int id`, then the signals that object sent.
     void emitSignals(const qtvalue::Nodes &nodes);
 
@@ -64,6 +69,9 @@ private:
     void learnShape(const qtvalue::Nodes &props);
     RocObject *make(quint64 id, const qtvalue::Nodes &props);
     void registerType();
+    int rowOf(quint64 id) const;
+    void add(quint64 id, const qtvalue::Nodes &props);
+    void removeRow(int row);
 
     QString m_name;
     QList<SignalSpec> m_signalSpecs;

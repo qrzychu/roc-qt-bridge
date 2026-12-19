@@ -100,7 +100,7 @@ private:
         QString name, uri;
         bool many = false; // a group of objects (RocGroup)
         RocList props; // owned, released after the objects are built
-        RocList example; // likewise
+        RocList example; // owned: the props of a group without objects, from the types
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
         ObjectTypes types;
@@ -147,7 +147,7 @@ private:
     RocList take(const Waiting &message);
     QString resolveQml(const QString &path, QDir &baseDir);
     bool findQml(const QString &path);
-    void addTypes(Described &described);
+    QString addTypes(Described &described);
     bool writeTypes() const;
     void openDatabase();
 

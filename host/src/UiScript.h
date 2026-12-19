@@ -44,6 +44,10 @@
 //   write-file "path" "text", delete-file "path", expect-file "path" "text".
 // Clipboard (the test's own): set-clipboard-text "text", set-clipboard-image "path",
 //   expect-clipboard 1 "text" (the app copied once, and this is there now).
+// Memory: watch-allocations, and later expect-allocations-below <bytes>: no block Roc asked for
+//   since then was that large (expect-allocations-from <bytes>: one was). With a long list in the state it shows that the handlers changed
+//   the list where it is, and nothing copied or encoded all of it. Only true of an optimised
+//   build: `roc-qt ui-test <app> <tests> --opt=speed`.
 // This computer, as the app sees it: set-animations false (Windows' setting; true at first),
 //   expect-taskbar "normal 40" (the progress on the taskbar button; "normal" is any; or "paused 40", "none").
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the

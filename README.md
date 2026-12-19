@@ -8,7 +8,6 @@ counter = QtObject.address(Counter)
 
 qt_counter = QtObject.create(counter, "/counter")
 	.with_public_props(|state| { count: state.count, dirty: state.unsaved > 0 })
-	.with_signals([CounterAtZero, Saved({ count: 0 })])
 	.with_slots(|{ state, .. }, slot| match slot { Update(Inc) => Ok((step(state, 1), [])) ... })
 ```
 
@@ -22,11 +21,12 @@ Each Roc object becomes a real `QObject` (`Counter`) with:
 
 - typed `Q_PROPERTY`s with NOTIFY signals for the public props;
 - native list models for `List` props;
-- one Qt signal per signal declared with `with_signals`;
+- one Qt signal per tag of its signal type (`[CounterAtZero, Saved({ count : U64 })]`);
 - `send(tag, payload)` for slots;
 - writable props for two-way bindings, through slots like `SetDraft`.
 
-Roc diffs the props, and only changed fields cross into Qt. See
+Roc diffs the props, and only changed fields cross into Qt: of a list only the
+rows that changed, and of a group of objects only the one that changed. See
 [the native boundary](docs/native-boundary.md) for what crosses and why.
 
 ## Layout
@@ -38,6 +38,8 @@ Roc diffs the props, and only changed fields cross into Qt. See
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
+| `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
+| `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
 | `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
@@ -298,6 +300,9 @@ durations don't pass by themselves; `(advance-time 15000)` moves them.
     (expect-visible (checkbox "Docs"))))
 ```
 
+`roc-qt ui-test <app> <folder of tests> --opt=speed` runs them with an optimised build of the app,
+for tests of what only such a build does: see [Long lists: `QtList`](#long-lists-qtlist).
+
 ## Writing an app
 
 An object is a `QtObject(state, props, slots, signals, errors)`. They
@@ -341,6 +346,24 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The second function gets the state and the key. If it reads something from the
   state that the key doesn't cover, the props go stale, and nothing warns you.
+- **long lists** (`with_rows`): any list prop sends only the rows that changed,
+  but Roc finds them by encoding all rows first. `with_rows` compares the rows
+  as they are in the state and encodes only those that changed, which is several
+  times faster for a list of a thousand rows:
+
+  ```roc
+  .with_rows(|model| model.contacts, |contacts| { items: contacts })
+  ```
+
+  The first function picks the list from the state, the second names the prop.
+  It may also make each row what QML sees (`contacts.map(...)`), but only row
+  by row: it gets just the rows that changed, so it can't sort, filter or count.
+- **very long lists** (`QtList`): a list type that writes down its own changes,
+  so nothing is compared and a call costs the same however long the list is.
+  See [Long lists: `QtList`](#long-lists-qtlist).
+- **tables** (`QtCache` and `QtView`): rows by key, shown filtered, sorted, and one page at
+  a time, where a change moves just the rows it is about.
+  See [Tables: `QtCache` and views](#tables-qtcache-and-views).
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:
@@ -351,18 +374,16 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   required property todo modelData   // modelData.title, modelData.done
   ```
 
-  Without `build/roc.types.json` the fields come from the first row, and a list
-  that can start empty needs `QtObject.with_example`.
+  The row types come from the app's types (`build/roc.types.json`), so a list that
+  starts empty is typed too, and so is a group that starts without objects.
 - **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
   `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
   union; anything else is a `BadMessage` error.
-- **signals** (`with_signals([Example, ...])`): one example per signal tag
-  declares a QML signal with a lower-camel name and one `payload` parameter
-  (or `payload0`, `payload1`, ...). A slot returns the signals to emit. Tags
-  that aren't known arrive as `rocSignal(name, payload)`. `roc-qt` finds the
-  signals in the Roc types, so declaring them is optional.
+- **signals**: each tag of the object's signal type is a QML signal with a
+  lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
+  A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
 - **writable props**: a slot `SetDraft(Str)` makes the prop `draft : Str` writable
   in QML (`max_count` goes with `SetMaxCount`). `Todos.draft = text` runs the slot
   with the value, synchronously, so validation on every
@@ -442,6 +463,195 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.
+
+### Long lists: `QtList`
+
+A plain `List` in the props is fine for most apps. Roc finds the rows that changed by going
+over the list, which takes about 0.1 ms for 1,000 rows with `with_rows` and more without. When
+that is too much, make the list a `QtList`:
+
+```roc
+import pf.QtList
+
+Model : { contacts : QtList(Contact), draft : Str }
+
+initial = { contacts: QtList.from_list([]), draft: "" }
+
+update = |model, slot|
+	match slot {
+		Rename(row, name) => Ok({ ..model, contacts: model.contacts.update(row, |c| { ..c, name })? })
+		Add(contact) => Ok({ ..model, contacts: model.contacts.append(contact) })
+		Remove(row) => Ok({ ..model, contacts: model.contacts.remove(row) })
+		ToTop(row) => Ok({ ..model, contacts: model.contacts.move(row, 0)? })
+	}
+
+qt_contacts = QtObject.create(contacts, "/contacts")
+	.with_public_props(|model| { items: model.contacts, draft: model.draft })
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot)?, [])))
+```
+
+In QML `items` is a list model like any other list prop, with the same row type.
+
+| | In QML |
+| --- | --- |
+| `set(row, value)`, `update(row, function)` | `dataChanged` for that row |
+| `insert(row, value)`, `append`, `prepend` | `rowsInserted` |
+| `remove(row)` | `rowsRemoved` |
+| `move(from, to)` | `rowsMoved`: the row keeps its delegate, and a view can animate it |
+| `replace(rows)`, `map(function)` | all rows are sent |
+| `items`, `get`, `len`, `is_empty`, `find_first_index`, `fold` | reading |
+
+As with `List`, a row that isn't there is `Err(OutOfBounds)` from `set`, `update`, `insert`
+(the length itself appends) and `move`, so `?` works. `remove` changes nothing then, like
+`List.drop_at`.
+
+- **The functions are pure.** They work in any helper and in `roc test`, not only in a handler.
+- **Nothing has to be cleared.** Each change gives the list a new version. The platform keeps the
+  version it sent last, a number, and not the old list. The same version costs nothing; a newer
+  one makes the list send its changes since then.
+- **After more than 64 changes since the last time, all rows are sent** instead: a handler that
+  changes a thousand rows one by one is better told as one new list. The number is yours to set:
+
+  ```roc
+  QtList.from_list(rows).change_threshold_for_full_reset(500)
+  ```
+
+  The list keeps that many changes, and up to twice as many before it drops the older half.
+- **It must be a prop itself**: `{ items: model.contacts }` in `with_public_props`, or a field
+  of the state when the state is the props. Inside another value (a record in a prop, a list of
+  lists), and in `with_computed`, it still works, but as a plain list: all rows are encoded,
+  at every change. Nothing in the window shows that, so the host says it once when the app
+  starts: `roc-qt: Long.page: a QtList inside another value, or made in with_computed, sends
+  all its rows on every change; make it a prop of its own in with_public_props`.
+  The rows go to QML as they are in the state; there is no function for each row.
+- **Change it only with its own functions.** To put other rows in its place use `replace`, not
+  a new `QtList.from_list`: the platform tells two lists apart by their history, and two new
+  lists of the same length have the same one.
+- **Hot reload** keeps the rows and the threshold. A state can change from `List` to `QtList`
+  across a reload.
+
+**Changing the list where it is.** Roc changes a list in place when nothing else holds it, and
+copies it otherwise. A `QtList` keeps its rows in blocks of at most 256, so when something does
+hold it, a change copies one block and the list of blocks, not all rows:
+
+- A `with_slots` handler that can return `Err` makes the platform keep the old state to go back
+  to after an error. That costs one block per change: 9 µs instead of 112 at 10,000 rows, 20
+  instead of 4,466 at 100,000. A handler that can't fail costs nothing extra.
+- Read first, then change. `list.set(row, value).move(row, place(list.items()))` copies a
+  block, because `list` is still needed after `set` began; `items` also makes a new list of all
+  rows. Look the place up before, with `get`.
+- `roc-qt dev` and `ui-test` build with `--opt=dev`, which copies at every change. `build`,
+  `run` and `package` don't.
+- A list that is a part of another (`rows.drop_first(1)`) is copied at the first row that comes or
+  goes after `from_list` or `replace`. The list's own `remove` doesn't leave it that way, also
+  for the first row.
+
+A copy is slower but not wrong, so no test of what the app shows can find it.
+[examples/long-list](examples/long-list) has a UI test that does, by the size of the blocks of
+memory Roc asks for (`watch-allocations` and `expect-allocations-below`, with
+`ui-test <app> <tests> --opt=speed`).
+
+Numbers are in [docs/performance.md](docs/performance.md#lists). In short, for 10,000 rows a
+change to one row is about as fast as for ten, and two to three times what C++ takes.
+
+### Tables: `QtCache` and views
+
+A `QtList` is for a list whose order the app decides. For a table that the user searches and
+sorts, keep the rows in a `QtCache`, by key and in no order, and define once, with a `QtView`,
+what QML sees:
+
+```roc
+import pf.QtCache
+import pf.QtView
+
+Model : { people : QtCache(U64, Person), search : Str, column : Str, descending : Bool }
+
+initial = { people: QtCache.from_list(rows, |p| p.id), search: "", column: "name", descending: Bool.False }
+
+update = |model, slot|
+	match slot {
+		Rename(id, name) => { ..model, people: model.people.update(id, |p| { ..p, name }) }
+		Add(person) => { ..model, people: model.people.insert(person.id, person) }
+		Remove(id) => { ..model, people: model.people.remove(id) }
+		Loaded(rows) => { ..model, people: model.people.load(rows, |p| p.id) }
+		SetSearch(text) => { ..model, search: text }
+	}
+
+people_view =
+	QtView.of(|model| model.people)
+		.filter(|model| model.search, |p, search| p.name.contains(search))
+		.sort_by(|model| model.column, |p, column| if column == "age" { Nat(p.age) } else { Text(p.name) })
+		.descending(|model| model.descending)
+		.map(|p| { id: p.id, name: p.name, age: p.age })
+
+qt_people = QtObject.create(people, "/people")
+	.with_public_props(|model| { search: model.search, column: model.column })
+	.with_view(people_view, |rows, info| { rows, total: info.total })
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+```
+
+In QML `People.rows` is a list model with all the rows that pass the filter, and `total` is a
+prop like any other. A `ListView` makes delegates only for the rows on the screen, so it
+scrolls through 100,000 rows without pages. For pages, add `.page(|model| { number: model.page,
+size: 50 })`; `info` then also has `page` and `pages`.
+
+**The cache.** All pure, like a `Dict` that remembers its changes:
+
+| | |
+| --- | --- |
+| `empty()`, `from_list(rows, key_of)` | a new cache |
+| `insert(key, row)` | a new row, or in the place of the one with that key |
+| `update(key, function)`, `remove(key)` | a key that isn't there changes nothing |
+| `insert_many(rows, key_of)`, `remove_many(keys)`, `clear()` | several at once |
+| `load(rows, key_of)` | make it hold exactly these rows: compared by key, and only rows that came, went or differ are changes |
+| `get`, `contains`, `len`, `is_empty`, `keys`, `rows`, `fold`, `version` | reading |
+| `change_threshold_for_full_reset(n)` | after more than `n` changes since a view last looked, the view starts over; 64 unless set |
+
+No function fails for a key that isn't there: a result that could be an error would not have
+the cache in it, so the handler would have to hold on to its state for that case, and whether
+the change is then still made in place is up to Roc's optimiser. Look with `get` or `contains`
+first when it matters.
+
+**The view** (`QtView`) is defined once, at the top level. Its steps work in this order,
+however they are written:
+
+| | |
+| --- | --- |
+| `QtView.of(\|model\| model.people)` | the cache it shows |
+| `filter(key_of, keep)` | only the rows for which `keep(row, key)` is true |
+| `sort_by(key_of, by)` | in the order of `by(row, key)`: `Text` (capital or not), `TextExact`, `Int`, `Nat`, `Dec` or `Float` |
+| `descending(\|model\| ...)` | last to first |
+| `page(\|model\| { number, size })` | only this page, counted from 0; one past the end shows the last |
+| `map(function)` | what a row is for QML |
+
+- **Each step that depends on the model says on what**, with a function from the model to a
+  key: `.filter(|model| model.search, |p, search| ...)`, as `with_computed` does. The same key
+  as at the last call: the step only follows the rows that changed. Another key: that step is
+  done again for all rows, once. The functions get only the row and the key, so nothing from
+  the model can be used without going through the key. A filter that depends on nothing:
+  `.filter(|_| {}, |p, {}| p.active)`.
+- **A call that changes rows moves just those rows.** The platform keeps the order of the rows
+  between calls, as numbers, and QML hears of the rows it has: one that changed
+  (`dataChanged`), came or went (`rowsInserted`, `rowsRemoved`), or moved (`rowsMoved`, and it
+  keeps its delegate). A change to a row on another page, or one the filter leaves out, is
+  nothing to tell.
+- **With pages, QML gets its page anew** when the page, its size or the direction is another
+  one. The model keeps the rows that are the same in front and at the end. Turning the order
+  around sorts nothing.
+- **`map` must depend on the row only.** It is asked when a row comes into the view or changes.
+- **Selection belongs to a key**, not to a row number: keep the selected key in the state and
+  let the delegate compare (`highlighted: id === People.selected`). It then stays with its row
+  through sorting and filtering.
+- **Hot reload** keeps the rows, their keys and the threshold. The view is worked out again.
+- **In place**, as for a `QtList`: a handler that can't fail, and an
+  optimised build. With a handler that can fail, the platform keeps the old state, and the
+  cache's rows are in blocks of 256: changing a row copies one block. Adding or removing a key
+  still copies the key index (160 to 320 KB at 10,000 rows), because Roc 0.1.0 has no hash
+  that app or platform code can compute, so the index can't be split into blocks. Neither the cache nor the view's order is copied at a change;
+  [examples/data-grid](examples/data-grid) has the test for it.
+
+Not built: a step that fetches something for each row in the background. Numbers are in
+[docs/performance.md](docs/performance.md#tables).
 
 ## Licence
 

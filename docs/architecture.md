@@ -5,7 +5,8 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocListModel   QAbstractListModel per List prop, row diffing
+   RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved,
+                  and makes Qt values of the rows QML reads
    Host           objects ↔ entity index, invoke, post queue, reload
    QtValue        nodes ↔ Qt values (in place, no JSON)
    runtime.cpp    roc_alloc & co, hosted functions (Host.post!, SQLite, ...)
@@ -15,6 +16,9 @@
    QApp, Entity   type-erases each QtObject into an Entity                 │
    QtObject       builder: state, props projection, slots, signals, errors │
    QtValue        the value format + derived encoder/parser                │
+   QtList         a list that writes down its changes, for long lists      │
+   QtCache        rows by key that write down their changes, and views     │
+                  of them: filtered, sorted, maybe in pages                 │
                                                                            │
  Roc app (examples/*/main.roc) ────────────────────────────────────────────┘
 ```
@@ -41,16 +45,127 @@
    never re-enters Roc. The slot's error handlers run too.
 4. Roc re-projects the props and diffs them against the old props
    (`QtValue.changed_fields`). It returns the new app box, only the changed
-   fields as `Field(index)` + value, and the signals as tags.
-5. The host stores each changed value. A list prop goes to its model, which
-   diffs rows. The host then emits `<field>Changed()` and the signals, in
-   order.
+   fields as `Field(index)` + value, and the signals as tags. Of a list it
+   returns only the rows that changed, as splices: "from row 7 on, 1 row goes
+   and these 2 come". Of a group (`create_many`) it returns only the object
+   that changed, was created or was removed.
+5. The host stores each changed value. The rows of a list go to its model,
+   which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just
+   them, so the other delegates and the view's position stay. The host then
+   emits `<field>Changed()` and the signals, in order.
+
+The model does not make Qt values of the rows it gets. It copies each row out
+of the nodes into a few bytes of its own (`qtvalue::Packer`: the values
+without the field names, texts as UTF-8) and converts when QML asks: one field
+for a role, straight from the bytes; the whole row for `modelData`, `get(i)`
+and `values`, once, kept until the row changes. A view asks for the rows it
+shows, so when all 10,000 rows of a list change, about 20 become Qt values.
+The bytes point nowhere, so they need nothing at a hot reload.
+
+Roc compares the rows after encoding them (`with_public_props`,
+`with_computed`), which takes time for every row of the list, or before, with
+`==` on the rows of the state (`with_rows`), and then encodes only the rows
+that changed. See [performance.md](performance.md).
+
+### A `QtList` in the props
+
+A `QtList` (`platform/QtList.roc`) is the rows, a version number, and the last changes made to
+it: set, insert, remove, move or replace, each with the row it was about. Its functions are
+pure; each returns the list with one more change and the next version.
+
+The props are encoded in a format that makes such a list two nodes, whatever its length: its
+version, and a stamp worked out from all its changes so far. That is all the platform keeps of
+it, so step 4 compares two nodes for the list. Only when they differ are the props encoded once
+more, in a format that carries the old version and stamp. The list then writes its changes
+since that version, in the form the host takes:
+
+    Field(index), Splice(row), Int(1), List, the row, End      a row was set
+    Field(index), Splice(row), Int(0), List, the row, End      a row was inserted
+    Field(index), Splice(row), Int(1), List, End               a row was removed
+    Field(index), Move(row), Int(the row it becomes)           a row was moved
+
+`Move` is the one new node kind for the host, which answers it with `beginMoveRows`. A row
+is sent as it is now, also for a change made before the last one. The list sends all its rows
+instead, as a plain list, when the host's version is not among the versions it remembers: after
+more changes than its threshold (64 unless set), after `replace`, or when the stamp says the
+list in the state is not a later version of the one that was sent (an undo, or a new list).
+
+What this is for:
+
+- **Nothing in a call grows with the list.** No row is encoded or compared unless it changed.
+- **The platform doesn't hold the list while the handler runs.** A part of the props that
+  keeps the old list to compare with (`with_rows`, `with_computed`) is a second holder, and
+  Roc then copies the list at the first change. With only a version kept, the handler has the
+  one reference, and `List.set` writes into the list where it is.
+- **An error needs no undo.** If a handler fails and the object keeps its old state, that
+  state has the version that was sent last, so nothing is sent. The host was never told about
+  the changes that were thrown away.
+
+The whole list still travels at the start and after a hot reload, as for any list prop. The
+snapshot for a hot reload has the rows and the threshold, not the changes.
 
 Writing a writable prop (`Todos.draft = text`) takes the same path. The
 WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls
 `Host::invoke`. If the prop then differs from the written value (Roc rejected
 or changed it), `applyChanges` emits `draftChanged()` as well. QML still
 shows what it wrote, and the bindings have to read Roc's value again.
+
+A `QtList` that is not a prop itself (inside a record, a tuple or a list, or in what
+`with_computed` made) is sent with all its rows at every change. It marks the list node it is
+sent as, and the host warns once for the prop when the object is made.
+
+### A view of a `QtCache`
+
+A `QtCache` (`platform/QtCache.roc`) is rows by key, in no order: a list of slots, each with a
+key and a row or free, a `Dict` from key to slot, and the last changes, each with the slot and
+the row from before. A row keeps its slot while it is in the cache. Like a `QtList` it has a
+version and a stamp, and its functions are pure.
+
+QML never gets the cache. `QtObject.with_view` takes a `QtView` (`platform/QtView.roc`), defined
+once by the app: for each step a function from the state to the step's key, and the step. At each
+call it gives a `QtCache.View` for the state: the cache, a filter, what to sort by, a direction,
+maybe a page, and a function that makes a row what QML sees. That is a description, made anew at
+every call, and costs nothing until it is used. What the view has worked out lives in its part of the props:
+
+    shown     the slots of the rows that pass the filter, in the view's order
+    number,   the version and stamp of the cache that is for
+    stamp
+    on        the keys of the filters and of the order, as the view's functions gave them
+    first,    the rows of the page QML has, counted in the order QML shows them
+    stop,
+    reversed
+
+For 100,000 rows that pass, `shown` is 800 KB. The part holds no row and not the cache, so the
+handler still has the only reference to the cache.
+
+At a call the part's `next` makes the description for the new state and follows it:
+
+1. `on` is another value, or the cache can't say what happened since `number` (more changes
+   than its threshold, `clear`, another cache): filter and sort all rows, and send the whole page.
+2. Otherwise read the changes since `number`. Several to one slot count once, with the row from
+   before the first. For each slot: was the old row in the view, is the new one? Its old place
+   is found by halving with the old row, its new place with the new row, and the slots between
+   shift in one go (`List.copy_range_within`). Slots that changed but were not gone into yet
+   are compared by their old rows, so the order holds at every step.
+3. Each of those is a row that goes, comes, moves or changes at a place of all rows. For the
+   page that becomes: the row at a place of the page changes (`Splice`, one row for one), a row
+   comes in and the last one drops out, a row goes and the next one comes in at the end, or a
+   row moves (`Move`). The host gets them as it gets a `QtList`'s, so `RocListModel` needed no
+   change.
+4. If the page, its size or the direction is another one, or the page asked for is past the end
+   now, the whole page is sent instead: a list, of which the model keeps the rows that are the
+   same in front and at the end.
+
+The direction is not in `shown`: a view that shows last to first reads it from the end. So
+turning the order around sends a page and sorts nothing.
+
+**The order is changed where it is.** A part is a record of functions that captured what it
+remembers. `Part.advance` takes each part out of the list of parts, keeps only its `next`, and
+calls that: the function dies at its call, and Roc hands it what it captured unshared. With
+the part still in the list during its call, each call copies `shown`, and
+`examples/data-grid/tests-in-place` fails ("the largest block Roc asked for had 120024 bytes",
+for 10,000 rows). The part's `nodes` (for the start and a hot reload) doesn't capture `shown`
+either; it works the view out from all rows.
 
 ## Ownership
 
@@ -63,7 +178,8 @@ shows what it wrote, and the bindings have to read Roc's value again.
 - Hosted functions own their arguments. `Host.post!` keeps the message list
   as is and hands it back to Roc later.
 - The host reads Roc strings and node lists in place. It copies only into Qt
-  values, and into `OwnedNode` snapshots across a reload.
+  values, into the bytes a list model keeps of each row, and into `OwnedNode`
+  snapshots across a reload.
 
 ## Regenerating the ABI
 

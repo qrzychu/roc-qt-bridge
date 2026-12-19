@@ -5,7 +5,7 @@
 //     Bool -> bool, integers -> qlonglong, floats -> double, Str -> QString,
 //     List -> RocListModel* (a native list model), anything else -> QVariant
 //     (records as JS objects, tags as strings / `{ Tag: payload }`)
-// - one signal per signal declared with `QtObject.with_signals`
+// - one signal per tag of the object's signal type, from the app's types
 //   (`CounterAtZero` -> `counterAtZero()`, `Saved({...})` -> `saved(payload)`),
 //   plus `rocSignal(name, payload)` for any other tag
 // - `send(message)`, `send(tag, payload)`, `send(tag, p1, p2)`: JS values
@@ -75,7 +75,8 @@ public:
     const QList<SlotSpec> &slotMethods() const { return m_slotMethods; }
 
     // Apply Roc's changes: `Field(index)` nodes, each followed by the new
-    // value. Emits `<field>Changed()` for each, after storing all.
+    // value, or for a list by a change to its rows (RocListModel::update).
+    // Emits `<field>Changed()` for each, after storing all.
     void applyChanges(const qtvalue::Nodes &changes);
 
     // Take over the props that differ from these (an object of a group).

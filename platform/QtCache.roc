@@ -49,8 +49,9 @@ import QtValue
 QtCache(key, row) := {
 	# A row keeps its slot for as long as it is in the cache, and a view names
 	# rows by their slots. The slot of a row that went is used for the next new
-	# one.
-	slots : List([Used(key, row), Free]),
+	# one. The slots are in blocks of 256 (`slot_block`): when the old state is
+	# kept (a handler that can fail), a change copies one block, not all slots.
+	slots : List(List([Used(key, row), Free])),
 	index : Dict(key, U64),
 	spare : List(U64),
 	count : U64,
@@ -75,6 +76,63 @@ QtCache(key, row) := {
 
 	kind_reset : U8
 	kind_reset = 3
+
+	## How many slots a block has. All blocks but the last are full.
+	slot_block : U64
+	slot_block = 256
+
+	## The slots as blocks.
+	blocks_of : List([Used(key, row), Free]) -> List(List([Used(key, row), Free]))
+	blocks_of = |flat| {
+		var $blocks = List.with_capacity(flat.len() // QtCache.slot_block + 1)
+		var $start = 0
+		while $start < flat.len() {
+			$blocks = $blocks.append(List.with_capacity(QtCache.slot_block).append_sublist(flat, { start: $start, len: QtCache.slot_block }))
+			$start = $start + QtCache.slot_block
+		}
+		$blocks
+	}
+
+	## How many slots there are, used or free.
+	slot_total : List(List([Used(key, row), Free])) -> U64
+	slot_total = |slots|
+		match slots.last() {
+			Ok(last) => (slots.len() - 1) * QtCache.slot_block + last.len()
+			Err(_) => 0
+		}
+
+	slot_get : List(List([Used(key, row), Free])), U64 -> Try([Used(key, row), Free], [OutOfBounds])
+	slot_get = |slots, slot|
+		match slots.get(slot // QtCache.slot_block) {
+			Ok(entries) => entries.get(slot % QtCache.slot_block)
+			Err(_) => Err(OutOfBounds)
+		}
+
+	## `slots` with `value` in `slot`, where they are.
+	slot_put : List(List([Used(key, row), Free])), U64, [Used(key, row), Free] -> List(List([Used(key, row), Free]))
+	slot_put = |slots, slot, value|
+		match slots.update(slot // QtCache.slot_block, |entries| QtCache.put_at(entries, slot % QtCache.slot_block, value)) {
+			Ok(done) => done
+			Err(OutOfBounds) => []
+		}
+
+	## `slots` with one more slot, at `slot_total`.
+	slot_append : List(List([Used(key, row), Free])), [Used(key, row), Free] -> List(List([Used(key, row), Free]))
+	slot_append = |slots, value| {
+		room =
+			match slots.last() {
+				Ok(last) => last.len() < QtCache.slot_block
+				Err(_) => Bool.False
+			}
+		if room {
+			match slots.update(slots.len() - 1, |entries| entries.append(value)) {
+				Ok(done) => done
+				Err(OutOfBounds) => []
+			}
+		} else {
+			slots.append(List.with_capacity(QtCache.slot_block).append(value))
+		}
+	}
 
 	empty : () -> QtCache(key, row)
 	empty = || { slots: [], index: Dict.empty(), spare: [], count: 0, number: 0, stamp: 0, log: [], limit: 64 }
@@ -104,7 +162,7 @@ QtCache(key, row) := {
 			}
 		}
 		count = $slots.len()
-		{ slots: $slots, index: $index, spare: [], count, number: 0, stamp: count, log: [], limit }
+		{ slots: QtCache.blocks_of($slots), index: $index, spare: [], count, number: 0, stamp: count, log: [], limit }
 	}
 
 	## After more changes than this since a view last looked, the view is worked
@@ -131,7 +189,7 @@ QtCache(key, row) := {
 	get = |self, key|
 		match self.index.get(key) {
 			Ok(slot) =>
-				match self.slots.get(slot) {
+				match QtCache.slot_get(self.slots, slot) {
 					Ok(Used(_, row)) => Ok(row)
 					_ => Err(KeyNotFound)
 				}
@@ -145,7 +203,7 @@ QtCache(key, row) := {
 	## The keys, in no order that means anything.
 	keys : QtCache(key, row) -> List(key)
 	keys = |self|
-		self.slots.keep_oks(
+		self.slots.join().keep_oks(
 			|slot|
 				match slot {
 					Used(key, _) => Ok(key)
@@ -156,7 +214,7 @@ QtCache(key, row) := {
 	## The rows, in the order of `keys`.
 	rows : QtCache(key, row) -> List(row)
 	rows = |self|
-		self.slots.keep_oks(
+		self.slots.join().keep_oks(
 			|slot|
 				match slot {
 					Used(_, row) => Ok(row)
@@ -168,11 +226,15 @@ QtCache(key, row) := {
 	fold = |self, start, step|
 		self.slots.fold(
 			start,
-			|so_far, slot|
-				match slot {
-					Used(key, row) => step(so_far, key, row)
-					Free => so_far
-				},
+			|outer, entries|
+				entries.fold(
+					outer,
+					|so_far, slot|
+						match slot {
+							Used(key, row) => step(so_far, key, row)
+							Free => so_far
+						},
+				),
 		)
 
 	## How many changes were made to it. A cache that was changed has another
@@ -186,17 +248,16 @@ QtCache(key, row) := {
 	insert = |self, key, row| {
 		{ slots, index, spare, count, number, stamp, log, limit } = self
 		match index.get(key) {
-			Ok(slot) =>
-				match slots.replace(slot, Used(key, row)) {
-					Ok({ list, prev }) => QtCache.changed(list, index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, QtCache.old_of(prev))
-					Err(OutOfBounds) => { slots: [], index, spare, count, number, stamp, log, limit }
-				}
+			Ok(slot) => {
+				prev = QtCache.slot_get(slots, slot) ?? Free
+				QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, QtCache.old_of(prev))
+			}
 			Err(_) =>
 				match spare.last() {
-					Ok(slot) => QtCache.changed(QtCache.put_at(slots, slot, Used(key, row)), index.insert(key, slot), spare.drop_last(1), count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
+					Ok(slot) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index.insert(key, slot), spare.drop_last(1), count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
 					Err(_) => {
-						slot = slots.len()
-						QtCache.changed(slots.append(Used(key, row)), index.insert(key, slot), spare, count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
+						slot = QtCache.slot_total(slots)
+						QtCache.changed(QtCache.slot_append(slots, Used(key, row)), index.insert(key, slot), spare, count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
 					}
 				}
 		}
@@ -211,14 +272,14 @@ QtCache(key, row) := {
 		found =
 			match index.get(key) {
 				Ok(slot) =>
-					match slots.get(slot) {
+					match QtCache.slot_get(slots, slot) {
 						Ok(Used(_, old)) => Ok((slot, old))
 						_ => Err(KeyNotFound)
 					}
 				Err(_) => Err(KeyNotFound)
 			}
 		match found {
-			Ok((slot, old)) => QtCache.changed(QtCache.put_at(slots, slot, Used(key, change(old))), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, Was(old))
+			Ok((slot, old)) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, change(old))), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, Was(old))
 			Err(KeyNotFound) => { slots, index, spare, count, number, stamp, log, limit }
 		}
 	}
@@ -228,11 +289,10 @@ QtCache(key, row) := {
 	remove = |self, key| {
 		{ slots, index, spare, count, number, stamp, log, limit } = self
 		match index.get(key) {
-			Ok(slot) =>
-				match slots.replace(slot, Free) {
-					Ok({ list, prev }) => QtCache.changed(list, index.remove(key), spare.append(slot), count - 1, number, stamp, log, limit, QtCache.kind_remove, slot, QtCache.old_of(prev))
-					Err(OutOfBounds) => { slots: [], index, spare, count, number, stamp, log, limit }
-				}
+			Ok(slot) => {
+				prev = QtCache.slot_get(slots, slot) ?? Free
+				QtCache.changed(QtCache.slot_put(slots, slot, Free), index.remove(key), spare.append(slot), count - 1, number, stamp, log, limit, QtCache.kind_remove, slot, QtCache.old_of(prev))
+			}
 			Err(_) => { slots, index, spare, count, number, stamp, log, limit }
 		}
 	}
@@ -295,7 +355,7 @@ QtCache(key, row) := {
 	}
 
 	## The cache after a change of `kind` to the row in `slot`.
-	changed : List([Used(key, row), Free]), Dict(key, U64), List(U64), U64, U64, U64, List(Change(row)), U64, U8, U64, [Was(row), Fresh] -> QtCache(key, row)
+	changed : List(List([Used(key, row), Free])), Dict(key, U64), List(U64), U64, U64, U64, List(Change(row)), U64, U8, U64, [Was(row), Fresh] -> QtCache(key, row)
 	changed = |slots, index, spare, count, number, stamp, log, limit, kind, slot, old| {
 		recent = if log.len() >= limit * 2 { log.take_last(limit) } else { log }
 		{
@@ -331,7 +391,7 @@ QtCache(key, row) := {
 	## The row in `slot`.
 	row_at : QtCache(key, row), U64 -> Try(row, [Free])
 	row_at = |self, slot|
-		match self.slots.get(slot) {
+		match QtCache.slot_get(self.slots, slot) {
 			Ok(Used(_, row)) => Ok(row)
 			_ => Err(Free)
 		}
@@ -608,31 +668,35 @@ QtCache(key, row) := {
 				rank = self.rank
 				var $ranked = List.with_capacity(self.source.count)
 				var $slot = 0
-				for entry in self.source.slots {
-					match entry {
-						Used(_, row) => {
-							if keep(row) {
-								$ranked = $ranked.append({ rank: rank(row), slot: $slot })
+				for entries in self.source.slots {
+					for entry in entries {
+						match entry {
+							Used(_, row) => {
+								if keep(row) {
+									$ranked = $ranked.append({ rank: rank(row), slot: $slot })
+								}
 							}
+							Free => {}
 						}
-						Free => {}
+						$slot = $slot + 1
 					}
-					$slot = $slot + 1
 				}
 				$ranked.sort_with(|a, b| QtCache.order_in(a.rank, a.slot, b.rank, b.slot)).map(|one| one.slot)
 			} else {
 				var $slots = List.with_capacity(self.source.count)
 				var $slot = 0
-				for entry in self.source.slots {
-					match entry {
-						Used(_, row) => {
-							if keep(row) {
-								$slots = $slots.append($slot)
+				for entries in self.source.slots {
+					for entry in entries {
+						match entry {
+							Used(_, row) => {
+								if keep(row) {
+									$slots = $slots.append($slot)
+								}
 							}
+							Free => {}
 						}
-						Free => {}
+						$slot = $slot + 1
 					}
-					$slot = $slot + 1
 				}
 				$slots
 			}
@@ -971,24 +1035,28 @@ QtCache(key, row) := {
 			match mode {
 				Snapshot => {
 					var $out = nodes.append(QtValue.tag("QtCache", 2)).append(QtValue.int(self.limit.to_i64_wrap())).append(QtValue.list_start)
-					for slot in self.slots {
-						match slot {
-							Used(key, row) => {
-								$out = encode_row(row, encode_key(key, $out)?)?
+					for entries in self.slots {
+						for slot in entries {
+							match slot {
+								Used(key, row) => {
+									$out = encode_row(row, encode_key(key, $out)?)?
+								}
+								Free => {}
 							}
-							Free => {}
 						}
 					}
 					Ok($out.append(QtValue.end))
 				}
 				_ => {
 					var $out = nodes.append(QtValue.list_start)
-					for slot in self.slots {
-						match slot {
-							Used(_, row) => {
-								$out = encode_row(row, $out)?
+					for entries in self.slots {
+						for slot in entries {
+							match slot {
+								Used(_, row) => {
+									$out = encode_row(row, $out)?
+								}
+								Free => {}
 							}
-							Free => {}
 						}
 					}
 					Ok($out.append(QtValue.end))

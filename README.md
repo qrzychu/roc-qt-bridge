@@ -642,7 +642,10 @@ first when it matters.
   through sorting, filtering and paging.
 - **Hot reload** keeps the rows, their keys and the threshold. The view is worked out again.
 - **In place**, as for a `QtList`: a handler that can't fail, and an
-  optimised build. Neither the cache nor the view's order is copied at a change;
+  optimised build. With a handler that can fail, the platform keeps the old state, and the
+  cache's rows are in blocks of 256: changing a row copies one block. Adding or removing a key
+  still copies the key index (160 to 320 KB at 10,000 rows), because Roc 0.1.0 has no hash
+  that app or platform code can compute, so the index can't be split into blocks. Neither the cache nor the view's order is copied at a change;
   [examples/data-grid](examples/data-grid) has the test for it.
 
 Not built: a step that fetches something for each row in the background. Numbers are in

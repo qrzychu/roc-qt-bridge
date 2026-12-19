@@ -21,6 +21,8 @@ ApplicationWindow {
             Button { text: "Bump first"; onClicked: Long.bump(0) }
             Button { text: "Add"; onClicked: Long.add() }
             Button { text: "Remove second"; onClicked: Long.remove(1) }
+            Button { text: "Remove first"; onClicked: Long.remove(0) }
+            Button { text: "Remove last"; onClicked: Long.remove(Long.count - 1) }
             Button { text: "First down"; onClicked: Long.down(0) }
             Button { text: "Shift 1"; onClicked: Long.shift(1) }
             Button { text: "Shift 9"; onClicked: Long.shift(9) }

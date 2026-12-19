@@ -142,7 +142,7 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	remove = |self, index| {
 		{ rows, number, stamp, log, limit } = self
 		if index < rows.len() {
-			QtList.changed(rows.drop_at(index), number, stamp, log, limit, QtList.kind_remove, index, index)
+			QtList.changed(QtList.rows_without(rows, index), number, stamp, log, limit, QtList.kind_remove, index, index)
 		} else {
 			{ rows, number, stamp, log, limit }
 		}
@@ -189,6 +189,20 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 			limit,
 		}
 	}
+
+	## The rows without row `index`, in the block of memory they are in.
+	## `List.drop_at` of the first row doesn't move the others: it gives a list
+	## that starts one row further into its block. Roc can't make such a list
+	## longer or take a row out of its middle where it is, so the next `insert`
+	## or `remove` would copy all rows. Taking out the second row does move the
+	## others, so the first two change places first.
+	rows_without : List(a), U64 -> List(a)
+	rows_without = |rows, index|
+		if index == 0 and rows.len() > 1 {
+			(rows.swap(0, 1) ?? rows).drop_at(1)
+		} else {
+			rows.drop_at(index)
+		}
 
 	## Row `from` to row `to` by swapping it with its neighbours, which changes
 	## the list where it is. `List.insert` always makes a new list.
@@ -413,6 +427,12 @@ expect test_names.insert(1, "x").items() == ["a", "x", "b", "c", "d"]
 expect test_names.insert(9, "x").items() == ["a", "b", "c", "d", "x"]
 expect test_names.append("x").prepend("y").items() == ["y", "a", "b", "c", "d", "x"]
 expect test_names.remove(1).items() == ["a", "c", "d"]
+expect test_names.remove(0).items() == ["b", "c", "d"]
+expect test_names.remove(3).items() == ["a", "b", "c"]
+expect test_names.remove(0).remove(0).items() == ["c", "d"]
+expect test_names.remove(0).remove(0).remove(0).items() == ["d"]
+expect test_names.remove(0).remove(0).remove(0).remove(0).items() == []
+expect test_names.remove(0).append("x").remove(1).prepend("y").items() == ["y", "b", "d", "x"]
 expect test_names.move(0, 2).items() == ["b", "c", "a", "d"]
 expect test_names.move(3, 1).items() == ["a", "d", "b", "c"]
 expect test_names.replace(["z"]).items() == ["z"]

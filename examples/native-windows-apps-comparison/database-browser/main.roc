@@ -95,11 +95,7 @@ saved_query = |row|
 	}
 
 ## The last part of a path, or of a `file:` URL.
-file_name = |file|
-	match file.split_last("/") {
-		Ok({ after, .. }) => after
-		Err(_) => file
-	}
+file_name = |file| file.split_last("/").map_ok(|parts| parts.after) ?? file
 
 ## Which rows are on screen, like "201–400".
 page_label = |model|

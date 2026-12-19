@@ -74,48 +74,50 @@ qt_gallery = QtObject.create(gallery, "/gallery")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot|
-			match slot {
-				SetPage(page) => Ok(({ ..state, page }, []))
-				SetQuery(query) => Ok(({ ..state, query }, []))
-				SetInspector(inspector) => Ok(({ ..state, inspector }, []))
+		|{ state, slots, .. }, slot| {
+			next = match slot {
+				SetPage(page) => { ..state, page }
+				SetQuery(query) => { ..state, query }
+				SetInspector(inspector) => { ..state, inspector }
 
-				SetCommandsOpen(commands_open) => Ok(({ ..state, commands_open, command_query: "" }, []))
-				SetCommandQuery(command_query) => Ok(({ ..state, command_query }, []))
+				SetCommandsOpen(commands_open) => { ..state, commands_open, command_query: "" }
+				SetCommandQuery(command_query) => { ..state, command_query }
 				RunCommand(key) => {
 					done = { ..state, commands_open: Bool.False }
 					match Str.split_first(key, ":") {
-						Ok({ before: "page", after: page }) => Ok(({ ..done, page }, []))
+						Ok({ before: "page", after: page }) => { ..done, page }
 						Ok({ before: "mode", after: mode }) => {
 							slots.send!(look, SetMode(mode))
-							Ok((done, []))
+							done
 						}
 						Ok({ before: "density", after: density }) => {
 							slots.send!(look, SetDensity(density))
-							Ok((done, []))
+							done
 						}
 						Ok({ before: "theme", after: theme }) => {
 							slots.send!(look, SetTheme(theme))
-							Ok((done, []))
+							done
 						}
-						Ok({ before: "open", after: "inspector" }) => Ok(({ ..done, inspector: !state.inspector }, []))
+						Ok({ before: "open", after: "inspector" }) => { ..done, inspector: !state.inspector }
 						Ok({ before: "open", .. }) => {
 							slots.send!(overlays, OpenDialog)
-							Ok(({ ..done, page: "status-overlays" }, []))
+							{ ..done, page: "status-overlays" }
 						}
-						_ => Ok((state, []))
+						_ => state
 					}
 				}
 
-				ShowToast(shown) => Ok(({ ..state, toasts: Catalog.push(state.toasts, shown) }, []))
-				DismissToast(id) => Ok(({ ..state, toasts: Catalog.dismiss(state.toasts, id) }, []))
+				ShowToast(shown) => { ..state, toasts: Catalog.push(state.toasts, shown) }
+				DismissToast(id) => { ..state, toasts: Catalog.dismiss(state.toasts, id) }
 				# Undo is the only button a toast has so far.
-				DismissUndo => Ok(({ ..state, toasts: Catalog.dismiss_actions(state.toasts) }, []))
+				DismissUndo => { ..state, toasts: Catalog.dismiss_actions(state.toasts) }
 				PressToastButton(id) => {
 					slots.send!(look, UndoTheme)
-					Ok(({ ..state, toasts: Catalog.dismiss(state.toasts, id) }, []))
+					{ ..state, toasts: Catalog.dismiss(state.toasts, id) }
 				}
-			},
+			}
+			Ok((next, []))
+		},
 	)
 
 # ---- How everything looks, and the limits of the window's size
@@ -630,8 +632,8 @@ qt_pickers = QtObject.create(pickers, "/pickers")
 				lookup_matches: lookup_matches(model.lookup),
 				found: model.found,
 				region: model.region,
-				tags: tag_options.keep_if(|tag| List.contains(model.tags, tag.key)),
-				more_tags: tag_options.drop_if(|tag| List.contains(model.tags, tag.key)),
+				tags: tag_options.keep_if(|tag| model.tags.contains(tag.key)),
+				more_tags: tag_options.drop_if(|tag| model.tags.contains(tag.key)),
 				first_day: model.first_day,
 				first_day_problem: date_problem(model.first_day),
 				last_day: model.last_day,
@@ -800,7 +802,7 @@ figures = |period|
 close_doc = |model, key| {
 	index = model.docs.find_first_index(|doc| doc.key == key) ?? 0
 	docs = model.docs.drop_if(|doc| doc.key == key)
-	neighbour = docs.get(index).map_ok(|doc| doc.key) ?? (docs.last().map_ok(|doc| doc.key) ?? "")
+	neighbour = docs.get(index).on_err(|_| docs.last()).map_ok(|doc| doc.key) ?? ""
 	{
 		..model,
 		docs,
@@ -813,11 +815,7 @@ close_doc = |model, key| {
 }
 
 ## "file:///C:/a/sample.txt" is sample.txt.
-file_name = |url|
-	match Str.split_last(url, "/") {
-		Ok({ after, .. }) => after
-		Err(_) => url
-	}
+file_name = |url| url.split_last("/").map_ok(|parts| parts.after) ?? url
 
 change_layouts = |model, slot|
 	match slot {
@@ -880,7 +878,7 @@ qt_layouts = QtObject.create(layouts, "/layouts")
 				frames: shown.frames,
 				change: shown.change,
 				parity: shown.parity,
-				chips: chip_options.map(|{ key, label }| { key, label, on: List.contains(model.chips, key) }),
+				chips: chip_options.map(|{ key, label }| { key, label, on: model.chips.contains(key) }),
 				page: model.page,
 				page_note: "Page ${model.page.to_str()} of ${last_page.to_str()}",
 				first_page: model.page == 1,
@@ -999,16 +997,7 @@ change_graphics = |model, slot|
 	match slot {
 		ZoomTo(zoom) => zoom_to(model, zoom)
 		# With the wheel: between a half and four times.
-		ZoomBy(factor) => zoom_to(
-			model,
-			if model.zoom * factor < 0.5 {
-				0.5
-			} else if model.zoom * factor > 4 {
-				4
-			} else {
-				model.zoom * factor
-			},
-		)
+		ZoomBy(factor) => zoom_to(model, (model.zoom * factor).max(0.5).min(4))
 		PanTo(x, y) => { ..model, x, y }
 		ResetView => { ..model, zoom: 1, x: 0, y: 0 }
 		SetNode(node) => { ..model, node }

@@ -12,9 +12,14 @@ behind the same QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 188 lines (header 53) | 56 |
-| Roc | 123 lines | 55 |
+| Roc | 114 lines | 55 |
 
 The two QML files differ in one `import`. Both versions pass `tests/calculator.scm`.
+
+## The same shape
+
+The two read side by side: C++'s `calculate`, `total`, `sumOperator`, `productOperator` and
+`showResult` are Roc's `calculate`, `total`, `sum_operator`, `product_operator` and `show`.
 
 ## What waits for the next number
 
@@ -27,15 +32,15 @@ std::optional<Pending> m_sum;
 std::optional<Pending> m_product;
 ```
 
-Roc says a little more: only `+` and `-` can wait as a sum, and only `×` and `÷` as a product.
+Roc:
 
 ```roc
-sum : [NoSum, Plus(Dec), Minus(Dec)]
-product : [NoProduct, Times(Dec), Divide(Dec)]
+sum : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
+product : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
 ```
 
-In C++, `m_sum` can hold a `Times` without a complaint. `std::variant` could rule that out, for
-more code.
+The type isn't written in the code: Roc works it out from the tags the code uses. In both, the sum
+could hold a `Times` without a complaint; the code just never puts one there.
 
 ## Changing the state
 
@@ -44,11 +49,13 @@ clears the product, and `showResult` clears everything on an error before the sl
 In Roc a slot gets the old state and returns the new one:
 
 ```roc
-sum_operator = |model, wait|
-	match total(model) {
-		Ok(left) => { ..show(model, left), sum: wait(left), product: NoProduct }
-		Err(_) => failed(model)
+sum_operator = |model, wait| {
+	result = total(model)
+	match result {
+		Ok(left) => { ..show(model, result), sum: wait(left), product: Nothing }
+		Err(_) => show(model, result)
 	}
+}
 ```
 
 ## To be fair

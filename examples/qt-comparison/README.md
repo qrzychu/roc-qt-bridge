@@ -5,7 +5,7 @@ QML on both sides, so only the language behind it differs.
 
 | App | C++ | Roc | Original |
 | --- | --- | --- | --- |
-| [calculator](calculator) | 188 | 123 | [source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator) |
+| [calculator](calculator) | 188 | 114 | [source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator) |
 | [contactlist](contactlist) | 104 | 54 | [source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist) |
 | [subscription](subscription) | 84 | 56 | [source](https://github.com/qt/qtbase/tree/6.8/examples/corelib/bindableproperties) |
 

@@ -344,8 +344,12 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	}
 
 	all_rows : List(a), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
-	all_rows = |rows, encode_row, nodes| {
-		var $out = nodes.append(QtValue.list_start)
+	all_rows = |rows, encode_row, nodes| QtList.rows_from(rows, encode_row, nodes.append(QtValue.list_start))
+
+	## The rows after the start of their list.
+	rows_from : List(a), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
+	rows_from = |rows, encode_row, nodes| {
+		var $out = nodes
 		for row in rows {
 			$out = encode_row(row, $out)?
 		}
@@ -365,7 +369,7 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	brief = |self, nodes| nodes.append(QtValue.node(QtValue.kind_log, "", self.number.to_i64_wrap())).append(QtValue.int(self.stamp.to_i64_wrap()))
 
 	## A plain list wherever all of it is wanted: the props at the start, a list
-	## inside another value. As a prop it depends on the format, see
+	## inside another value (marked, see `QtValue.list_start_whole`). As a prop it depends on the format, see
 	## `QtValue.Format`. In a snapshot for a hot reload its threshold comes first.
 	encoder_for : QtValue.Format -> (QtList(a), List(QtValue.Node) -> Try(List(QtValue.Node), err))
 		where [a.encoder_for : QtValue.Format -> (a, List(QtValue.Node) -> Try(List(QtValue.Node), err))]
@@ -383,7 +387,12 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 						Err(_) => Ok(QtList.brief(self, nodes))
 					}
 				(Snapshot, _) => QtList.all_rows(self.rows, encode_row, nodes.append(QtValue.tag("QtList", 2)).append(QtValue.int(self.limit.to_i64_wrap())))
-				_ => QtList.all_rows(self.rows, encode_row, nodes)
+				# The props as they are at the start.
+				(Default, Ok(_)) => QtList.all_rows(self.rows, encode_row, nodes)
+				# Not a prop itself: inside another value, or in what `with_computed`
+				# made. All rows go at every change, and the list says so with a
+				# mark that the host warns about once.
+				_ => QtList.rows_from(self.rows, encode_row, nodes.append(QtValue.list_start_whole))
 			}
 	}
 
@@ -447,6 +456,12 @@ expect QtValue.render(QtValue.encode({ items: test_names.remove(0) })) == "{\"it
 
 # As a prop it is two nodes, however long it is. Further in, it is a list.
 expect QtValue.encode_with(QtValue.Format.Brief, { items: test_names, n: 1.U8 }).len() == 7
+# It is marked there, for the host to warn that all rows are sent each time. So
+# is one that `with_computed` made. A prop itself is not.
+expect QtValue.encode({ page: { items: test_names } }).contains(QtValue.list_start_whole)
+expect QtValue.encode_with(QtValue.Format.Brief, { pages: [test_names] }).contains(QtValue.list_start_whole)
+expect QtValue.encode_with(QtValue.Format.Computed, { items: test_names }).contains(QtValue.list_start_whole)
+expect !QtValue.encode({ items: test_names }).contains(QtValue.list_start_whole)
 expect QtValue.render(QtValue.encode_with(QtValue.Format.Brief, { page: { items: test_names.remove(0) } })) == "{\"page\":{\"items\":[\"b\",\"c\",\"d\"]}}"
 
 # What the host does with the changes, on a list of names.

@@ -99,6 +99,11 @@ QtValue := [].{
 	list_start : Node
 	list_start = QtValue.node(QtValue.kind_list, "", 0)
 
+	## The start of all rows of a `QtList` that is not a prop itself. The host
+	## takes it as any list, and warns once that the rows are sent whole.
+	list_start_whole : Node
+	list_start_whole = QtValue.node(QtValue.kind_list, "", 1)
+
 	record_start : Node
 	record_start = QtValue.node(QtValue.kind_record, "", 0)
 
@@ -583,18 +588,19 @@ QtValue := [].{
 	##   that a list of any length is two nodes to make and to compare
 	## - `Since(asked)`: for a list that was asked for, a list of its changes
 	##   since the version asked for, ready for the host; `Brief` for the others
-	Format := [Default, Brief, Since(List(QtValue.Asked)), Snapshot].{
+	Format := [Default, Brief, Since(List(QtValue.Asked)), Snapshot, Computed].{
 		rename_field : Format, Str -> Str
 		rename_field = |_, name| name
 
 		## For modules that have a format and want to know which one it is.
-		mode : Format -> [Default, Brief, Since(List(QtValue.Asked)), Snapshot]
+		mode : Format -> [Default, Brief, Since(List(QtValue.Asked)), Snapshot, Computed]
 		mode = |format|
 			match format {
 				Default => Default
 				Brief => Brief
 				Since(wanted) => Since(wanted)
 				Snapshot => Snapshot
+				Computed => Computed
 			}
 
 		## The field of a record that starts the nodes is a prop: `int` is 1 for

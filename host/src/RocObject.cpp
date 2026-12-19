@@ -112,6 +112,15 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     for (const FieldSpan &field : fields) {
         notifiers.append(builder.addSignal(field.name.toUtf8() + "Changed()").index());
         m_propNames.append(field.name);
+        // A `QtList` marks the list it is sent as when it is not a prop itself
+        // (platform/QtList.roc): then all its rows come at every change.
+        for (size_t at = field.value, end = qtvalue::skip(props, field.value); at < end; ++at)
+            if (props[at].kind == qtvalue::List && props[at].int_field == 1) {
+                qWarning("roc-qt: %s.%s: a QtList inside another value, or made in with_computed, sends all its "
+                         "rows on every change; make it a prop of its own in with_public_props",
+                         qPrintable(name), qPrintable(field.name));
+                break;
+            }
         m_propTypes.append(typeOf(props[field.value].kind));
         m_propValues.append(QVariant());
         m_propModels.append(nullptr);

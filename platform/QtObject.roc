@@ -76,7 +76,7 @@ QtObject(state, props, msg, signal, err) := {
 		computed : (state -> key), (state, key -> props), state, key -> Part(state)
 			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
 		computed = |key_of, compute, state, key| {
-			nodes = QtValue.encode(compute(state, key))
+			nodes = QtValue.encode_with(QtValue.Format.Computed, compute(state, key))
 			Part.kept(key_of, compute, key, nodes, QtValue.layout(nodes))
 		}
 
@@ -90,7 +90,7 @@ QtObject(state, props, msg, signal, err) := {
 				if new_key == key {
 					{ part: Part.kept(key_of, compute, key, nodes, layout), changes: [] }
 				} else {
-					new_nodes = QtValue.encode(compute(new, new_key))
+					new_nodes = QtValue.encode_with(QtValue.Format.Computed, compute(new, new_key))
 					new_layout = QtValue.layout(new_nodes)
 					{ part: Part.kept(key_of, compute, new_key, new_nodes, new_layout), changes: QtValue.changes_between(first, nodes, layout, new_nodes, new_layout) }
 				}

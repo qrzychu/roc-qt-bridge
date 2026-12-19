@@ -24,6 +24,11 @@
 
 namespace roc {
 
+// The largest block Roc asked for since the last call with `reset`, in bytes.
+// A UI test checks with it that a handler changed a long list where it is: a
+// copy of the list would be a block of the list's size (UiScript.h).
+size_t largestAllocation(bool reset);
+
 inline bool strIsSmall(const RocStr &s) { return static_cast<intptr_t>(s.length) < 0; }
 
 inline size_t strLen(const RocStr &s)

@@ -47,8 +47,20 @@ static void *_aligned_realloc(void *ptr, size_t new_length, size_t alignment)
 
 static size_t effectiveAlignment(size_t alignment) { return alignment < 16 ? 16 : alignment; }
 
+static size_t g_largestAllocation = 0;
+
+size_t roc::largestAllocation(bool reset)
+{
+    const size_t largest = g_largestAllocation;
+    if (reset)
+        g_largestAllocation = 0;
+    return largest;
+}
+
 extern "C" void *roc_alloc(size_t length, size_t alignment)
 {
+    if (length > g_largestAllocation)
+        g_largestAllocation = length;
     void *p = _aligned_malloc(length ? length : 1, effectiveAlignment(alignment));
     if (!p) {
         std::fputs("roc-qt: out of memory\n", stderr);
@@ -64,6 +76,8 @@ extern "C" void roc_dealloc(void *ptr, size_t)
 
 extern "C" void *roc_realloc(void *ptr, size_t new_length, size_t alignment)
 {
+    if (new_length > g_largestAllocation)
+        g_largestAllocation = new_length;
     void *p = _aligned_realloc(ptr, new_length ? new_length : 1, effectiveAlignment(alignment));
     if (!p) {
         std::fputs("roc-qt: out of memory\n", stderr);

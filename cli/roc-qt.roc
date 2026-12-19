@@ -36,6 +36,7 @@ usage =
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
 	\\  test <app>            roc test the app
 	\\  ui-test <app> [tests] Run its UI tests (<app>/tests/*.scm) without a window
+	\\  ui-test <app> <tests> --opt=speed   The same with an optimised build
 	\\  host [--clean]        Build the C++ hosts into platform/targets*/x64win
 	\\  glue                  Regenerate host/src/generated/roc_platform_abi.h
 	\\
@@ -109,9 +110,9 @@ run_command! = |args|
 		}
 		["ui-test", app_arg] => {
 			target = resolve_app!(app_arg)?
-			ui_test!(settings!()?, target, "${target.dir}\\tests")
+			ui_test!(settings!()?, target, "${target.dir}\\tests", "dev")
 		}
-		["ui-test", app_arg, tests] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display())
+		["ui-test", app_arg, tests, .. as rest] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display(), opt_of_or(rest, "dev"))
 		["test", app_arg] => {
 			target = resolve_app!(app_arg)?
 			ran = Cmd.new("roc").args(["test", OsStr.from_str(target.main)]).inherit_stdio().run!()?
@@ -325,8 +326,8 @@ dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs"
 
 ## Run UI tests (host/src/UiScript.h) in the dev host, which then shows no
 ## window. Hot reload works in it, so a test can cover that too.
-ui_test! = |settings, target, tests| {
-	build_command = build_dev!(settings, target, "dev")?
+ui_test! = |settings, target, tests, opt| {
+	build_command = build_dev!(settings, target, opt)?
 	status = launch_dev!(settings, target, dev_args(settings, target, build_command).concat(["--tests", tests]))?
 	check_exit(status, "ui-test")
 }

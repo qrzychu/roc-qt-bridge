@@ -39,16 +39,16 @@ before = |a, b|
 		([x, .. as rest_a], [y, .. as rest_b]) => if x == y { before(rest_a, rest_b) } else { x < y }
 	}
 
-## The row of the first contact that doesn't come before `name`: the list is
-## sorted, so half of what is left goes at each step.
-place : List(Contact), Str -> U64
-place = |list, name| {
+## The row of the first contact that doesn't come before `name`, not counting
+## row `skip`: the list is sorted, so half of what is left goes at each step.
+place : List(Contact), Str, U64 -> U64
+place = |list, name, skip| {
 	bytes = name.to_utf8()
 	var $from = 0
-	var $to = list.len()
+	var $to = if skip < list.len() { list.len() - 1 } else { list.len() }
 	while $from < $to {
 		middle = ($from + $to) // 2
-		match list.get(middle) {
+		match list.get(if middle < skip { middle } else { middle + 1 }) {
 			Ok(old) if before(old.fullName.to_utf8(), bytes) => {
 				$from = middle + 1
 			}
@@ -60,16 +60,23 @@ place = |list, name| {
 	$from
 }
 
+none : U64
+none = U64.highest
+
 update : QtList(Contact), [Append(Str, Str, Str, Str), Remove(U64), Set(U64, Str, Str, Str, Str)] -> QtList(Contact)
 update = |list, slot|
 	match slot {
-		Append(fullName, address, city, number) => list.insert(place(list.items(), fullName), contact(fullName, address, city, number))
+		Append(fullName, address, city, number) => {
+			at = place(list.items(), fullName, none)
+			list.insert(at, contact(fullName, address, city, number))
+		}
 		Remove(row) => list.remove(row)
-		# Also sorts it in again, in case the name changed: its place among the
-		# others is one row up if it was in front of them.
+		# Also sorts it in again, in case the name changed. Its new place is looked
+		# up first: reading the list after a change has begun would make the change
+		# a copy of the list.
 		Set(row, fullName, address, city, number) => {
-			others = place(list.items().drop_at(row), fullName)
-			list.set(row, contact(fullName, address, city, number)).move(row, others)
+			to = place(list.items(), fullName, row)
+			list.set(row, contact(fullName, address, city, number)).move(row, to)
 		}
 	}
 

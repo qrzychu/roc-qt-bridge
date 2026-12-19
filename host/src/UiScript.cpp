@@ -1,4 +1,5 @@
 #include "UiScript.h"
+#include "roc_rt.h"
 
 #include "Motion.h"
 #include "Taskbar.h"
@@ -771,6 +772,16 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
         return text == argument(2).text ? QString() : "the clipboard has \"" + text + '"';
     }
 
+    if (verb == "watch-allocations") {
+        roc::largestAllocation(true);
+        return {};
+    }
+    if (verb == "expect-allocations-below" || verb == "expect-allocations-from") {
+        const size_t largest = roc::largestAllocation(false);
+        return (largest < argument(1).text.toULongLong()) == (verb == "expect-allocations-below")
+                   ? QString()
+                   : QString("the largest block Roc asked for had %1 bytes").arg(largest);
+    }
     if (verb == "set-animations") {
         setAnimationsForTest(argument(1).text != "false");
         return {};

@@ -1,0 +1,42 @@
+# Long list
+
+A list of 10,000 rows in which a call that changes one row takes as long as in a list of five.
+
+    roc cli/roc-qt.roc -- dev examples/long-list
+    roc cli/roc-qt.roc -- ui-test examples/long-list
+
+This one isn't based on an existing sample. It shows `QtList`, the list type for long lists
+that QML shows ([README](../../README.md#long-lists-qtlist)).
+
+The state has the rows as a `QtList`, and they are a prop like any other list:
+
+```roc
+Model : { rows : QtList(Row), made : U64 }
+
+.with_public_props(|model| { items: model.rows, count: model.rows.len() })
+```
+
+The changes are pure functions on the list, in a pure `update`:
+
+```roc
+Bump(at) => { made, rows: rows.update(at, bump) }
+Add => { made: made + 1, rows: rows.prepend(row(made)) }
+Remove(at) => { made, rows: rows.remove(at) }
+Down(at) => { made, rows: rows.move(at, at + 1) }
+```
+
+Each row in the window is a button that can be pressed in. That is the delegate's own state, so
+it shows what QML was told: after "First down" the pressed row is still pressed, because a move
+is a move. After "Shift 9" it is not: the list's threshold is set to 8 here, nine changes in one
+call are over it, and QML then gets all rows instead of the changes.
+
+## The test that the list is not copied
+
+A handler changes the list where it is only while nothing else holds the state. That can be
+lost without any test of the app's behaviour failing, so there is a test for it:
+
+    roc cli/roc-qt.roc -- ui-test examples/long-list examples/long-list/tests-in-place --opt=speed
+
+It fills the list, makes one change of each kind, and fails if Roc asked for a block of memory
+anywhere near the size of the list. It needs the optimised build: a build with `--opt=dev`,
+which `dev` and plain `ui-test` use, copies the list at every change.

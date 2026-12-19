@@ -64,6 +64,9 @@ struct ObjectTypes
     // A prop is writable if there is a slot to set it: `SetDraft(Str)` for
     // `draft : Str`, `SetMaxCount(U64)` for `max_count : U64`.
     QList<WriteSpec> writeSpecs;
+    // The props with empty values, in the order Roc encodes them: what an
+    // object of a group looks like before the group has one.
+    std::vector<qtvalue::OwnedNode> shape;
 
     static ObjectTypes fromJson(const QJsonObject &json);
 };

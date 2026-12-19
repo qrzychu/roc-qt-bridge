@@ -3,16 +3,17 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// A table for one page of a view of a QtCache (QtObject.with_view in Roc):
-// a search field, headers that sort, the rows, and the paging. It shows what
-// it is given and says what the user asked for; the model decides.
+// A table for a view of a QtCache (QtObject.with_view in Roc): a search
+// field, headers that sort, and all the rows the view has, in a ListView that
+// only makes delegates for the rows on the screen. It shows what it is given
+// and says what the user asked for; the model decides.
 //
 //     DataGrid {
 //         rows: People.rows                       // the view's list prop
 //         columns: [{ role: "name", title: "Name", width: 220, editable: true }, ...]
 //         keyRole: "id"; selectedKey: People.selected
 //         sortRole: People.column; descending: People.descending
-//         page: People.page; pages: People.pages; total: People.total; pageSize: People.pageSize
+//         total: People.total
 //         onSortRequested: role => People.sortBy(role)
 //         ...
 //     }
@@ -30,24 +31,18 @@ Item {
     required property list<var> columns
     // The role that tells rows apart, and its value in the selected row. The
     // selection is a key, not a row number, so it stays with its row when the
-    // rows are sorted or filtered, and comes back when the row is on the page again.
+    // rows are sorted or filtered, and comes back when the row passes the filter again.
     property string keyRole: "id"
     property var selectedKey: -1
     property string sortRole: ""
     property bool descending: false
     property string searchText: ""
-    property int page: 0
-    property int pages: 1
     property int total: 0
-    property int pageSize: 20
-    property list<int> pageSizes: [10, 20, 50, 100]
 
     signal searchEdited(text: string)
     signal sortRequested(role: string)
     signal rowSelected(key: var)
     signal cellEdited(key: var, role: string, text: string)
-    signal pageRequested(page: int)
-    signal pageSizeRequested(size: int)
 
     readonly property int rowHeight: 30
 
@@ -144,33 +139,10 @@ Item {
             }
         }
 
-        RowLayout {
-            Layout.fillWidth: true
-            Button {
-                text: "Previous"
-                enabled: grid.page > 0
-                onClicked: grid.pageRequested(grid.page - 1)
-            }
-            Label {
-                text: "Page " + (grid.page + 1) + " of " + grid.pages
-                Accessible.name: text
-            }
-            Button {
-                text: "Next"
-                enabled: grid.page + 1 < grid.pages
-                onClicked: grid.pageRequested(grid.page + 1)
-            }
-            Item { Layout.fillWidth: true }
-            Label {
-                text: grid.total + " found"
-                Accessible.name: text
-            }
-            ComboBox {
-                Accessible.name: "Rows on a page"
-                model: grid.pageSizes
-                currentIndex: grid.pageSizes.indexOf(grid.pageSize)
-                onActivated: grid.pageSizeRequested(grid.pageSizes[currentIndex])
-            }
+        Label {
+            Layout.alignment: Qt.AlignRight
+            text: grid.total + " found"
+            Accessible.name: text
         }
     }
 }

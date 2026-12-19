@@ -8,7 +8,6 @@ counter = QtObject.address(Counter)
 
 qt_counter = QtObject.create(counter, "/counter")
 	.with_public_props(|state| { count: state.count, dirty: state.unsaved > 0 })
-	.with_signals([CounterAtZero, Saved({ count: 0 })])
 	.with_slots(|{ state, .. }, slot| match slot { Update(Inc) => Ok((step(state, 1), [])) ... })
 ```
 
@@ -22,7 +21,7 @@ Each Roc object becomes a real `QObject` (`Counter`) with:
 
 - typed `Q_PROPERTY`s with NOTIFY signals for the public props;
 - native list models for `List` props;
-- one Qt signal per signal declared with `with_signals`;
+- one Qt signal per tag of its signal type (`[CounterAtZero, Saved({ count : U64 })]`);
 - `send(tag, payload)` for slots;
 - writable props for two-way bindings, through slots like `SetDraft`.
 
@@ -40,7 +39,7 @@ rows that changed, and of a group of objects only the one that changed. See
 | `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
-| `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, pages, edits in place, live updates; with a grid component in QML |
+| `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
 | `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
@@ -362,7 +361,7 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **very long lists** (`QtList`): a list type that writes down its own changes,
   so nothing is compared and a call costs the same however long the list is.
   See [Long lists: `QtList`](#long-lists-qtlist).
-- **tables** (`QtCache` and `with_view`): rows by key, shown filtered, sorted and one page at
+- **tables** (`QtCache` and `QtView`): rows by key, shown filtered, sorted, and one page at
   a time, where a change moves just the rows it is about.
   See [Tables: `QtCache` and views](#tables-qtcache-and-views).
 - **list rows**: the records of a list prop get a QML type named after the Roc
@@ -375,18 +374,16 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   required property todo modelData   // modelData.title, modelData.done
   ```
 
-  Without `build/roc.types.json` the fields come from the first row, and a list
-  that can start empty needs `QtObject.with_example`.
+  The row types come from the app's types (`build/roc.types.json`), so a list that
+  starts empty is typed too, and so is a group that starts without objects.
 - **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
   `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
   union; anything else is a `BadMessage` error.
-- **signals** (`with_signals([Example, ...])`): one example per signal tag
-  declares a QML signal with a lower-camel name and one `payload` parameter
-  (or `payload0`, `payload1`, ...). A slot returns the signals to emit. Tags
-  that aren't known arrive as `rocSignal(name, payload)`. `roc-qt` finds the
-  signals in the Roc types, so declaring them is optional.
+- **signals**: each tag of the object's signal type is a QML signal with a
+  lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
+  A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
 - **writable props**: a slot `SetDraft(Str)` makes the prop `draft : Str` writable
   in QML (`max_count` goes with `SetMaxCount`). `Todos.draft = text` runs the slot
   with the value, synchronously, so validation on every
@@ -559,16 +556,17 @@ change to one row is about as fast as for ten, and two to three times what C++ t
 
 ### Tables: `QtCache` and views
 
-A `QtList` is for a list whose order the app decides. For a table that the user searches,
-sorts and pages through, keep the rows in a `QtCache`, by key and in no order, and let a view
-say what QML sees:
+A `QtList` is for a list whose order the app decides. For a table that the user searches and
+sorts, keep the rows in a `QtCache`, by key and in no order, and define once, with a `QtView`,
+what QML sees:
 
 ```roc
 import pf.QtCache
+import pf.QtView
 
-Model : { people : QtCache(U64, Person), search : Str, column : Str, descending : Bool, page : U64 }
+Model : { people : QtCache(U64, Person), search : Str, column : Str, descending : Bool }
 
-initial = { people: QtCache.from_list(rows, |p| p.id), search: "", column: "name", descending: Bool.False, page: 0 }
+initial = { people: QtCache.from_list(rows, |p| p.id), search: "", column: "name", descending: Bool.False }
 
 update = |model, slot|
 	match slot {
@@ -576,26 +574,26 @@ update = |model, slot|
 		Add(person) => { ..model, people: model.people.insert(person.id, person) }
 		Remove(id) => { ..model, people: model.people.remove(id) }
 		Loaded(rows) => { ..model, people: model.people.load(rows, |p| p.id) }
-		SetSearch(text) => { ..model, search: text, page: 0 }
+		SetSearch(text) => { ..model, search: text }
 	}
+
+people_view =
+	QtView.of(|model| model.people)
+		.filter(|model| model.search, |p, search| p.name.contains(search))
+		.sort_by(|model| model.column, |p, column| if column == "age" { Nat(p.age) } else { Text(p.name) })
+		.descending(|model| model.descending)
+		.map(|p| { id: p.id, name: p.name, age: p.age })
 
 qt_people = QtObject.create(people, "/people")
 	.with_public_props(|model| { search: model.search, column: model.column })
-	.with_view(
-		|model|
-			model.people.view()
-				.filter_with(model.search, |p, text| p.name.contains(text))
-				.sort_with(model.column, |p, column| if column == "age" { Nat(p.age) } else { Text(p.name) })
-				.descending(model.descending)
-				.page(model.page, 50)
-				.map(|p| { id: p.id, name: p.name, age: p.age }),
-		|rows, info| { rows, total: info.total, page: info.page, pages: info.pages },
-	)
+	.with_view(people_view, |rows, info| { rows, total: info.total })
 	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 ```
 
-In QML `People.rows` is a list model with the 50 rows of the page, and `total`, `page` and
-`pages` are props like any other.
+In QML `People.rows` is a list model with all the rows that pass the filter, and `total` is a
+prop like any other. A `ListView` makes delegates only for the rows on the screen, so it
+scrolls through 100,000 rows without pages. For pages, add `.page(|model| { number: model.page,
+size: 50 })`; `info` then also has `page` and `pages`.
 
 **The cache.** All pure, like a `Dict` that remembers its changes:
 
@@ -614,32 +612,36 @@ the cache in it, so the handler would have to hold on to its state for that case
 the change is then still made in place is up to Roc's optimiser. Look with `get` or `contains`
 first when it matters.
 
-**The view.** The steps work in this order, however they are written:
+**The view** (`QtView`) is defined once, at the top level. Its steps work in this order,
+however they are written:
 
 | | |
 | --- | --- |
-| `filter(keep)`, `filter_with(value, keep)` | only these rows |
-| `sort_by(key)`, `sort_with(value, key)` | in this order: `Text` (capital or not), `TextExact`, `Int`, `Nat`, `Dec` or `Float` of something in the row |
-| `descending(bool)` | last to first |
-| `page(number, size)` | only this page, counted from 0; one past the end shows the last |
+| `QtView.of(\|model\| model.people)` | the cache it shows |
+| `filter(key_of, keep)` | only the rows for which `keep(row, key)` is true |
+| `sort_by(key_of, by)` | in the order of `by(row, key)`: `Text` (capital or not), `TextExact`, `Int`, `Nat`, `Dec` or `Float` |
+| `descending(\|model\| ...)` | last to first |
+| `page(\|model\| { number, size })` | only this page, counted from 0; one past the end shows the last |
 | `map(function)` | what a row is for QML |
 
-- **What a filter or an order reads from the model goes through `filter_with` and
-  `sort_with`**, as the first argument. When that value is another one than at the last call,
-  all rows are filtered and sorted again. A function that reads the model on its own shows
-  stale rows, as a `with_computed` whose key doesn't cover what it reads.
+- **Each step that depends on the model says on what**, with a function from the model to a
+  key: `.filter(|model| model.search, |p, search| ...)`, as `with_computed` does. The same key
+  as at the last call: the step only follows the rows that changed. Another key: that step is
+  done again for all rows, once. The functions get only the row and the key, so nothing from
+  the model can be used without going through the key. A filter that depends on nothing:
+  `.filter(|_| {}, |p, {}| p.active)`.
 - **A call that changes rows moves just those rows.** The platform keeps the order of the rows
-  between calls, as numbers, and QML hears of the rows of its page: one that changed
+  between calls, as numbers, and QML hears of the rows it has: one that changed
   (`dataChanged`), came or went (`rowsInserted`, `rowsRemoved`), or moved (`rowsMoved`, and it
   keeps its delegate). A change to a row on another page, or one the filter leaves out, is
   nothing to tell.
-- **QML gets its page anew** when the page, its size or the direction is another one. The
-  model keeps the rows that are the same in front and at the end. Turning the order around
-  sorts nothing.
-- **`map` must depend on the row only.** It is asked when a row comes into the page or changes.
+- **With pages, QML gets its page anew** when the page, its size or the direction is another
+  one. The model keeps the rows that are the same in front and at the end. Turning the order
+  around sorts nothing.
+- **`map` must depend on the row only.** It is asked when a row comes into the view or changes.
 - **Selection belongs to a key**, not to a row number: keep the selected key in the state and
   let the delegate compare (`highlighted: id === People.selected`). It then stays with its row
-  through sorting, filtering and paging.
+  through sorting and filtering.
 - **Hot reload** keeps the rows, their keys and the threshold. The view is worked out again.
 - **In place**, as for a `QtList`: a handler that can't fail, and an
   optimised build. With a handler that can fail, the platform keeps the old state, and the

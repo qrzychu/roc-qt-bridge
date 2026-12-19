@@ -60,10 +60,8 @@ QApp(err, _handler) := {
 			object,
 			uri: registration.uri,
 			properties: registration.properties,
-			signals: registration.signals,
 			writes: registration.writes,
 			many: registration.many,
-			example: registration.example,
 			snapshot: registration.snapshot,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
 			invoke!: |message| {

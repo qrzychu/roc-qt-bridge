@@ -51,7 +51,7 @@ allocate.
   `countChanged()` NOTIFY, and `Counter.dirty` is a `bool`. QML bindings,
   the type checks in `qmllint`/the QML compiler, and property-change
   notifications all behave as for a C++ `Q_PROPERTY`.
-- **Real signals.** `with_signals([Saved({ count: 0 })])` creates a
+- **Real signals.** The signal tag `Saved({ count : U64 })` creates a
   `saved(QVariant payload)` signal on the metaobject. `onSaved` handlers and
   `Connections` work as usual, and nothing dispatches on strings.
 - **Real models.** A `List` prop is a `QAbstractListModel`. Record fields
@@ -80,10 +80,9 @@ nothing on the Qt side.
 In order of payoff:
 
 1. **Typed signal payloads and slot helpers via codegen.** `roc-qt types`
-   already writes `qmltypes` for props, signals and `send`. Signals declared
-   with examples give names and arity, but payloads are `QVariant`. It could
-   also use the encoded examples (see `with_signals`), so QML tooling would
-   know the payload shapes too.
+   already writes `qmltypes` for props, signals and `send`. The signals' names
+   and arity come from the Roc types, but payloads are `QVariant`. It could
+   also use the payload types, so QML tooling would know their shapes too.
 2. **Per-app glue for zero-copy props.** Glue output is per *platform*,
    which is the root of the limit above. A custom glue spec run against an
    *app* (each app's props record as a concrete type) could generate C++

@@ -24,8 +24,6 @@
     (select (list-view "Rows") "Ada Abbot 10")
     (click (button "Remove selected"))
     (expect-visible (text "10001 people"))
-    (click (button "Next"))
-    (expect-visible (text "Page 2 of 501"))
     (click (button "Tick"))
     (expect-allocations-below 65536)))
 

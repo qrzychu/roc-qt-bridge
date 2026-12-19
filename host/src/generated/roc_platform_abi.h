@@ -193,14 +193,13 @@ typedef struct AnonStructB1a8293604ea4c71 AnonStructB1a8293604ea4c71;
 typedef struct Logger Logger;
 typedef struct SQLiteExecuteHostResult SQLiteExecuteHostResult;
 typedef struct BusyOrWriteError BusyOrWriteError;
-typedef struct AnonStructAd018d9dca6d1d3f AnonStructAd018d9dca6d1d3f;
-typedef struct AnonStructD6df861404fd036f AnonStructD6df861404fd036f;
-typedef struct AnonStructA417304d5faaf048 AnonStructA417304d5faaf048;
+typedef struct AnonStruct4c2d90cad0e3f179 AnonStruct4c2d90cad0e3f179;
+typedef struct AnonStruct2a9a85b943eac97e AnonStruct2a9a85b943eac97e;
 typedef struct AnonStructDd078654057ef81a AnonStructDd078654057ef81a;
 typedef struct AnonStruct854ec096b5bd41c2 AnonStruct854ec096b5bd41c2;
 typedef struct Entity Entity;
 typedef struct AnonStructB74b891992e4ebb9 AnonStructB74b891992e4ebb9;
-typedef struct TryType60 TryType60;
+typedef struct TryType57 TryType57;
 typedef struct AnonStruct8403f791127c8cf7 AnonStruct8403f791127c8cf7;
 typedef struct AnonStruct63d342e9105c0c12 AnonStruct63d342e9105c0c12;
 typedef struct AnonStruct49a24364dfa7c68d AnonStruct49a24364dfa7c68d;
@@ -367,83 +366,55 @@ static inline RocList SQLiteExecuteHostResult_payload_ok(const SQLiteExecuteHost
 }
 
 #if UINTPTR_MAX == UINT64_MAX
-struct AnonStructAd018d9dca6d1d3f {
+struct AnonStruct4c2d90cad0e3f179 {
     RocList objects;
     RocStr qml;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructAd018d9dca6d1d3f) == 48, "AnonStructAd018d9dca6d1d3f size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructAd018d9dca6d1d3f) == 8, "AnonStructAd018d9dca6d1d3f alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructAd018d9dca6d1d3f, objects) == 0, "AnonStructAd018d9dca6d1d3f.objects offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructAd018d9dca6d1d3f, qml) == 24, "AnonStructAd018d9dca6d1d3f.qml offset mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStruct4c2d90cad0e3f179) == 48, "AnonStruct4c2d90cad0e3f179 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStruct4c2d90cad0e3f179) == 8, "AnonStruct4c2d90cad0e3f179 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct4c2d90cad0e3f179, objects) == 0, "AnonStruct4c2d90cad0e3f179.objects offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct4c2d90cad0e3f179, qml) == 24, "AnonStruct4c2d90cad0e3f179.qml offset mismatch");
 #else
-struct AnonStructAd018d9dca6d1d3f {
+struct AnonStruct4c2d90cad0e3f179 {
     RocList objects;
     RocStr qml;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructAd018d9dca6d1d3f) == 24, "AnonStructAd018d9dca6d1d3f size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructAd018d9dca6d1d3f) == 4, "AnonStructAd018d9dca6d1d3f alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructAd018d9dca6d1d3f, objects) == 0, "AnonStructAd018d9dca6d1d3f.objects offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructAd018d9dca6d1d3f, qml) == 12, "AnonStructAd018d9dca6d1d3f.qml offset mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStruct4c2d90cad0e3f179) == 24, "AnonStruct4c2d90cad0e3f179 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStruct4c2d90cad0e3f179) == 4, "AnonStruct4c2d90cad0e3f179 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct4c2d90cad0e3f179, objects) == 0, "AnonStruct4c2d90cad0e3f179.objects offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct4c2d90cad0e3f179, qml) == 12, "AnonStruct4c2d90cad0e3f179.qml offset mismatch");
 #endif
 
 #if UINTPTR_MAX == UINT64_MAX
-struct AnonStructD6df861404fd036f {
-    RocList example;
+struct AnonStruct2a9a85b943eac97e {
     RocStr object;
     RocList properties;
-    RocList signals;
     RocStr uri;
     RocList writes;
     bool many;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructD6df861404fd036f) == 152, "AnonStructD6df861404fd036f size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructD6df861404fd036f) == 8, "AnonStructD6df861404fd036f alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, example) == 0, "AnonStructD6df861404fd036f.example offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, object) == 24, "AnonStructD6df861404fd036f.object offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, properties) == 48, "AnonStructD6df861404fd036f.properties offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, signals) == 72, "AnonStructD6df861404fd036f.signals offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, uri) == 96, "AnonStructD6df861404fd036f.uri offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, writes) == 120, "AnonStructD6df861404fd036f.writes offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, many) == 144, "AnonStructD6df861404fd036f.many offset mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStruct2a9a85b943eac97e) == 104, "AnonStruct2a9a85b943eac97e size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStruct2a9a85b943eac97e) == 8, "AnonStruct2a9a85b943eac97e alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, object) == 0, "AnonStruct2a9a85b943eac97e.object offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, properties) == 24, "AnonStruct2a9a85b943eac97e.properties offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, uri) == 48, "AnonStruct2a9a85b943eac97e.uri offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, writes) == 72, "AnonStruct2a9a85b943eac97e.writes offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, many) == 96, "AnonStruct2a9a85b943eac97e.many offset mismatch");
 #else
-struct AnonStructD6df861404fd036f {
-    RocList example;
+struct AnonStruct2a9a85b943eac97e {
     RocStr object;
     RocList properties;
-    RocList signals;
     RocStr uri;
     RocList writes;
     bool many;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructD6df861404fd036f) == 76, "AnonStructD6df861404fd036f size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructD6df861404fd036f) == 4, "AnonStructD6df861404fd036f alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, example) == 0, "AnonStructD6df861404fd036f.example offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, object) == 12, "AnonStructD6df861404fd036f.object offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, properties) == 24, "AnonStructD6df861404fd036f.properties offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, signals) == 36, "AnonStructD6df861404fd036f.signals offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, uri) == 48, "AnonStructD6df861404fd036f.uri offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, writes) == 60, "AnonStructD6df861404fd036f.writes offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructD6df861404fd036f, many) == 72, "AnonStructD6df861404fd036f.many offset mismatch");
-#endif
-
-#if UINTPTR_MAX == UINT64_MAX
-struct AnonStructA417304d5faaf048 {
-    uint64_t payloads;
-    RocStr name;
-};
-ROC_STATIC_ASSERT(sizeof(AnonStructA417304d5faaf048) == 32, "AnonStructA417304d5faaf048 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructA417304d5faaf048) == 8, "AnonStructA417304d5faaf048 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructA417304d5faaf048, payloads) == 0, "AnonStructA417304d5faaf048.payloads offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructA417304d5faaf048, name) == 8, "AnonStructA417304d5faaf048.name offset mismatch");
-#else
-struct AnonStructA417304d5faaf048 {
-    uint64_t payloads;
-    RocStr name;
-};
-ROC_STATIC_ASSERT(sizeof(AnonStructA417304d5faaf048) == 24, "AnonStructA417304d5faaf048 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructA417304d5faaf048) == 8, "AnonStructA417304d5faaf048 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructA417304d5faaf048, payloads) == 0, "AnonStructA417304d5faaf048.payloads offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructA417304d5faaf048, name) == 8, "AnonStructA417304d5faaf048.name offset mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStruct2a9a85b943eac97e) == 52, "AnonStruct2a9a85b943eac97e size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStruct2a9a85b943eac97e) == 4, "AnonStruct2a9a85b943eac97e alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, object) == 0, "AnonStruct2a9a85b943eac97e.object offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, properties) == 12, "AnonStruct2a9a85b943eac97e.properties offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, uri) == 24, "AnonStruct2a9a85b943eac97e.uri offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, writes) == 36, "AnonStruct2a9a85b943eac97e.writes offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStruct2a9a85b943eac97e, many) == 48, "AnonStruct2a9a85b943eac97e.many offset mismatch");
 #endif
 
 #if UINTPTR_MAX == UINT64_MAX
@@ -488,54 +459,46 @@ ROC_STATIC_ASSERT(offsetof(AnonStruct854ec096b5bd41c2, qml) == 12, "AnonStruct85
 
 #if UINTPTR_MAX == UINT64_MAX
 struct Entity {
-    RocErasedCallable example;
     RocErasedCallable invoke_bang;
     RocStr object;
     RocErasedCallable properties;
     RocErasedCallable restore;
-    RocList signals;
     RocErasedCallable snapshot;
     RocStr uri;
     RocList writes;
     bool many;
 };
-ROC_STATIC_ASSERT(sizeof(Entity) == 144, "Entity size mismatch");
+ROC_STATIC_ASSERT(sizeof(Entity) == 112, "Entity size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(Entity) == 8, "Entity alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, example) == 0, "Entity.example offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, invoke_bang) == 8, "Entity.invoke_bang offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, object) == 16, "Entity.object offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, properties) == 40, "Entity.properties offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, restore) == 48, "Entity.restore offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, signals) == 56, "Entity.signals offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, snapshot) == 80, "Entity.snapshot offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, uri) == 88, "Entity.uri offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, writes) == 112, "Entity.writes offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, many) == 136, "Entity.many offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, invoke_bang) == 0, "Entity.invoke_bang offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, object) == 8, "Entity.object offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, properties) == 32, "Entity.properties offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, restore) == 40, "Entity.restore offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, snapshot) == 48, "Entity.snapshot offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, uri) == 56, "Entity.uri offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, writes) == 80, "Entity.writes offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, many) == 104, "Entity.many offset mismatch");
 #else
 struct Entity {
-    RocErasedCallable example;
     RocErasedCallable invoke_bang;
     RocStr object;
     RocErasedCallable properties;
     RocErasedCallable restore;
-    RocList signals;
     RocErasedCallable snapshot;
     RocStr uri;
     RocList writes;
     bool many;
 };
-ROC_STATIC_ASSERT(sizeof(Entity) == 72, "Entity size mismatch");
+ROC_STATIC_ASSERT(sizeof(Entity) == 56, "Entity size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(Entity) == 4, "Entity alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, example) == 0, "Entity.example offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, invoke_bang) == 4, "Entity.invoke_bang offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, object) == 8, "Entity.object offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, properties) == 20, "Entity.properties offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, restore) == 24, "Entity.restore offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, signals) == 28, "Entity.signals offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, snapshot) == 40, "Entity.snapshot offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, uri) == 44, "Entity.uri offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, writes) == 56, "Entity.writes offset mismatch");
-ROC_STATIC_ASSERT(offsetof(Entity, many) == 68, "Entity.many offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, invoke_bang) == 0, "Entity.invoke_bang offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, object) == 4, "Entity.object offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, properties) == 16, "Entity.properties offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, restore) == 20, "Entity.restore offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, snapshot) == 24, "Entity.snapshot offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, uri) == 28, "Entity.uri offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, writes) == 40, "Entity.writes offset mismatch");
+ROC_STATIC_ASSERT(offsetof(Entity, many) == 52, "Entity.many offset mismatch");
 #endif
 
 #if UINTPTR_MAX == UINT64_MAX
@@ -544,59 +507,59 @@ struct AnonStructB74b891992e4ebb9 {
     Entity entity;
     RocList signals;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructB74b891992e4ebb9) == 192, "AnonStructB74b891992e4ebb9 size mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStructB74b891992e4ebb9) == 160, "AnonStructB74b891992e4ebb9 size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructB74b891992e4ebb9) == 8, "AnonStructB74b891992e4ebb9 alignment mismatch");
 ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, changes) == 0, "AnonStructB74b891992e4ebb9.changes offset mismatch");
 ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, entity) == 24, "AnonStructB74b891992e4ebb9.entity offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, signals) == 168, "AnonStructB74b891992e4ebb9.signals offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, signals) == 136, "AnonStructB74b891992e4ebb9.signals offset mismatch");
 #else
 struct AnonStructB74b891992e4ebb9 {
     RocList changes;
     Entity entity;
     RocList signals;
 };
-ROC_STATIC_ASSERT(sizeof(AnonStructB74b891992e4ebb9) == 96, "AnonStructB74b891992e4ebb9 size mismatch");
+ROC_STATIC_ASSERT(sizeof(AnonStructB74b891992e4ebb9) == 80, "AnonStructB74b891992e4ebb9 size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(AnonStructB74b891992e4ebb9) == 4, "AnonStructB74b891992e4ebb9 alignment mismatch");
 ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, changes) == 0, "AnonStructB74b891992e4ebb9.changes offset mismatch");
 ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, entity) == 12, "AnonStructB74b891992e4ebb9.entity offset mismatch");
-ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, signals) == 84, "AnonStructB74b891992e4ebb9.signals offset mismatch");
+ROC_STATIC_ASSERT(offsetof(AnonStructB74b891992e4ebb9, signals) == 68, "AnonStructB74b891992e4ebb9.signals offset mismatch");
 #endif
 
-typedef uint8_t TryType60Tag;
+typedef uint8_t TryType57Tag;
 enum {
-    TryType60Tag_Err = 0,
-    TryType60Tag_Ok = 1
+    TryType57Tag_Err = 0,
+    TryType57Tag_Ok = 1
 };
 typedef union {
     uint8_t err;
     Entity ok;
-} TryType60TagPayloadStorage;
+} TryType57TagPayloadStorage;
 #if UINTPTR_MAX == UINT64_MAX
-struct TryType60 {
-    TryType60TagPayloadStorage payload;
-    TryType60Tag tag;
+struct TryType57 {
+    TryType57TagPayloadStorage payload;
+    TryType57Tag tag;
 };
-ROC_STATIC_ASSERT(sizeof(TryType60) == 152, "TryType60 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType60) == 8, "TryType60 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(TryType60, tag) == 144, "TryType60.tag offset mismatch");
+ROC_STATIC_ASSERT(sizeof(TryType57) == 120, "TryType57 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType57) == 8, "TryType57 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(TryType57, tag) == 112, "TryType57.tag offset mismatch");
 #else
-struct TryType60 {
-    ROC_ALIGNAS(4) uint8_t payload[72];
-    TryType60Tag tag;
+struct TryType57 {
+    ROC_ALIGNAS(4) uint8_t payload[56];
+    TryType57Tag tag;
 };
-ROC_STATIC_ASSERT(sizeof(TryType60) == 76, "TryType60 size mismatch");
-ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType60) == 4, "TryType60 alignment mismatch");
-ROC_STATIC_ASSERT(offsetof(TryType60, tag) == 72, "TryType60.tag offset mismatch");
+ROC_STATIC_ASSERT(sizeof(TryType57) == 60, "TryType57 size mismatch");
+ROC_STATIC_ASSERT(ROC_ALIGNOF(TryType57) == 4, "TryType57 alignment mismatch");
+ROC_STATIC_ASSERT(offsetof(TryType57, tag) == 56, "TryType57.tag offset mismatch");
 #endif
-static inline TryType60 TryType60_make_err(void) {
-    TryType60 out = {0};
-    out.tag = TryType60Tag_Err;
+static inline TryType57 TryType57_make_err(void) {
+    TryType57 out = {0};
+    out.tag = TryType57Tag_Err;
     return out;
 }
 
-static inline TryType60 TryType60_make_ok(Entity payload) {
-    TryType60 out = {0};
-    out.tag = TryType60Tag_Ok;
+static inline TryType57 TryType57_make_ok(Entity payload) {
+    TryType57 out = {0};
+    out.tag = TryType57Tag_Ok;
 #if UINTPTR_MAX == UINT64_MAX
     out.payload.ok = payload;
 #else
@@ -605,7 +568,7 @@ static inline TryType60 TryType60_make_ok(Entity payload) {
     return out;
 }
 
-static inline Entity TryType60_payload_ok(const TryType60* value) {
+static inline Entity TryType57_payload_ok(const TryType57* value) {
 #if UINTPTR_MAX == UINT64_MAX
     return value->payload.ok;
 #else
@@ -695,13 +658,10 @@ typedef AnonStructB1a8293604ea4c71 ServiceStartHostArg5;
 typedef AnonStructB1a8293604ea4c71 ServiceTellArg2;
 typedef AnonStruct854ec096b5bd41c2 DescribeForHostArg0;
 typedef Entity DescribeForHostArg0Entities;
-typedef AnonStructA417304d5faaf048 EntitySignals;
 typedef AnonStructDd078654057ef81a EntityWrites;
-typedef AnonStructAd018d9dca6d1d3f DescribeForHost;
-typedef AnonStructD6df861404fd036f DescribeForHostObjects;
-typedef AnonStructB1a8293604ea4c71 DescribeForHostObjectsExample;
+typedef AnonStruct4c2d90cad0e3f179 DescribeForHost;
+typedef AnonStruct2a9a85b943eac97e DescribeForHostObjects;
 typedef AnonStructB1a8293604ea4c71 DescribeForHostObjectsProperties;
-typedef AnonStructA417304d5faaf048 DescribeForHostObjectsSignals;
 typedef AnonStructDd078654057ef81a DescribeForHostObjectsWrites;
 typedef AnonStruct854ec096b5bd41c2 InitForHost;
 typedef Entity InitForHostEntities;
@@ -950,7 +910,7 @@ extern void roc_qt_service_stop(RocStr arg0, uint64_t arg1);
 // Provided Symbols
 
 /* Entrypoint: describe_for_host */
-extern AnonStructAd018d9dca6d1d3f roc_qt_describe(AnonStruct854ec096b5bd41c2* arg0);
+extern AnonStruct4c2d90cad0e3f179 roc_qt_describe(AnonStruct854ec096b5bd41c2* arg0);
 
 /* Entrypoint: init_for_host */
 extern AnonStruct854ec096b5bd41c2* roc_qt_init(void);

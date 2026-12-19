@@ -243,17 +243,20 @@ QJsonArray tagsOf(const Type &type, const Declarations &declarations)
     return resolved.kind == Type::Tags ? membersToJson(resolved, declarations, 0) : QJsonArray{};
 }
 
-// `with_computed` adds to the props as `(props, more)`.
-void addProps(const Type &type, const Declarations &declarations, QJsonArray &out)
+// `with_computed` adds to the props as `(props, more)`. `part` counts the
+// records, which Roc encodes one after the other, each in the order of its
+// field names.
+void addProps(const Type &type, const Declarations &declarations, QJsonArray &out, int &part)
 {
     if (type.kind == Type::Tuple) {
-        for (const Type &part : type.args)
-            addProps(part, declarations, out);
+        for (const Type &each : type.args)
+            addProps(each, declarations, out, part);
         return;
     }
     const Type props = type.kind == Type::Apply ? declarations.value(type.name) : type;
     for (const Type::Member &prop : props.members)
-        out.append(QJsonObject{{"name", prop.name}, {"type", toJson(prop.types[0], declarations)}});
+        out.append(QJsonObject{{"name", prop.name}, {"part", part}, {"type", toJson(prop.types[0], declarations)}});
+    ++part;
 }
 
 QString plainText(QString html)
@@ -337,7 +340,8 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 5)
             throw std::runtime_error("unexpected type for " + builder.name.toStdString());
         QJsonArray propList;
-        addProps(type.args[1], declarations, propList);
+        int part = 0;
+        addProps(type.args[1], declarations, propList, part);
         objects.append(QJsonObject{{"object", builder.object},
                                    {"slots", tagsOf(type.args[2], declarations)},
                                    {"signals", tagsOf(type.args[3], declarations)},

@@ -2,8 +2,8 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// People.rows is one page of a view of a QtCache in Roc (main.roc): filtered,
-// sorted and cut into pages there. DataGrid.qml shows it and sends back what
+// People.rows is a view of a QtCache in Roc (main.roc): filtered and sorted
+// there, all of its rows, which the ListView in DataGrid.qml scrolls through. DataGrid.qml shows it and sends back what
 // the user asks for.
 ApplicationWindow {
     width: 820
@@ -61,16 +61,11 @@ ApplicationWindow {
             sortRole: People.column
             descending: People.descending
             searchText: People.search
-            page: People.page
-            pages: People.pages
             total: People.total
-            pageSize: People.pageSize
             onSearchEdited: text => People.setSearch(text)
             onSortRequested: role => People.sortBy(role)
             onRowSelected: key => People.select(key)
             onCellEdited: (key, role, text) => role === "name" ? People.rename(key, text) : People.move(key, text)
-            onPageRequested: page => People.setPage(page)
-            onPageSizeRequested: size => People.setPageSize(size)
         }
     }
 }

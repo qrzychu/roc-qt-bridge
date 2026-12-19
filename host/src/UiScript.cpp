@@ -347,20 +347,31 @@ QString keysOf(const QList<QQuickItem *> &entries)
 
 QQuickItem *entryOf(QQuickItem *container, const QString &key)
 {
-    const QList<QQuickItem *> entries = entriesOf(container);
-    for (QQuickItem *entry : entries) {
-        if (entry->objectName() != key)
-            continue;
-        if (isA(container, "QQuickListView")) {
-            for (int i = 0; i < container->property("count").toInt(); ++i) {
-                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4));
-                QQuickItem *row = nullptr;
+    // A list: go through its rows until the one with that name, and leave the
+    // list there; without one, put it back where it was. Making all rows first
+    // would take long for a list of 10,000.
+    if (isA(container, "QQuickListView")) {
+        const QVariant position = container->property("contentY");
+        for (int i = 0; i < container->property("count").toInt(); ++i) {
+            QQuickItem *row = nullptr;
+            QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+            if (!row) {
+                // A screenful at a time: the rows after it are made too.
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 0)); // ListView.Beginning
                 QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
-                if (row && row->objectName() == key)
-                    return row;
+            }
+            if (row && row->objectName() == key) {
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4));
+                return row;
             }
         }
-        return entry;
+        container->setProperty("contentY", position);
+        return nullptr;
+    }
+    const QList<QQuickItem *> entries = entriesOf(container);
+    for (QQuickItem *entry : entries) {
+        if (entry->objectName() == key)
+            return entry;
     }
     return nullptr;
 }

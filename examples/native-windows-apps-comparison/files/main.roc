@@ -212,7 +212,6 @@ checksum = |model|
 	}
 
 qt_inspector = QtObject.create(inspector, "/inspector")
-	.with_example(with_files(initial, [{ name: "a.txt", path: "a.txt", size: 1, url: "" }]))
 	.with_public_props(
 		|model| {
 			(selected, view) =

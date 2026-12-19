@@ -128,7 +128,6 @@ qt_client = QtObject.create(client, "/http")
 			copied: model.copied,
 		},
 	)
-	.with_signals([ResponseReady("")])
 	.with_slots(
 		|{ state, .. }, slot|
 			match slot {

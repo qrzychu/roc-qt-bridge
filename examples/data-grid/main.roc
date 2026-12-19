@@ -2,13 +2,15 @@ app [main] { pf: platform "../../platform/main.roc" }
 
 import pf.QtCache
 import pf.QtObject
+import pf.QtView
 import pf.QApp
 
-# A table of 10,000 people that QML shows filtered, sorted and one page at a
-# time. The state has them in a `QtCache`, by id and in no order. What QML sees
-# is a view of it: the platform keeps the order of the rows from call to call,
-# so a call that changes one person moves that one row, and QML hears only of
-# the rows of its page.
+# A table of 10,000 people that QML shows filtered and sorted, and scrolls
+# through without pages: a ListView only makes delegates for the rows on the
+# screen. The state has the people in a `QtCache`, by id and in no order. What
+# QML sees is a view of it: the platform keeps the order of the rows from call
+# to call, so a call that changes one person moves that one row, and QML hears
+# only of that row.
 
 people_object = QtObject.address(People)
 
@@ -19,8 +21,6 @@ Model : {
 	search : Str,
 	column : Str,
 	descending : Bool,
-	page : U64,
-	page_size : U64,
 	selected : I64,
 	live : Bool,
 	ticks : U64,
@@ -30,8 +30,6 @@ Model : {
 Slot : [
 	SetSearch(Str),
 	SortBy(Str),
-	SetPage(I64),
-	SetPageSize(U64),
 	Select(I64),
 	Rename(U64, Str),
 	Move(U64, Str),
@@ -82,8 +80,6 @@ initial = {
 	search: "",
 	column: "name",
 	descending: Bool.False,
-	page: 0,
-	page_size: 20,
 	selected: -1,
 	live: Bool.False,
 	ticks: 0,
@@ -97,7 +93,7 @@ dice = |n| (n.times_wrap(6364136223846793005).plus_wrap(1442695040888963407)) //
 ## Ten people get another score, as a feed of live data would give them.
 tick : Model -> Model
 tick = |model| {
-	{ people: all, search, column, descending, page, page_size, selected, live, ticks, made } = model
+	{ people: all, search, column, descending, selected, live, ticks, made } = model
 	var $people = all
 	var $n = 0
 	while $n < 10 {
@@ -107,7 +103,7 @@ tick = |model| {
 		$people = $people.update(id, |p| { ..p, score: ((roll // 65536) % 1000).to_i64_wrap() })
 		$n = $n + 1
 	}
-	{ people: $people, search, column, descending, page, page_size, selected, live, ticks: ticks + 1, made }
+	{ people: $people, search, column, descending, selected, live, ticks: ticks + 1, made }
 }
 
 ## The list as a server would send it again: all people, of whom a few have
@@ -122,25 +118,23 @@ fresh = |model|
 ## A pure function: a `QtCache` needs no handler to be changed.
 update : Model, Slot -> Model
 update = |model, slot| {
-	{ people: all, search, column, descending, page, page_size, selected, live, ticks, made } = model
+	{ people: all, search, column, descending, selected, live, ticks, made } = model
 	match slot {
-		SetSearch(text) => { people: all, search: text, column, descending, page: 0, page_size, selected, live, ticks, made }
+		SetSearch(text) => { people: all, search: text, column, descending, selected, live, ticks, made }
 		# The same column again turns the order around.
-		SortBy(name) => { people: all, search, column: name, descending: name == column and !descending, page: 0, page_size, selected, live, ticks, made }
-		SetPage(number) => { people: all, search, column, descending, page: if number < 0 { 0 } else { number.to_u64_wrap() }, page_size, selected, live, ticks, made }
-		SetPageSize(size) => { people: all, search, column, descending, page: 0, page_size: size, selected, live, ticks, made }
-		Select(id) => { people: all, search, column, descending, page, page_size, selected: id, live, ticks, made }
-		Rename(id, name) => { people: all.update(id, |p| { ..p, name }), search, column, descending, page, page_size, selected, live, ticks, made }
-		Move(id, city) => { people: all.update(id, |p| { ..p, city }), search, column, descending, page, page_size, selected, live, ticks, made }
-		Add => { people: all.insert(made, { ..person(made), name: "Aaron Aardvark" }), search, column, descending, page, page_size, selected, live, ticks, made: made + 1 }
-		Remove(id) => { people: all.remove(id), search, column, descending, page, page_size, selected: if selected == id.to_i64_wrap() { -1 } else { selected }, live, ticks, made }
-		SetLive(on) => { people: all, search, column, descending, page, page_size, selected, live: on, ticks, made }
-		Tick => tick({ people: all, search, column, descending, page, page_size, selected, live, ticks, made })
+		SortBy(name) => { people: all, search, column: name, descending: name == column and !descending, selected, live, ticks, made }
+		Select(id) => { people: all, search, column, descending, selected: id, live, ticks, made }
+		Rename(id, name) => { people: all.update(id, |p| { ..p, name }), search, column, descending, selected, live, ticks, made }
+		Move(id, city) => { people: all.update(id, |p| { ..p, city }), search, column, descending, selected, live, ticks, made }
+		Add => { people: all.insert(made, { ..person(made), name: "Aaron Aardvark" }), search, column, descending, selected, live, ticks, made: made + 1 }
+		Remove(id) => { people: all.remove(id), search, column, descending, selected: if selected == id.to_i64_wrap() { -1 } else { selected }, live, ticks, made }
+		SetLive(on) => { people: all, search, column, descending, selected, live: on, ticks, made }
+		Tick => tick({ people: all, search, column, descending, selected, live, ticks, made })
 		Reload => {
-			rows = fresh({ people: all, search, column, descending, page, page_size, selected, live, ticks, made })
-			{ people: all.load(rows, |p| p.id), search, column, descending, page, page_size, selected, live, ticks, made: made + 1 }
+			rows = fresh({ people: all, search, column, descending, selected, live, ticks, made })
+			{ people: all.load(rows, |p| p.id), search, column, descending, selected, live, ticks, made: made + 1 }
 		}
-		Fill(count) => { people: all.load(people(count), |p| p.id), search, column, descending, page: 0, page_size, selected: -1, live, ticks, made: count }
+		Fill(count) => { people: all.load(people(count), |p| p.id), search, column, descending, selected: -1, live, ticks, made: count }
 	}
 }
 
@@ -159,33 +153,31 @@ sort_key = |p, column|
 matches : Person, Str -> Bool
 matches = |p, text| text.is_empty() or p.name.with_ascii_lowercased().contains(text) or p.city.with_ascii_lowercased().contains(text)
 
+## What QML shows, defined once. The filter and the order each name what they
+## depend on in the model (the first function of each): when that is another
+## value, all rows are filtered and sorted again. Any other call costs what it
+## changes.
+people_view =
+	QtView.of(|model| model.people)
+		.filter(|model| model.search.with_ascii_lowercased(), matches)
+		.sort_by(|model| model.column, sort_key)
+		.descending(|model| model.descending)
+
 # The handler can't fail, so nothing but it holds the state, and the cache is
-# changed where it is. The view names what the filter and the order depend on
-# (`filter_with`, `sort_with`): when one of those is another value, all rows
-# are filtered and sorted again. Any other call costs what it changes.
+# changed where it is.
 qt_people = QtObject.create(people_object, "/people")
 	.with_public_props(
 		|model| {
 			search: model.search,
 			column: model.column,
 			descending: model.descending,
-			pageSize: model.page_size,
 			selected: model.selected,
 			live: model.live,
 			count: model.people.len(),
 			updates: model.ticks,
 		},
 	)
-	.with_view(
-		|model|
-			model.people.view()
-				.filter_with(model.search.with_ascii_lowercased(), matches)
-				.sort_with(model.column, sort_key)
-				.descending(model.descending)
-				.page(model.page, model.page_size)
-				.map(|p| p),
-		|rows, info| { rows, total: info.total, page: info.page, pages: info.pages },
-	)
+	.with_view(people_view, |rows, info| { rows, total: info.total })
 	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
@@ -203,18 +195,14 @@ main = |{}|
 small : Model
 small = { ..initial, people: QtCache.from_list(people(30), |p| p.id), made: 30 }
 
-shown = |model|
-	model.people.view()
-		.filter_with(model.search.with_ascii_lowercased(), matches)
-		.sort_with(model.column, sort_key)
-		.descending(model.descending)
-		.page(model.page, 3)
-		.map(|p| p.name)
-
-names = |model| {
-	view = shown(model)
-	QtCache.View.shown_rows(view, QtCache.View.begin(view))
+## The names QML shows for the model, all of them.
+all_names = |model| {
+	view = QtView.at(people_view, model)
+	QtCache.View.shown_rows(view, QtCache.View.begin(view)).map(|p| p.name)
 }
+
+## The first three.
+names = |model| all_names(model).take_first(3)
 
 expect person(0) == { id: 0, name: "Ada Abbot", city: "Aarhus", age: 18, score: 0 }
 expect person(521).name == "Ben Abbot 2"
@@ -222,7 +210,8 @@ expect names(small) == ["Ada Abbot", "Ada Baker", "Ben Abbot"]
 expect names(small |> update(SortBy("name"))) == ["Zoe Abbot", "Yuri Abbot", "Xena Abbot"]
 expect names(small |> update(SortBy("age"))) == ["Ada Abbot", "Nora Abbot", "Ada Baker"]
 expect names(small |> update(SetSearch("BAK"))) == ["Ada Baker", "Ben Baker", "Cleo Baker"]
-expect names(small |> update(SetSearch("bak")) |> update(SetPage(1))) == ["Dan Baker"]
+expect all_names(small |> update(SetSearch("bak"))) == ["Ada Baker", "Ben Baker", "Cleo Baker", "Dan Baker"]
+expect all_names(small).len() == 30
 expect names(small |> update(Rename(1, "Aaa"))) == ["Aaa", "Ada Abbot", "Ada Baker"]
 expect names(small |> update(Add)) == ["Aaron Aardvark", "Ada Abbot", "Ada Baker"]
 expect names(small |> update(Remove(0))) == ["Ada Baker", "Ben Abbot", "Ben Baker"]

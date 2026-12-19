@@ -3,6 +3,7 @@ import Logger
 import QtCache
 import QtList
 import QtValue
+import QtView
 import Slots
 
 ## Builder for one QObject. Its types are inferred; annotate them to lock them
@@ -25,9 +26,7 @@ QtObject(state, props, msg, signal, err) := {
 
 	# What `with_computed` makes of `public` and itself. `[]` without one.
 	parts : List(state -> Part(state)),
-	signal_specs : List(Entity.SignalSpec),
 	write_specs : List(Entity.WriteSpec),
-	examples : List(state),
 
 	# An error comes with the state the object keeps.
 	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), (state, err)),
@@ -251,14 +250,11 @@ QtObject(state, props, msg, signal, err) := {
 		object : Str,
 		uri : Str,
 		properties : {} -> List(QtValue.Node),
-		signals : List(Entity.SignalSpec),
 		writes : List(Entity.WriteSpec),
 
 		## Whether this is a group of objects; see `registration_many`.
 		many : Bool,
 
-		## The public props of the `with_example` state; `[]` without one.
-		example : {} -> List(QtValue.Node),
 		invoke! : List(QtValue.Node) => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), unhandled : List(err) },
 
 		## The whole state (not just the public props), for hot reload.
@@ -302,9 +298,7 @@ QtObject(state, props, msg, signal, err) := {
 		uri,
 		public: |state| state,
 		parts: [],
-		signal_specs: [],
 		write_specs: [],
-		examples: [],
 		run!: |ctx, message| Err((ctx.state, BadMessage(QtValue.render(message)))),
 		on_error!: |_, e| Err(e),
 	}
@@ -317,9 +311,7 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: project,
 		parts: [],
-		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
-		examples: builder.examples,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
@@ -344,9 +336,7 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), compute(state, key_of(state))),
 		parts: builder.makers().append(|state| Part.computed(key_of, compute, state, key_of(state))),
-		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
-		examples: builder.examples,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
@@ -371,86 +361,42 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), wrap(list_of(state))),
 		parts: builder.makers().append(|state| Part.rows(list_of, wrap, state)),
-		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
-		examples: builder.examples,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 	}
 
-	## A table that QML shows filtered, sorted and in pages, from a `QtCache` in
-	## the state:
+	## A table that QML shows filtered and sorted, from a `QtCache` in the state,
+	## through a view defined once (see `QtView`):
 	##
-	##     .with_view(
-	##         |model|
-	##             model.contacts.view()
-	##                 .filter_with(model.search, |c, text| c.name.contains(text))
-	##                 .sort_with(model.column, |c, column| match column { Name => Text(c.name), Age => Nat(c.age) })
-	##                 .descending(model.descending)
-	##                 .page(model.page, 50)
-	##                 .map(|c| { id: c.id, name: c.name, age: c.age }),
-	##         |rows, info| { visible: rows, total: info.total, page: info.page, pages: info.pages },
-	##     )
+	##     .with_view(people_view, |rows, info| { rows, total: info.total })
 	##
-	## The first function says what QML is to see, for the model as it is; see
-	## `QtCache.View`. The second names the props: the rows of the page are one
-	## list prop, a list model in QML like any other, and `info` says how many rows
-	## pass the filter, which page is shown and how many there are.
+	## The second function names the props: the rows are one list prop, a list
+	## model in QML like any other, and `info` says how many rows pass the filter,
+	## and with `QtView.page` which page is shown and how many there are.
 	##
 	## The platform remembers the order of the rows between calls. A call that
 	## changes rows of the cache moves just those rows to their places, and QML
-	## hears of the rows of its page that changed (`dataChanged`), came or went
+	## hears of the rows that changed (`dataChanged`), came or went
 	## (`rowsInserted`, `rowsRemoved`) or moved (`rowsMoved`, and the row keeps its
-	## delegate). QML gets its whole page anew, and keeps the rows that are the
-	## same, when the page, its size or the direction is another one. When a
-	## value given to `filter_with` or `sort_with` is another one, all rows are
-	## filtered and sorted again first.
+	## delegate). When the key of a filter or of the order is another one, all
+	## rows are filtered and sorted again first.
 	##
 	## Use it after `with_public_props`, and more than once for several views.
-	with_view : QtObject(state, props, msg, signal, err), (state -> QtCache.View(key, row, out, on)), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err)
+	with_view : QtObject(state, props, msg, signal, err), QtView(state, key, row, out, on), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err)
 		where [props.QtValue.Encodable([]), on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
-	with_view = |builder, make, wrap| {
+	with_view = |builder, defined, wrap| {
 		object: builder.object,
 		uri: builder.uri,
 		public: |state| {
-			view = make(state)
+			view = QtView.at(defined, state)
 			seen = QtCache.View.begin(view)
 			((builder.public)(state), wrap(QtCache.View.shown_rows(view, seen), QtCache.View.info(seen)))
 		},
-		parts: builder.makers().append(|state| Part.viewed(make, wrap, state)),
-		signal_specs: builder.signal_specs,
+		parts: builder.makers().append(|state| Part.viewed(|now| QtView.at(defined, now), wrap, state)),
 		write_specs: builder.write_specs,
-		examples: builder.examples,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
-	}
-
-	## A state whose lists have at least one row, for objects whose lists can
-	## start empty: `.with_example({ items: [Todo.new(0, "")], ..initial })`.
-	## QML delegates get a type made from a row's fields (`todosItemsRow`), and
-	## an empty list has no row to take them from. The example never reaches
-	## QML as data.
-	with_example : QtObject(state, props, msg, signal, err), state -> QtObject(state, props, msg, signal, err)
-	with_example = |builder, state| { ..builder, examples: [state] }
-
-	## Declare the object's QML signals with one example value per tag:
-	## `.with_signals([CounterAtZero, Saved({ count: 0 })])`. Roc can't list a
-	## union's tags, but it can encode values, so the examples give the host
-	## each signal's name and payload count (`counterAtZero()`,
-	## `saved(payload)`). They also fix the signal type: the handler can only
-	## emit these tags. Without this, every signal is emitted through the
-	## generic `rocSignal(name, payload)`.
-	with_signals : QtObject(state, props, msg, signal, err), List(signal) -> QtObject(state, props, msg, signal, err)
-		where [signal.QtValue.Encodable([])]
-	with_signals = |builder, examples| {
-		..builder,
-		signal_specs: examples.keep_oks(
-			|example|
-				match QtValue.encode(example).first() {
-					Ok(first) if first.kind == QtValue.kind_tag => Ok({ name: first.text, payloads: first.int.to_u64_wrap() })
-					_ => Err(NotATag)
-				},
-		),
 	}
 
 	## Let QML assign public props through slots with names of their own. Usually
@@ -521,9 +467,8 @@ QtObject(state, props, msg, signal, err) := {
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
-	## The objects a group (`create_many`) starts with. Like a list that can be
-	## empty, a group that starts empty needs `with_example` for QML to know the
-	## type of its objects.
+	## The objects a group (`create_many`) starts with, maybe none: QML knows the
+	## type of its objects from the app's types.
 	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init_many = |builder, initial| QtObject.registration_many(builder, initial)
@@ -547,10 +492,8 @@ QtObject(state, props, msg, signal, err) := {
 		object: builder.object,
 		uri: builder.uri,
 		properties: |{}| Part.merge(parts, state),
-		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.False,
-		example: |{}| builder.example_properties(),
 		snapshot: |{}| QtValue.encode_with(QtValue.Format.Snapshot, state),
 		restore: |nodes| {
 			parsed : Try(state, [InvalidQtValue])
@@ -568,14 +511,6 @@ QtObject(state, props, msg, signal, err) := {
 			}
 		},
 	}
-
-	example_properties : QtObject(state, props, msg, signal, err) -> List(QtValue.Node)
-		where [props.QtValue.Encodable([])]
-	example_properties = |builder|
-		match builder.examples.first() {
-			Ok(example) => Part.merge(builder.parts_of(example), example)
-			Err(_) => []
-		}
 
 	## Run the handlers of one object for one message.
 	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(err) }
@@ -623,10 +558,8 @@ QtObject(state, props, msg, signal, err) := {
 		object: builder.object,
 		uri: builder.uri,
 		properties: |{}| QtObject.by_id(members, |live| Part.merge(live.parts, live.state)),
-		signals: builder.signal_specs,
 		writes: builder.write_specs,
 		many: Bool.True,
-		example: |{}| builder.example_properties(),
 		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_with(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {

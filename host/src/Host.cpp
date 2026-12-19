@@ -324,14 +324,8 @@ Host::Described Host::describe()
     const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, o.example, {}, {}};
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, {}, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
-        roc::incref(roc::listAllocation(o.example));
-        const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
-        for (size_t s = 0; s < o.signals.length; ++s) {
-            const QByteArray tag = roc::strToBytes(signalSpecs[s].name);
-            info.signalSpecs.append({tag, lowerFirst(tag), static_cast<int>(signalSpecs[s].payloads)});
-        }
         const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
         for (size_t w = 0; w < o.writes.length; ++w)
             info.writeSpecs.append({roc::strToQString(writeSpecs[w].prop), roc::strToQString(writeSpecs[w].slot)});
@@ -341,9 +335,6 @@ Host::Described Host::describe()
     roc::listDecref<DescribeForHostObjects>(described.objects, [](const DescribeForHostObjects &o) {
         roc::strDecref(o.object);
         qtvalue::release(o.properties);
-        qtvalue::release(o.example);
-        roc::listDecref<DescribeForHostObjectsSignals>(
-            o.signals, [](const DescribeForHostObjectsSignals &s) { roc::strDecref(s.name); });
         roc::listDecref<DescribeForHostObjectsWrites>(o.writes, [](const DescribeForHostObjectsWrites &w) {
             roc::strDecref(w.prop);
             roc::strDecref(w.slot);
@@ -376,9 +367,9 @@ void Host::buildObjects(const Described &described)
                 info.name, qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
                 info.types, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); });
             object = exposed.group->shape();
-            if (m_dev && !object)
-                qInfo("roc-qt: there is no %s, so QML can't use the type; declare one with QtObject.with_example",
-                      qPrintable(info.name));
+            if (!object)
+                qCritical("roc-qt: the group %s has no objects and its types have no props, so QML can't use the type",
+                          qPrintable(info.name));
         } else {
             exposed.object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
                                                          qtvalue::Nodes(info.example), info.signalSpecs,
@@ -398,10 +389,9 @@ void Host::buildObjects(const Described &described)
               writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
         for (const QString &prop : object ? object->propNames() : QStringList()) {
             const RocListModel *model = object->model(prop);
-            if (m_dev && model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
-                qInfo("roc-qt: %s.%s is empty, so QML can't use its row type %s; declare a row with "
-                      "QtObject.with_example",
-                      qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
+            if (model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
+                qCritical("roc-qt: %s.%s is empty and its row type %s isn't in the types, so QML can't use it",
+                          qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
         }
         objects.push_back(std::move(exposed));
     }
@@ -611,8 +601,10 @@ bool Host::findQml(const QString &path)
 }
 
 // The type information next to the executable (a built app), or in the
-// project's build folder (dev).
-void Host::addTypes(Described &described)
+// project's build folder (dev). It is where the signals, the row types and the
+// shape of a group without objects come from, so an object without it is an
+// error: the returned text says which, and how to write it.
+QString Host::addTypes(Described &described)
 {
     QHash<QString, ObjectTypes> types;
     m_typesFound = false;
@@ -626,18 +618,30 @@ void Host::addTypes(Described &described)
         break;
     }
     resolveRowNames(types);
+    QStringList missing;
     for (ObjectInfo &info : described.objects) {
+        if (!types.contains(info.name))
+            missing.append(info.name);
         info.types = types.value(info.name);
-        // Signals the app didn't declare with examples.
-        for (const SignalSpec &spec : std::as_const(info.types.signalSpecs))
-            if (std::none_of(info.signalSpecs.cbegin(), info.signalSpecs.cend(),
-                             [&](const SignalSpec &known) { return known.tag == spec.tag; }))
-                info.signalSpecs.append(spec);
+        info.signalSpecs = info.types.signalSpecs;
+        if (!info.types.shape.empty())
+            info.example = qtvalue::toRoc(info.types.shape);
         for (const WriteSpec &spec : std::as_const(info.types.writeSpecs))
             if (std::none_of(info.writeSpecs.cbegin(), info.writeSpecs.cend(),
                              [&](const WriteSpec &known) { return known.prop == spec.prop; }))
                 info.writeSpecs.append(spec);
     }
+    if (missing.isEmpty())
+        return {};
+    const QString which = missing.join(", ");
+    if (!m_typesFound)
+        return QString("there are no Roc types (%1), so the objects %2 have no signals, typed slots or row types. "
+                       "roc-qt build, run, dev and package make them; plain roc build doesn't")
+            .arg(TypeInfoFile, which);
+    return QString("the Roc types have nothing for %1. They are read from main.roc, for objects written as "
+                   "`todos = QtObject.address(Todos)` and `qt_todos = QtObject.create(todos, ...)` (or create_many) "
+                   "at its top level")
+        .arg(which);
 }
 
 bool Host::writeTypes(const RocAppApi &api)
@@ -650,12 +654,13 @@ bool Host::writeTypes(const RocAppApi &api)
     m_app = m_api->init();
     Described described = describe();
     const bool found = findQml(described.qml);
-    if (found) {
-        addTypes(described);
+    const QString problem = found ? addTypes(described) : QString();
+    if (!problem.isEmpty())
+        qCritical("roc-qt: %s", qPrintable(problem));
+    if (found)
         buildObjects(described);
-    }
     release(described);
-    return found && writeTypes();
+    return found && problem.isEmpty() && writeTypes();
 }
 
 bool Host::start(const RocAppApi &api)
@@ -668,7 +673,11 @@ bool Host::start(const RocAppApi &api)
         release(described);
         return false;
     }
-    addTypes(described);
+    if (const QString problem = addTypes(described); !problem.isEmpty()) {
+        qCritical("roc-qt: %s", qPrintable(problem));
+        release(described);
+        return false;
+    }
     buildObjects(described);
     release(described);
     return loadQml() || (m_dev && m_root);
@@ -741,7 +750,9 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
     //    change, else rebuild everything.
     Described described = describe();
-    addTypes(described);
+    // The new code is loaded already: say so loudly, and go on with what is known.
+    if (const QString problem = addTypes(described); !problem.isEmpty())
+        qCritical("roc-qt: %s", qPrintable(problem));
     bool sameShape = !reloadQml && described.objects.size() == static_cast<qsizetype>(m_objects.size());
     for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];

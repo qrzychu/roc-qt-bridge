@@ -11,9 +11,9 @@ Bridge := [].{
 
 	## Static description the host turns into one QMetaObject per object: the
 	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
-	## values type them), the declared signals, the writable props, and
-	## `send(...)` invokables.
-	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), signals : List(Entity.SignalSpec), writes : List(Entity.WriteSpec), many : Bool, example : List(QtValue.Node) }
+	## values type them), the writable props, and `send(...)` invokables. The
+	## signals and the row types come from the app's types (`roc.types.json`).
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), writes : List(Entity.WriteSpec), many : Bool }
 
 	Invoked : {
 		qapp : Box(Bridge.App),
@@ -33,10 +33,8 @@ Bridge := [].{
 					object: entity.object,
 					uri: entity.uri,
 					properties: (entity.properties)({}),
-					signals: entity.signals,
 					writes: entity.writes,
 					many: entity.many,
-					example: (entity.example)({}),
 				},
 			),
 		}

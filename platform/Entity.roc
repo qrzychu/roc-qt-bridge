@@ -15,9 +15,6 @@ Entity := {
 	## model, or a JS value).
 	properties : {} -> List(QtValue.Node),
 
-	## The signals declared with `QtObject.with_signals`, in order; each is a
-	## QML signal with its payloads as parameters.
-	signals : List(Entity.SignalSpec),
 
 	## The props declared with `QtObject.with_writable`: QML may assign them,
 	## and each assignment is sent to the object as the slot `slot(value)`.
@@ -28,10 +25,6 @@ Entity := {
 	## `QtObject.registration_many`.
 	many : Bool,
 
-	## The public props of an example state (`QtObject.with_example`), for the
-	## row types of lists that are empty; `[]` without one.
-	example : {} -> List(QtValue.Node),
-
 	## Handle one slot call; the argument is the message (`Update(Inc)`, or
 	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it).
 	invoke! : List(QtValue.Node) => Invoked,
@@ -41,9 +34,6 @@ Entity := {
 	snapshot : {} -> List(QtValue.Node),
 	restore : List(QtValue.Node) -> Try(Entity, [InvalidQtValue]),
 }.{
-	## A QML signal: the Roc tag name and its payload count.
-	SignalSpec : { name : Str, payloads : U64 }
-
 	## A writable prop and the one-payload slot tag a write is sent as.
 	WriteSpec : { prop : Str, slot : Str }
 
@@ -68,10 +58,8 @@ Entity := {
 		object: "",
 		uri: "",
 		properties: |{}| [],
-		signals: [],
 		writes: [],
 		many: Bool.False,
-		example: |{}| [],
 		invoke!: |_| { entity: Entity.away({}), changes: [], signals: [] },
 		snapshot: |{}| [],
 		restore: |_| Err(InvalidQtValue),

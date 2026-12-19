@@ -18,7 +18,7 @@
    QtValue        the value format + derived encoder/parser                │
    QtList         a list that writes down its changes, for long lists      │
    QtCache        rows by key that write down their changes, and views     │
-                  of them: filtered, sorted, one page at a time            │
+                  of them: filtered, sorted, maybe in pages                 │
                                                                            │
  Roc app (examples/*/main.roc) ────────────────────────────────────────────┘
 ```
@@ -121,15 +121,16 @@ key and a row or free, a `Dict` from key to slot, and the last changes, each wit
 the row from before. A row keeps its slot while it is in the cache. Like a `QtList` it has a
 version and a stamp, and its functions are pure.
 
-QML never gets the cache. `QtObject.with_view` takes a function from the state to a
-`QtCache.View`: the cache, a filter, what to sort by, a direction, a page and a function that
-makes a row what QML sees. That is a description, made anew at every call, and costs nothing
-until it is used. What the view has worked out lives in its part of the props:
+QML never gets the cache. `QtObject.with_view` takes a `QtView` (`platform/QtView.roc`), defined
+once by the app: for each step a function from the state to the step's key, and the step. At each
+call it gives a `QtCache.View` for the state: the cache, a filter, what to sort by, a direction,
+maybe a page, and a function that makes a row what QML sees. That is a description, made anew at
+every call, and costs nothing until it is used. What the view has worked out lives in its part of the props:
 
     shown     the slots of the rows that pass the filter, in the view's order
     number,   the version and stamp of the cache that is for
     stamp
-    on        what the filter and the order depend on (`filter_with`, `sort_with`)
+    on        the keys of the filters and of the order, as the view's functions gave them
     first,    the rows of the page QML has, counted in the order QML shows them
     stop,
     reversed

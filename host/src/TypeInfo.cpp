@@ -50,6 +50,65 @@ QByteArray lowerFirst(QByteArray name)
     return name;
 }
 
+// An empty value of a type: 0, "", [], a record of those, the first tag.
+void appendEmpty(std::vector<qtvalue::OwnedNode> &out, const QJsonObject &type)
+{
+    const QString kind = type["k"].toString();
+    if (kind == "int")
+        out.push_back({qtvalue::Int, 0, {}});
+    else if (kind == "float")
+        out.push_back({qtvalue::Float, 0, {}});
+    else if (kind == "bool")
+        out.push_back({qtvalue::Bool, 0, {}});
+    else if (kind == "str")
+        out.push_back({qtvalue::Str, 0, {}});
+    else if (kind == "list") {
+        out.push_back({qtvalue::List, 0, {}});
+        out.push_back({qtvalue::End, 0, {}});
+    } else if (kind == "record") {
+        QList<QJsonObject> fields;
+        for (const QJsonValue &field : type["fields"].toArray())
+            fields.append(field.toObject());
+        // The order Roc encodes records in.
+        std::sort(fields.begin(), fields.end(),
+                  [](const QJsonObject &a, const QJsonObject &b) { return a["name"].toString() < b["name"].toString(); });
+        out.push_back({qtvalue::Record, 0, {}});
+        for (const QJsonObject &field : fields) {
+            out.push_back({qtvalue::Field, 0, field["name"].toString().toUtf8()});
+            appendEmpty(out, field["type"].toObject());
+        }
+        out.push_back({qtvalue::End, 0, {}});
+    } else if (kind == "tags" && !type["tags"].toArray().isEmpty()) {
+        const QJsonObject first = type["tags"].toArray().first().toObject();
+        const QJsonArray payloads = first["payloads"].toArray();
+        out.push_back({qtvalue::Tag, payloads.size(), first["name"].toString().toUtf8()});
+        for (const QJsonValue &payload : payloads)
+            appendEmpty(out, payload.toObject());
+    } else {
+        out.push_back({qtvalue::Null, 0, {}});
+    }
+}
+
+// The props as one record: each part (`with_computed` adds one) sorted by
+// name, the parts one after the other, as `Part.merge` puts them together.
+std::vector<qtvalue::OwnedNode> shapeOf(const QJsonArray &props)
+{
+    QList<QJsonObject> all;
+    for (const QJsonValue &prop : props)
+        all.append(prop.toObject());
+    std::stable_sort(all.begin(), all.end(), [](const QJsonObject &a, const QJsonObject &b) {
+        const int pa = a["part"].toInt(), pb = b["part"].toInt();
+        return pa != pb ? pa < pb : a["name"].toString() < b["name"].toString();
+    });
+    std::vector<qtvalue::OwnedNode> out{{qtvalue::Record, 0, {}}};
+    for (const QJsonObject &prop : all) {
+        out.push_back({qtvalue::Field, 0, prop["name"].toString().toUtf8()});
+        appendEmpty(out, prop["type"].toObject());
+    }
+    out.push_back({qtvalue::End, 0, {}});
+    return out;
+}
+
 ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
 {
     ObjectTypes types;
@@ -90,6 +149,8 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
                   [](const RowField &a, const RowField &b) { return a.name < b.name; });
         types.rows.insert(value["name"].toString(), spec);
     }
+    if (!json["props"].toArray().isEmpty())
+        types.shape = shapeOf(json["props"].toArray());
     return types;
 }
 

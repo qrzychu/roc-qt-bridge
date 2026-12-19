@@ -20,7 +20,7 @@ float = |n| n.to_f64()
 
 line : U64 -> List(Drawing.Shape)
 line = |step| {
-	points = List.from_iter(0.U64.range_exclusive_to(1440).iter())
+	points = List.from_iter((0.U64..<1440).iter())
 	[
 		Polyline(
 			{
@@ -34,7 +34,7 @@ line = |step| {
 
 circles : U64, (U64 -> U64) -> List(Drawing.Shape)
 circles = |count, shift|
-	List.from_iter(0.U64.range_exclusive_to(count).iter()).map(
+	List.from_iter((0..<count).iter()).map(
 		|i|
 			Circle(
 				{ x: float(8 + (i * 37 + shift(i)) % 700), y: float(8 + (i * 53) % 244), r: 4 },
@@ -47,7 +47,7 @@ shapes = |{ scene, step }|
 		"line" => line(step)
 		"500 circles" => circles(500, |_| step)
 		"2000 circles" => circles(2000, |_| step)
-		_ => circles(2000, |i| if i == 1000 step else 0)
+		_ => circles(2000, |i| if i == 1000 { step } else { 0 })
 	}
 
 qt_bench = QtObject.create(bench, "/bench")

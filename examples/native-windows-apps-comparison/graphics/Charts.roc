@@ -148,7 +148,7 @@ Charts := [].{
 						class = ((load / 20).floor_to_i64_try() ?? 0).min(4)
 						[
 							Rect({ x, y, w: cell_w - 2, h: cell_h - 2 }, [Fill("seq${(class + 1).to_str()}"), Corner(2)]),
-							label(x + cell_w / 2, y + cell_h / 2 - 1, Format.whole(load), if class >= 3 "on_dark" else "on_light"),
+							label(x + cell_w / 2, y + cell_h / 2 - 1, Format.whole(load), if class >= 3 { "on_dark" } else { "on_light" }),
 						]
 					},
 				)
@@ -176,12 +176,12 @@ middles = |names| names.map_with_index(|name, i| ((i.to_f64() + 0.5) / names.len
 axes : Frame, List((F64, Str)) -> List(Drawing.Shape)
 axes = |frame, names| {
 	count = (frame.max / frame.step).round_to_u64_try() ?? 1
-	rows = List.from_iter(0.U64.range_inclusive_to(count).iter()).join_map(
+	rows = List.from_iter((0..=count).iter()).join_map(
 		|i| {
 			value = i.to_f64() * frame.step
 			y = up(frame, value)
 			[
-				Polyline({ xs: [across(frame, 0), across(frame, 1)], ys: [y, y] }, [Stroke(if i == 0 "axis" else "grid", 1)]),
+				Polyline({ xs: [across(frame, 0), across(frame, 1)], ys: [y, y] }, [Stroke(if i == 0 { "axis" } else { "grid" }, 1)]),
 				Text({ x: 38, y, text: Format.whole(value) }, [Fill("label"), Size(10), Anchor(Right)]),
 			]
 		},
@@ -196,7 +196,7 @@ random : U64, U64 -> List(F64)
 random = |seed, count| {
 	var $seed = seed
 	var $numbers = []
-	for _ in 0.U64.range_exclusive_to(count) {
+	for _ in 0..<count {
 		$seed = ($seed * 1_103_515_245 + 12_345) % 2_147_483_648
 		$numbers = $numbers.append($seed.to_f64() / 2_147_483_648)
 	}

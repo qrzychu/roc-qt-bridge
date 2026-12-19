@@ -39,7 +39,7 @@ import QtValue
 ##   tell two lists apart by their history.
 ## - For a change in place, nothing else may hold the list while the handler
 ##   runs: see `QtObject.with_owned_slots` for handlers that can fail.
-QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8, at : U64, to : U64, before : U64 }), limit : U64 }.{
+QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, log : List({ kind : U8, at : U64, to : U64, before : U64 }), limit : U64 }.{
 
 	## One change: `at` is the row, `to` the row it became (a move), `before`
 	## the list's stamp before the change.
@@ -60,8 +60,27 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	kind_replace : U8
 	kind_replace = 4
 
+	## The rows are kept in blocks of at most this many. When something else
+	## still holds the list (the state from before a handler, kept for an
+	## error), a change copies one block and the list of blocks, not all rows.
+	chunk_max : U64
+	chunk_max = 256
+
 	from_list : List(a) -> QtList(a)
-	from_list = |rows| { stamp: rows.len(), rows, number: 0, log: [], limit: 64 }
+	from_list = |rows| { chunks: QtList.chunked(rows), count: rows.len(), stamp: rows.len(), number: 0, log: [], limit: 64 }
+
+	## `rows` in new blocks of half the most, so the next inserts have room.
+	chunked : List(a) -> List(List(a))
+	chunked = |rows| {
+		size = QtList.chunk_max // 2
+		var $chunks = List.with_capacity(rows.len() // size + 1)
+		var $start = 0
+		while $start < rows.len() {
+			$chunks = $chunks.append(List.with_capacity(QtList.chunk_max).append_sublist(rows, { start: $start, len: size }))
+			$start = $start + size
+		}
+		$chunks
+	}
 
 	## After more changes than this since the platform last sent the list, all
 	## rows are sent instead of the changes: one handler that changes 1,000 rows
@@ -72,28 +91,77 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	##     QtList.from_list(rows).change_threshold_for_full_reset(500)
 	change_threshold_for_full_reset : QtList(a), U64 -> QtList(a)
 	change_threshold_for_full_reset = |self, changes| {
-		{ rows, number, stamp, log, limit: _ } = self
-		{ rows, number, stamp, log: log.take_last(changes), limit: changes }
+		{ chunks, count, number, stamp, log, limit: _ } = self
+		{ chunks, count, number, stamp, log: log.take_last(changes), limit: changes }
 	}
 
-	## The rows as a plain list, for reading.
+	## The rows as a plain list, for reading. This makes a new list of all
+	## rows: for one row use `get`.
 	items : QtList(a) -> List(a)
-	items = |self| self.rows
+	items = |self| self.chunks.join()
 
 	len : QtList(a) -> U64
-	len = |self| self.rows.len()
+	len = |self| self.count
 
 	is_empty : QtList(a) -> Bool
-	is_empty = |self| self.rows.is_empty()
+	is_empty = |self| self.count == 0
+
+	## Which block row `index` is in, and where in it. `index` may be the
+	## length: then it is just past the last row of the last block.
+	locate : List(List(a)), U64 -> { block : U64, at : U64 }
+	locate = |chunks, index| {
+		var $block = 0
+		var $rest = index
+		var $found = Bool.False
+		while !$found and $block < chunks.len() {
+			size = QtList.size_of(chunks, $block)
+			if $rest < size or ($rest == size and $block + 1 == chunks.len()) {
+				$found = Bool.True
+			} else {
+				$rest = $rest - size
+				$block = $block + 1
+			}
+		}
+		{ block: $block, at: $rest }
+	}
+
+	size_of : List(List(a)), U64 -> U64
+	size_of = |chunks, block|
+		match chunks.get(block) {
+			Ok(chunk) => chunk.len()
+			Err(_) => 0
+		}
 
 	get : QtList(a), U64 -> Try(a, [OutOfBounds])
-	get = |self, index| self.rows.get(index)
+	get = |self, index|
+		if index < self.count {
+			{ block, at } = QtList.locate(self.chunks, index)
+			match self.chunks.get(block) {
+				Ok(chunk) => chunk.get(at)
+				Err(_) => Err(OutOfBounds)
+			}
+		} else {
+			Err(OutOfBounds)
+		}
 
 	find_first_index : QtList(a), (a -> Bool) -> Try(U64, [NotFound])
-	find_first_index = |self, wanted| self.rows.find_first_index(wanted)
+	find_first_index = |self, wanted| {
+		var $before = 0
+		for chunk in self.chunks {
+			match chunk.find_first_index(wanted) {
+				Ok(at) => {
+					return Ok($before + at)
+				}
+				Err(_) => {
+					$before = $before + chunk.len()
+				}
+			}
+		}
+		Err(NotFound)
+	}
 
 	fold : QtList(a), state, (state, a -> state) -> state
-	fold = |self, start, step| self.rows.fold(start, step)
+	fold = |self, start, step| self.chunks.fold(start, |so_far, chunk| chunk.fold(so_far, step))
 
 	## How many changes were made to it. A list that was changed has another
 	## version than before.
@@ -103,33 +171,27 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	## Put `row` in the place of row `index`. A row that isn't there changes
 	## nothing, here and in `update`, `remove` and `move`.
 	set : QtList(a), U64, a -> QtList(a)
-	set = |self, index, row| {
-		{ rows, number, stamp, log, limit } = self
-		if index < rows.len() {
-			QtList.changed(rows.set(index, row) ?? rows, number, stamp, log, limit, QtList.kind_set, index, index)
-		} else {
-			{ rows, number, stamp, log, limit }
-		}
-	}
+	set = |self, index, row| QtList.update(self, index, |_| row)
 
 	## Change row `index` with a function.
 	update : QtList(a), U64, (a -> a) -> QtList(a)
 	update = |self, index, change| {
-		{ rows, number, stamp, log, limit } = self
-		if index < rows.len() {
-			QtList.changed(rows.update(index, change) ?? rows, number, stamp, log, limit, QtList.kind_set, index, index)
+		{ chunks, count, number, stamp, log, limit } = self
+		if index < count {
+			{ block, at } = QtList.locate(chunks, index)
+			changed_chunks = chunks.update(block, |chunk| chunk.update(at, change) ?? chunk) ?? chunks
+			QtList.changed(changed_chunks, count, number, stamp, log, limit, QtList.kind_set, index, index)
 		} else {
-			{ rows, number, stamp, log, limit }
+			{ chunks, count, number, stamp, log, limit }
 		}
 	}
 
 	## Put `row` in front of row `index`, or at the end if there is no such row.
 	insert : QtList(a), U64, a -> QtList(a)
 	insert = |self, index, row| {
-		{ rows, number, stamp, log, limit } = self
-		last = rows.len()
-		at = if index < last { index } else { last }
-		QtList.changed(QtList.carry(rows.append(row), last, at), number, stamp, log, limit, QtList.kind_insert, at, at)
+		{ chunks, count, number, stamp, log, limit } = self
+		at = if index < count { index } else { count }
+		QtList.changed(QtList.put(chunks, at, row), count + 1, number, stamp, log, limit, QtList.kind_insert, at, at)
 	}
 
 	append : QtList(a), a -> QtList(a)
@@ -140,11 +202,11 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 
 	remove : QtList(a), U64 -> QtList(a)
 	remove = |self, index| {
-		{ rows, number, stamp, log, limit } = self
-		if index < rows.len() {
-			QtList.changed(QtList.rows_without(rows, index), number, stamp, log, limit, QtList.kind_remove, index, index)
+		{ chunks, count, number, stamp, log, limit } = self
+		if index < count {
+			QtList.changed(QtList.take(chunks, index), count - 1, number, stamp, log, limit, QtList.kind_remove, index, index)
 		} else {
-			{ rows, number, stamp, log, limit }
+			{ chunks, count, number, stamp, log, limit }
 		}
 	}
 
@@ -152,35 +214,40 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	## the row keeps its delegate, with all that the delegate knows.
 	move : QtList(a), U64, U64 -> QtList(a)
 	move = |self, from, to| {
-		{ rows, number, stamp, log, limit } = self
-		if from < rows.len() and to < rows.len() and from != to {
-			QtList.changed(QtList.carry(rows, from, to), number, stamp, log, limit, QtList.kind_move, from, to)
+		if from < self.count and to < self.count and from != to {
+			match QtList.get(self, from) {
+				Ok(row) => {
+					{ chunks, count, number, stamp, log, limit } = self
+					QtList.changed(QtList.put(QtList.take(chunks, from), to, row), count, number, stamp, log, limit, QtList.kind_move, from, to)
+				}
+				Err(_) => self
+			}
 		} else {
-			{ rows, number, stamp, log, limit }
+			self
 		}
 	}
 
 	## Other rows altogether. All of them are sent.
 	replace : QtList(a), List(a) -> QtList(a)
 	replace = |self, rows| {
-		{ rows: old, number, stamp, log, limit } = self
-		QtList.changed(rows, number, stamp, log, limit, QtList.kind_replace, old.len(), rows.len())
+		{ chunks: _, count, number, stamp, log, limit } = self
+		QtList.changed(QtList.chunked(rows), rows.len(), number, stamp, log, limit, QtList.kind_replace, count, rows.len())
 	}
 
 	## Change every row. All of them are sent.
 	map : QtList(a), (a -> a) -> QtList(a)
 	map = |self, change| {
-		{ rows, number, stamp, log, limit } = self
-		count = rows.len()
-		QtList.changed(rows.map(change), number, stamp, log, limit, QtList.kind_replace, count, count)
+		{ chunks, count, number, stamp, log, limit } = self
+		QtList.changed(chunks.map(|chunk| chunk.map(change)), count, number, stamp, log, limit, QtList.kind_replace, count, count)
 	}
 
 	## The list after a change of `kind`.
-	changed : List(a), U64, U64, List(Change), U64, U8, U64, U64 -> QtList(a)
-	changed = |rows, number, stamp, log, limit, kind, at, to| {
+	changed : List(List(a)), U64, U64, U64, List(Change), U64, U8, U64, U64 -> QtList(a)
+	changed = |chunks, count, number, stamp, log, limit, kind, at, to| {
 		recent = if log.len() >= limit * 2 { log.take_last(limit) } else { log }
 		{
-			rows,
+			chunks,
+			count,
 			number: number + 1,
 			# Depends on every change so far. Two lists with the same version and
 			# the same stamp were, as far as can be told, changed the same way.
@@ -190,13 +257,55 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 		}
 	}
 
+	## The blocks with `row` in front of row `index`, or after the last row. A
+	## block that gets too long is split in two new ones.
+	put : List(List(a)), U64, a -> List(List(a))
+	put = |chunks, index, row|
+		if chunks.is_empty() {
+			[List.with_capacity(QtList.chunk_max).append(row)]
+		} else {
+			{ block, at } = QtList.locate(chunks, index)
+			grown = chunks.update(block, |chunk| QtList.carry(chunk.append(row), chunk.len(), at)) ?? chunks
+			if QtList.size_of(grown, block) > QtList.chunk_max {
+				QtList.split(grown, block)
+			} else {
+				grown
+			}
+		}
+
+	## Block `block` as two blocks, each in its own new memory.
+	split : List(List(a)), U64 -> List(List(a))
+	split = |chunks, block|
+		match chunks.replace(block, []) {
+			Ok({ list, prev }) => {
+				half = prev.len() // 2
+				first = List.with_capacity(QtList.chunk_max).append_sublist(prev, { start: 0, len: half })
+				second = List.with_capacity(QtList.chunk_max).append_sublist(prev, { start: half, len: prev.len() - half })
+				with_first = list.set(block, first) ?? list
+				QtList.carry(with_first.append(second), with_first.len(), block + 1)
+			}
+			Err(_) => chunks
+		}
+
+	## The blocks without row `index`. A block that becomes empty goes.
+	take : List(List(a)), U64 -> List(List(a))
+	take = |chunks, index| {
+		{ block, at } = QtList.locate(chunks, index)
+		smaller = chunks.update(block, |chunk| QtList.rows_without(chunk, at)) ?? chunks
+		if smaller.len() > 1 and QtList.size_of(smaller, block) == 0 {
+			QtList.rows_without(smaller, block)
+		} else {
+			smaller
+		}
+	}
+
 	## The rows without row `index`, in the block of memory they are in.
 	## `List.drop_at` of the first row doesn't move the others: it gives a list
 	## that starts one row further into its block. Roc can't make such a list
 	## longer or take a row out of its middle where it is, so the next `insert`
 	## or `remove` would copy all rows. Taking out the second row does move the
 	## others, so the first two change places first.
-	rows_without : List(a), U64 -> List(a)
+	rows_without : List(b), U64 -> List(b)
 	rows_without = |rows, index|
 		if index == 0 and rows.len() > 1 {
 			(rows.swap(0, 1) ?? rows).drop_at(1)
@@ -206,7 +315,7 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 
 	## Row `from` to row `to` by swapping it with its neighbours, which changes
 	## the list where it is. `List.insert` always makes a new list.
-	carry : List(a), U64, U64 -> List(a)
+	carry : List(b), U64, U64 -> List(b)
 	carry = |rows, from, to| {
 		var $rows = rows
 		var $at = from
@@ -305,7 +414,7 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 	changes_since = |self, ask, encode_row, nodes| {
 		field = QtValue.node(QtValue.kind_field, "", ask.index.to_i64_wrap())
 		match QtList.behind(self, ask) {
-			Err(AllRows) => QtList.all_rows(self.rows, encode_row, nodes.append(field))
+			Err(AllRows) => QtList.all_rows(self.chunks, encode_row, nodes.append(field))
 			Ok(count) => {
 				var $out = nodes
 				var $next = self.log.len() - count
@@ -319,20 +428,20 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 						gone = if change.kind == QtList.kind_set { 1 } else { 0 }
 						match QtList.place(self.log, $next, change.at) {
 							Ok(now) =>
-								match self.rows.get(now) {
+								match QtList.get(self, now) {
 									Ok(row) => {
 										start = $out.append(field).append(QtValue.node(QtValue.kind_splice, "", change.at.to_i64_wrap())).append(QtValue.int(gone)).append(QtValue.list_start)
 										$out = encode_row(row, start)?.append(QtValue.end)
 									}
 									Err(_) => {
-										return QtList.all_rows(self.rows, encode_row, nodes.append(field))
+										return QtList.all_rows(self.chunks, encode_row, nodes.append(field))
 									}
 								}
 							Err(Gone) =>
 								if change.kind == QtList.kind_insert {
 									# Inserted and removed again: sending neither would
 									# shift the rows of the changes between the two.
-									return QtList.all_rows(self.rows, encode_row, nodes.append(field))
+									return QtList.all_rows(self.chunks, encode_row, nodes.append(field))
 								}
 						}
 					}
@@ -343,11 +452,13 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 		}
 	}
 
-	all_rows : List(a), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
-	all_rows = |rows, encode_row, nodes| {
+	all_rows : List(List(a)), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
+	all_rows = |chunks, encode_row, nodes| {
 		var $out = nodes.append(QtValue.list_start)
-		for row in rows {
-			$out = encode_row(row, $out)?
+		for chunk in chunks {
+			for row in chunk {
+				$out = encode_row(row, $out)?
+			}
 		}
 		Ok($out.append(QtValue.end))
 	}
@@ -382,8 +493,8 @@ QtList(a) := { rows : List(a), number : U64, stamp : U64, log : List({ kind : U8
 						Ok(ask) => Ok(QtList.changes_since(self, ask, encode_row, nodes.append(QtValue.list_start))?.append(QtValue.end))
 						Err(_) => Ok(QtList.brief(self, nodes))
 					}
-				(Snapshot, _) => QtList.all_rows(self.rows, encode_row, nodes.append(QtValue.tag("QtList", 2)).append(QtValue.int(self.limit.to_i64_wrap())))
-				_ => QtList.all_rows(self.rows, encode_row, nodes)
+				(Snapshot, _) => QtList.all_rows(self.chunks, encode_row, nodes.append(QtValue.tag("QtList", 2)).append(QtValue.int(self.limit.to_i64_wrap())))
+				_ => QtList.all_rows(self.chunks, encode_row, nodes)
 			}
 	}
 
@@ -564,3 +675,71 @@ expect {
 # A new list in place of the old one is told apart by its length, if at all:
 # use `replace`.
 expect test_follows(test_names, QtList.from_list(["z"]))
+
+# Lists of many blocks: every change is made to a plain list too, and both must
+# have the same rows, also after blocks were split and emptied.
+test_many : U64 -> List(Str)
+test_many = |count| test_upto(count).map(|n| "r${n.to_str()}")
+
+test_upto : U64 -> List(U64)
+test_upto = |count| {
+	var $numbers = List.with_capacity(count)
+	var $n = 0
+	while $n < count {
+		$numbers = $numbers.append($n)
+		$n = $n + 1
+	}
+	$numbers
+}
+
+# One step of a fixed series of changes, the same on both lists.
+test_step : (QtList(Str), List(Str)), U64 -> (QtList(Str), List(Str))
+test_step = |(list, plain), i| {
+	size = plain.len()
+	at = (i * 7919) % (size + 1)
+	inside = if size == 0 { 0 } else { (i * 104729) % size }
+	match i % 5 {
+		0 => (list.insert(at, "n${i.to_str()}"), plain.insert(at, "n${i.to_str()}") ?? plain)
+		1 => (list.remove(inside), plain.drop_at(inside))
+		2 => (list.update(inside, |row| "${row}!"), plain.update(inside, |row| "${row}!") ?? plain)
+		3 => {
+			to = (i * 31) % (if size == 0 { 1 } else { size })
+			row = plain.get(inside) ?? "?"
+			moved = if inside < size and to < size and inside != to { plain.drop_at(inside).insert(to, row) ?? plain } else { plain }
+			(list.move(inside, to), moved)
+		}
+		_ => (list.append("a${i.to_str()}"), plain.append("a${i.to_str()}"))
+	}
+}
+
+test_run : U64, U64 -> (QtList(Str), List(Str))
+test_run = |rows, steps| test_upto(steps).fold((QtList.from_list(test_many(rows)), test_many(rows)), test_step)
+
+expect {
+	(list, plain) = test_run(1000, 2000)
+	list.items() == plain and list.len() == plain.len()
+}
+
+# Inserts in one place split its block again and again.
+expect {
+	list = test_upto(700).fold(QtList.from_list(test_many(300)), |so_far, n| so_far.insert(150, "x${n.to_str()}"))
+	list.len() == 1000 and list.get(150) == Ok("x699") and list.get(849) == Ok("x0") and list.get(850) == Ok("r150") and list.get(999) == Ok("r299")
+}
+
+# Removing all rows empties every block, and the list can grow again.
+expect {
+	empty = test_upto(600).fold(QtList.from_list(test_many(600)), |so_far, _| so_far.remove(0))
+	empty.is_empty() and empty.append("a").items() == ["a"]
+}
+
+# The host can follow changes across blocks.
+expect {
+	old = QtList.from_list(test_many(1000))
+	new = old.move(5, 990).insert(500, "x").remove(130).update(700, |row| "${row}!").move(999, 0)
+	test_follows(old, new)
+}
+
+expect {
+	list = QtList.from_list(test_many(1000))
+	list.find_first_index(|row| row == "r777") == Ok(777) and list.fold(0, |n, _| n + 1) == 1000 and list.map(|row| "${row}?").get(999) == Ok("r999?")
+}

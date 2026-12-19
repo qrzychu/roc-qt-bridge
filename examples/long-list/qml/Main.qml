@@ -29,6 +29,8 @@ ApplicationWindow {
             Button { text: "Fill"; onClicked: Long.fill(10000) }
             Button { text: "Bump and fail"; onClicked: Long.bumpAndFail(0) }
             Button { text: "Discard second"; onClicked: Long.discard(1) }
+            Button { text: "Insert Row 25"; onClicked: Long.insert("Row 25") }
+            Button { text: "Rename first to Row 35"; onClicked: Long.rename(0, "Row 35") }
         }
 
         Label { text: Long.count + " rows"; Accessible.name: text }

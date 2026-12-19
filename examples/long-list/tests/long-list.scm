@@ -44,6 +44,19 @@
     (click (button "First down"))
     (expect-list-rows (list-view "Rows") "Row 3" "Row 2" "Row 0" "Row 1" "Row 4")))
 
+; The rows start in the order of their titles. A new one goes where its title
+; belongs, and one with a new title moves there: a move, so it keeps its delegate.
+(test "a list kept in order: a new row is sorted in, and a renamed one moves"
+  (steps
+    (click (button "Insert Row 25"))
+    (expect-list-rows (list-view "Rows") "Row 0" "Row 1" "Row 2" "Row 25" "Row 3" "Row 4")
+    (click (button "Row 0: 0"))
+    (expect-checked (button "Row 0: 0"))
+    (click (button "Rename first to Row 35"))
+    (expect-list-rows (list-view "Rows") "Row 1" "Row 2" "Row 25" "Row 3" "Row 35" "Row 4")
+    (expect-checked (button "Row 35: 0"))
+    (expect-unchecked (button "Row 1: 0"))))
+
 (test "after an error QML shows the state the object kept"
   (steps
     (click (button "Bump and fail"))

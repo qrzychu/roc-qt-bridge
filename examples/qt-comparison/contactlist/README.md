@@ -12,10 +12,8 @@ and one missing contact is handled. Five more lines give controls a name for the
 (`.ui.qml` files are renamed to `.qml`, and Qt Design Studio's mock model is left out.)
 
 What differs is the model: 104 lines of C++ (`contactmodel.h`, `contactmodel.cpp`) against
-74 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
-includes 13 lines of `main`, which C++ has in a file of its own. It was 54 lines with a plain
-`List` and a search from the front, as Qt's has; the other 20 are a search by halves and the
-types written out, for long lists.
+54 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
+includes 13 lines of `main`, which C++ has in a file of its own.
 
 ## What C++ needs to show a list
 
@@ -33,9 +31,7 @@ needs the right `beginInsertRows`, `endInsertRows` or `dataChanged`. In Roc:
 .with_public_props(|list| { items: list })
 ```
 
-The list is a [`QtList`](../../../README.md#long-lists-qtlist), which writes down what is done
-to it, and the view is told about those rows. With a plain `List` the line is the same: Roc
-then compares the lists, which is as good for eleven contacts and slower for ten thousand.
+The host compares the lists and tells the view which rows changed.
 
 ## A bug in the original
 
@@ -44,30 +40,21 @@ Angel Hogan to Zoe Hogan, Zoe is still the first row (checked by running `contac
 Roc both go through `insert`:
 
 ```roc
-Append(fullName, address, city, number) => {
-	at = place(list.items(), fullName, none)
-	list.insert(at, contact(fullName, address, city, number))
-}
-Set(row, fullName, address, city, number) => {
-	to = place(list.items(), fullName, row)
-	list.set(row, contact(fullName, address, city, number)).move(row, to)
-}
+Append(fullName, address, city, number) => insert(list, contact(...))
+Set(row, fullName, address, city, number) => insert(list.drop_at(row), contact(...))
 ```
 
 Nothing about C++ makes this bug necessary. But there, replacing one row is the easy thing to
-do, and moving it needs `beginMoveRows`. In Roc it is `move`, and the row keeps its delegate:
-a contact that is open stays open when it is renamed.
+do, and moving it needs `beginMoveRows`.
 
 ## Where C++ does better
 
 - **Sorting text.** `fullName > other.fullName` is one operator, and Qt has
   `localeAwareCompare`. Roc 0.1.0 has no order for text, so `before` compares bytes: it
   puts `É` after `Z`.
-- **Speed.** A change to one contact takes two to three times as long as in C++, whatever
-  the length of the list ([numbers](../../../docs/performance.md#lists)). Changing every
-  contact at once takes far longer: Roc sends all rows, and C++ only says that they changed.
-- **One place for the data.** The C++ model is the list the view reads. In Roc the list is in
-  the state, and the host has a copy of the rows for the view.
+- **Control over rows.** The host compares whole lists and only keeps the start and end that
+  stayed the same. Moving a contact far updates every row in between, and the view can't
+  animate it as a move.
 
 ## Running it
 

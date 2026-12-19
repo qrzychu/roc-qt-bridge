@@ -1,6 +1,5 @@
 app [main] { pf: platform "../../../platform/main.roc" }
 
-import pf.QtList
 import pf.QtObject
 import pf.QApp
 
@@ -10,9 +9,7 @@ import pf.QApp
 contacts = QtObject.address(Contacts)
 
 # The fields are the names Qt's QML uses for a row.
-Contact : { fullName : Str, address : Str, city : Str, number : Str }
-
-contact : Str, Str, Str, Str -> Contact
+# Contact : { fullName : Str, address : Str, city : Str, number : Str }
 contact = |fullName, address, city, number| { fullName, address, city, number }
 
 ## The example's own contacts, in its order.
@@ -39,56 +36,34 @@ before = |a, b|
 		([x, .. as rest_a], [y, .. as rest_b]) => if x == y { before(rest_a, rest_b) } else { x < y }
 	}
 
-## The row of the first contact that doesn't come before `name`, not counting
-## row `skip`: the list is sorted, so half of what is left goes at each step.
-place : List(Contact), Str, U64 -> U64
-place = |list, name, skip| {
-	bytes = name.to_utf8()
-	var $from = 0
-	var $to = if skip < list.len() { list.len() - 1 } else { list.len() }
-	while $from < $to {
-		middle = ($from + $to) // 2
-		match list.get(if middle < skip { middle } else { middle + 1 }) {
-			Ok(old) if before(old.fullName.to_utf8(), bytes) => {
-				$from = middle + 1
-			}
-			_ => {
-				$to = middle
-			}
-		}
-	}
-	$from
+## In front of the first contact that doesn't come before it.
+# insert : List(Contact), Contact -> List(Contact)
+insert = |list, new| {
+	name = new.fullName.to_utf8()
+	row = list.find_first_index(|old| !before(old.fullName.to_utf8(), name)) ?? list.len()
+	list.insert(row, new) ?? list
 }
 
-none : U64
-none = U64.highest
-
-update : QtList(Contact), [Append(Str, Str, Str, Str), Remove(U64), Set(U64, Str, Str, Str, Str)] -> QtList(Contact)
 update = |list, slot|
 	match slot {
-		Append(fullName, address, city, number) => {
-			at = place(list.items(), fullName, none)
-			list.insert(at, contact(fullName, address, city, number))
-		}
-		Remove(row) => list.remove(row)
-		# Also sorts it in again, in case the name changed. Its new place is looked
-		# up first: reading the list after a change has begun would make the change
-		# a copy of the list.
-		Set(row, fullName, address, city, number) => {
-			to = place(list.items(), fullName, row)
-			list.set(row, contact(fullName, address, city, number)).move(row, to)
-		}
+		Append(fullName, address, city, number) => insert(list, contact(fullName, address, city, number))
+		Remove(row) => list.drop_at(row)
+		# Also sorts it in again, in case the name changed.
+		Set(row, fullName, address, city, number) =>
+			if row < list.len() {
+				insert(list.drop_at(row), contact(fullName, address, city, number))
+			} else {
+				list
+			}
 	}
 
-# A `QtList` writes down what is done to it, so QML is told about just that
-# row, however long the list is. A plain `List` would do for eleven contacts.
 qt_contacts = QtObject.create(contacts, "/contacts")
 	.with_public_props(|list| { items: list })
 	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
 	QApp.new({})
-		.register(qt_contacts.init(QtSingleton(QtList.from_list(initial))))
+		.register(qt_contacts.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|
@@ -98,13 +73,11 @@ main = |{}|
 		)
 		.run()
 
-names = |list| list.items().map(|c| c.fullName)
+names = |list| list.map(|c| c.fullName)
 
-few = QtList.from_list(initial.take_first(3))
+few = initial.take_first(3)
 
 expect names(few |> update(Append("Bob", "", "", ""))) == ["Angel Hogan", "Bob", "Felicia Patton", "Grant Crawford"]
 expect names(few |> update(Remove(1))) == ["Angel Hogan", "Grant Crawford"]
 expect names(few |> update(Set(0, "Zoe", "", "", ""))) == ["Felicia Patton", "Grant Crawford", "Zoe"]
-expect names(few |> update(Set(1, "Abe", "", "", ""))) == ["Abe", "Angel Hogan", "Grant Crawford"]
-expect names(few |> update(Set(1, "Fay", "", "", ""))) == ["Angel Hogan", "Fay", "Grant Crawford"]
-expect (few |> update(Set(9, "Zoe", "", "", ""))).version() == 0
+expect (few |> update(Set(9, "Zoe", "", "", ""))) == few

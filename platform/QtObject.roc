@@ -1,5 +1,6 @@
 import Entity
 import Logger
+import QtCache
 import QtList
 import QtValue
 import Slots
@@ -139,6 +140,72 @@ QtObject(state, props, msg, signal, err) := {
 			}
 		}
 
+		## A view of a `QtCache`: see `QtObject.with_view`. The part keeps what
+		## the view remembers (the order of its rows, as their slots in the cache,
+		## and the version of the cache that is for), not the cache. Only `next`
+		## has it, so that a call can change it where it is; at the start and
+		## for a hot reload the view is worked out from all rows.
+		viewed : (state -> QtCache.View(key, row, out, on)), (List(out), QtCache.Info -> more), state -> Part(state)
+			where [on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
+		viewed = |make, wrap, state| {
+			seen = QtCache.View.begin(make(state))
+			about = QtValue.encode(wrap([], QtCache.View.info(seen)))
+			Part.viewing(make, wrap, seen, about, QtValue.layout(about))
+		}
+
+		## `about`: the props with no rows, to see which of the others changed.
+		viewing : (state -> QtCache.View(key, row, out, on)), (List(out), QtCache.Info -> more), QtCache.Seen(on), List(QtValue.Node), QtValue.Layout -> Part(state)
+			where [on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
+		viewing = |make, wrap, seen, about, layout| {
+			nodes: |state| {
+				view = make(state)
+				fresh = QtCache.View.begin(view)
+				QtValue.encode(wrap(QtCache.View.shown_rows(view, fresh), QtCache.View.info(fresh)))
+			},
+			count: layout.len(),
+			next: |new, first| {
+				view = make(new)
+				done = QtCache.View.follow(view, seen)
+				now = QtValue.encode(wrap([], QtCache.View.info(done.seen)))
+				new_layout = QtValue.layout(now)
+				others = QtValue.changes_between(first, about, layout, now, new_layout)
+				field = QtValue.node(QtValue.kind_field, "", (first + Part.list_field(now, new_layout)).to_i64_wrap())
+				changes =
+					match done.step {
+						Ops(ops) => Part.op_nodes(ops, field, others)
+						Whole => QtCache.View.shown_rows(view, done.seen).fold(others.append(field).append(QtValue.list_start), |nodes, row| QtValue.encode_into(nodes, row)).append(QtValue.end)
+					}
+				{ part: Part.viewing(make, wrap, done.seen, now, new_layout), changes }
+			},
+		}
+
+		## Which of the fields is the list of rows: the first list.
+		list_field : List(QtValue.Node), QtValue.Layout -> U64
+		list_field = |nodes, layout| layout.find_first_index(|value| QtValue.kind_at(nodes, value.start) == QtValue.kind_list) ?? 0
+
+		## The changes to the rows of a view's page as the host takes them, like
+		## those of a `QtList` (`QtList.changes_since`).
+		op_nodes : List(QtCache.Op(out)), QtValue.Node, List(QtValue.Node) -> List(QtValue.Node)
+			where [out.QtValue.Encodable([])]
+		op_nodes = |ops, field, nodes| {
+			var $out = nodes
+			for op in ops {
+				$out =
+					match op {
+						Set(at, row) => QtValue.encode_into($out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(1)).append(QtValue.list_start), row).append(QtValue.end)
+						Insert(at, row) => QtValue.encode_into($out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(0)).append(QtValue.list_start), row).append(QtValue.end)
+						Remove(at) => $out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(1)).append(QtValue.list_start).append(QtValue.end)
+						Move(from, to) => $out.append(field).append(QtValue.node(QtValue.kind_move, "", from.to_i64_wrap())).append(QtValue.int(to.to_i64_wrap()))
+					}
+			}
+			$out
+		}
+
+		## Stands in the list of parts for the one that is asked for the next
+		## state: see `advance`.
+		away : {} -> Part(state)
+		away = |{}| { nodes: |_| [], count: 0, next: |_, _| { part: Part.away({}), changes: [] } }
+
 		## All parts as one record.
 		merge : List(Part(state)), state -> List(QtValue.Node)
 		merge = |parts, state| parts.fold([QtValue.record_start], |nodes, part| nodes.concat((part.nodes)(state).drop_first(1).drop_last(1))).append(QtValue.end)
@@ -146,19 +213,35 @@ QtObject(state, props, msg, signal, err) := {
 		## The parts for a new state, and the changed props with their indexes.
 		advance : List(Part(state)), state -> { parts : List(Part(state)), changes : List(QtValue.Node) }
 		advance = |parts, state| {
-			done = parts.fold(
-				{ parts: [], changes: [], first: 0 },
-				|so_far, part| {
-					next = (part.next)(state, so_far.first)
-					{
-						parts: so_far.parts.append(next.part),
-						changes: if so_far.changes.is_empty() { next.changes } else { so_far.changes.concat(next.changes) },
-						first: so_far.first + part.count,
+			# A part is taken out of the list, and of it only `next` is kept, so
+			# that nothing but the call holds what the part remembers: a view can
+			# then change the order of its rows where it is.
+			var $parts = parts
+			var $changes = []
+			var $first = 0
+			var $at = 0
+			while $at < $parts.len() {
+				match $parts.replace($at, Part.away({})) {
+					Ok({ list, prev }) => {
+						{ next, count, .. } = prev
+						done = next(state, $first)
+						$parts = Part.put_back(list, $at, done.part)
+						$changes = if $changes.is_empty() { done.changes } else { $changes.concat(done.changes) }
+						$first = $first + count
 					}
-				},
-			)
-			{ parts: done.parts, changes: done.changes }
+					Err(OutOfBounds) => {}
+				}
+				$at = $at + 1
+			}
+			{ parts: $parts, changes: $changes }
 		}
+
+		put_back : List(Part(state)), U64, Part(state) -> List(Part(state))
+		put_back = |parts, at, part|
+			match parts.set(at, part) {
+				Ok(all) => all
+				Err(OutOfBounds) => []
+			}
 	}
 
 	## A registered object with its state captured in closures. `err` is shared
@@ -288,6 +371,54 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), wrap(list_of(state))),
 		parts: builder.makers().append(|state| Part.rows(list_of, wrap, state)),
+		signal_specs: builder.signal_specs,
+		write_specs: builder.write_specs,
+		examples: builder.examples,
+		run!: builder.run!,
+		on_error!: builder.on_error!,
+	}
+
+	## A table that QML shows filtered, sorted and in pages, from a `QtCache` in
+	## the state:
+	##
+	##     .with_view(
+	##         |model|
+	##             model.contacts.view()
+	##                 .filter_with(model.search, |c, text| c.name.contains(text))
+	##                 .sort_with(model.column, |c, column| match column { Name => Text(c.name), Age => Nat(c.age) })
+	##                 .descending(model.descending)
+	##                 .page(model.page, 50)
+	##                 .map(|c| { id: c.id, name: c.name, age: c.age }),
+	##         |rows, info| { visible: rows, total: info.total, page: info.page, pages: info.pages },
+	##     )
+	##
+	## The first function says what QML is to see, for the model as it is; see
+	## `QtCache.View`. The second names the props: the rows of the page are one
+	## list prop, a list model in QML like any other, and `info` says how many rows
+	## pass the filter, which page is shown and how many there are.
+	##
+	## The platform remembers the order of the rows between calls. A call that
+	## changes rows of the cache moves just those rows to their places, and QML
+	## hears of the rows of its page that changed (`dataChanged`), came or went
+	## (`rowsInserted`, `rowsRemoved`) or moved (`rowsMoved`, and the row keeps its
+	## delegate). QML gets its whole page anew, and keeps the rows that are the
+	## same, when the page, its size or the direction is another one. When a
+	## value given to `filter_with` or `sort_with` is another one, all rows are
+	## filtered and sorted again first.
+	##
+	## Use it after `with_public_props`, with `with_owned_slots` or handlers that
+	## can't fail, and more than once for several views.
+	with_view : QtObject(state, props, msg, signal, err), (state -> QtCache.View(key, row, out, on)), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err)
+		where [props.QtValue.Encodable([]), on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
+	with_view = |builder, make, wrap| {
+		object: builder.object,
+		uri: builder.uri,
+		public: |state| {
+			view = make(state)
+			seen = QtCache.View.begin(view)
+			((builder.public)(state), wrap(QtCache.View.shown_rows(view, seen), QtCache.View.info(seen)))
+		},
+		parts: builder.makers().append(|state| Part.viewed(make, wrap, state)),
 		signal_specs: builder.signal_specs,
 		write_specs: builder.write_specs,
 		examples: builder.examples,
@@ -740,4 +871,73 @@ expect {
 		Ok(model) => model.names.items() == ["a", "b"] and model.draft == "d"
 		Err(_) => Bool.False
 	}
+}
+
+# `with_view`: the page of a view of a `QtCache`, and what the view tells about
+# itself, as props.
+TestContact : { id : U64, name : Str, age : U64 }
+
+TestBook : { contacts : QtCache(U64, TestContact), search : Str, page : U64 }
+
+test_book : TestBook
+test_book = {
+	contacts: QtCache.from_list([{ id: 1, name: "Dora", age: 40 }, { id: 2, name: "Abe", age: 30 }, { id: 3, name: "Cy", age: 20 }, { id: 4, name: "Bo", age: 50 }], |c| c.id),
+	search: "",
+	page: 0,
+}
+
+test_viewed : TestBook -> QtObject.Part(TestBook)
+test_viewed = |state|
+	QtObject.Part.viewed(
+		|model| model.contacts.view().filter_with(model.search, |c, text| c.name.contains(text)).sort_by(|c| Text(c.name)).page(model.page, 2).map(|c| { name: c.name, age: c.age }),
+		|rows, info| { total: info.total, visible: rows, pages: info.pages },
+		state,
+	)
+
+expect QtValue.render((test_viewed(test_book).nodes)(test_book)) == "{\"pages\":2,\"total\":4,\"visible\":[{\"age\":30,\"name\":\"Abe\"},{\"age\":50,\"name\":\"Bo\"}]}"
+
+expect (test_viewed(test_book).next)(test_book, 3).changes.is_empty()
+
+# A row of the page that changes where it is: that row.
+expect
+	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.update(4, |c| { ..c, age: 51 }) }, 3).changes
+	== [QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 1), QtValue.int(1)]
+		.concat(QtValue.encode([{ name: "Bo", age: 51.U64 }]))
+
+# A row that is not on the page: nothing.
+expect (test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.update(1, |c| { ..c, age: 41 }) }, 3).changes.is_empty()
+
+# A row that goes: the next one comes in, and the count is another one.
+expect
+	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.remove(2) }, 3).changes
+	== [QtValue.node(QtValue.kind_field, "", 4), QtValue.int(3), QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 0), QtValue.int(1), QtValue.list_start, QtValue.end, QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 1), QtValue.int(0)]
+		.concat(QtValue.encode([{ name: "Cy", age: 20.U64 }]))
+
+# A row that moves within the page: a move, and the row as it is now.
+expect
+	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.update(4, |c| { ..c, name: "Aaron" }) }, 3).changes
+	== [QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_move, "", 1), QtValue.int(0), QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 0), QtValue.int(1)]
+		.concat(QtValue.encode([{ name: "Aaron", age: 50.U64 }]))
+
+# Another page, or another text to search for: the whole page.
+expect
+	(test_viewed(test_book).next)({ ..test_book, page: 1 }, 3).changes
+	== [QtValue.node(QtValue.kind_field, "", 5)].concat(QtValue.encode([{ name: "Cy", age: 20.U64 }, { name: "Dora", age: 40.U64 }]))
+
+expect
+	(test_viewed(test_book).next)({ ..test_book, search: "o" }, 3).changes
+	== [QtValue.node(QtValue.kind_field, "", 3), QtValue.int(1), QtValue.node(QtValue.kind_field, "", 4), QtValue.int(2), QtValue.node(QtValue.kind_field, "", 5)].concat(QtValue.encode([{ name: "Bo", age: 50.U64 }, { name: "Dora", age: 40.U64 }]))
+
+# What the part has seen is what the next call starts from.
+expect {
+	changed = { ..test_book, contacts: test_book.contacts.remove(2) }
+	later = (test_viewed(test_book).next)(changed, 3)
+	(later.part.next)(changed, 3).changes.is_empty() and QtValue.render((later.part.nodes)(changed)) == "{\"pages\":2,\"total\":3,\"visible\":[{\"age\":50,\"name\":\"Bo\"},{\"age\":20,\"name\":\"Cy\"}]}"
+}
+
+# Parts are advanced one after another, each with the index of its first prop.
+expect {
+	parts = [QtObject.Part.public(|model| { search: model.search, page: model.page }, test_book), test_viewed(test_book)]
+	next = QtObject.Part.advance(parts, { ..test_book, search: "o", page: 1 })
+	next.changes.first() == Ok(QtValue.node(QtValue.kind_field, "", 0)) and next.changes.len() == 23 and next.parts.len() == 2 and QtObject.Part.advance(next.parts, { ..test_book, search: "o", page: 1 }).changes.is_empty()
 }

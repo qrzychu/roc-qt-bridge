@@ -31,7 +31,7 @@ needs the right `beginInsertRows`, `endInsertRows` or `dataChanged`. In Roc:
 .with_public_props(|list| { items: list })
 ```
 
-The host compares the lists and tells the view which rows changed.
+Roc compares the old and the new list, and tells the view which rows changed.
 
 ## A bug in the original
 
@@ -52,9 +52,10 @@ do, and moving it needs `beginMoveRows`.
 - **Sorting text.** `fullName > other.fullName` is one operator, and Qt has
   `localeAwareCompare`. Roc 0.1.0 has no order for text, so `before` compares bytes: it
   puts `É` after `Z`.
-- **Control over rows.** The host compares whole lists and only keeps the start and end that
-  stayed the same. Moving a contact far updates every row in between, and the view can't
-  animate it as a move.
+- **Control over rows.** Roc finds the rows that changed by comparing the whole old and new list, and
+  only keeps the start and end that stayed the same. Moving a contact far updates every row in
+  between, and the view can't animate it as a move. A `QtList` has `move` for that (see
+  [long-list](../../long-list)); this list is a plain `List`.
 
 ## Running it
 

@@ -41,6 +41,7 @@ ApplicationWindow {
                 onToggled: People.setLive(checked)
             }
             Item { Layout.fillWidth: true }
+            Label { text: People.updates + " updates"; Accessible.name: text }
             Label { text: People.count + " people"; Accessible.name: text }
         }
 

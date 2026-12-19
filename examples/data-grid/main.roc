@@ -102,7 +102,9 @@ tick = |model| {
 	var $n = 0
 	while $n < 10 {
 		roll = dice(ticks * 10 + $n)
-		$people = $people.update(roll % made, |p| { ..p, score: ((roll // 65536) % 1000).to_i64_wrap() })
+		# The first of them is the next person by id.
+		id = if $n == 0 { ticks % made } else { roll % made }
+		$people = $people.update(id, |p| { ..p, score: ((roll // 65536) % 1000).to_i64_wrap() })
 		$n = $n + 1
 	}
 	{ people: $people, search, column, descending, page, page_size, selected, live, ticks: ticks + 1, made }
@@ -171,6 +173,7 @@ qt_people = QtObject.create(people_object, "/people")
 			selected: model.selected,
 			live: model.live,
 			count: model.people.len(),
+			updates: model.ticks,
 		},
 	)
 	.with_view(

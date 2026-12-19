@@ -94,6 +94,22 @@ call in µs, medians of three runs.
   renamed contact where it is. "Change one where it is" is Qt's own `set`, which doesn't search; Roc's does.
 - A row that comes, goes or moves is drawn at the view's next frame, in both. That time is not in these numbers.
 
+Since then the list model makes Qt values only of the rows QML reads (see
+[architecture.md](architecture.md)), and all rows of a `QtList` go to the host without a copy on the way. That is
+for the calls that send all rows. Measured in one session with the host before, the host after and C++ in turn, more
+other work on the computer than for the table above; medians of three runs:
+
+| | Before | Now | C++ |
+| --- | --- | --- | --- |
+| change all, 1,000 contacts | 2,545 | 555 | 115 |
+| change all, 10,000 contacts | 17,655 | 4,545 | 190 |
+| 1,000 new contacts in one call | 2,089 | 551 | 770 |
+| 10,000 new contacts in one call | 15,610 | 5,852 | 7,238 |
+
+The other rows of the table above changed by less than the runs differ. 10,000 contacts take 3.8 MB instead of 6.5 MB
+(C++ 2.1 MB) while only roles are read; a row read whole (`modelData`, `get`, `values`) is kept as a Qt value as
+well, and with all rows read that way it is 8.7 MB.
+
 What is left of the difference:
 
 - **One row: about 16 µs more than C++.** About 10 µs in Roc (the message is parsed, the props are encoded in
@@ -102,9 +118,10 @@ What is left of the difference:
 - **Adding, removing, moving: about twice C++ at 10,000 rows.** Both shift half the list on average. Roc
   does it in its state, and the host does it again in its copy for the view. Roc's `insert` and `move` swap the
   row along one place at a time, about 14 ns a place: `List.insert` would copy the list.
-- **Change all: 20 to 90 times C++.** Every row is encoded and the host makes Qt values of all of them, about 2 µs
-  a row. C++ keeps its own strings, says "all changed", and Qt reads the rows on screen. A `QtList` doesn't help
-  here, and `map` and `replace` send all rows by design.
+- **Change all: 5 to 24 times C++.** Every row is still encoded in Roc (0.25 µs a row, more than half of the call),
+  copied into the model's bytes and freed. C++ keeps its own strings, says "all changed", and Qt reads the rows on
+  screen. `map` and `replace` send all rows by design. Without encoding the rows the call would take about 0.2 ms
+  in Roc for 10,000 rows: the host would have to ask Roc for the rows it shows. Not built.
 - **The app's own search.** Roc has no order for text, so each comparison copies both names to bytes first: 10
   to 14 comparisons for a place, two small blocks each.
 

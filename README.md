@@ -39,6 +39,7 @@ rows that changed, and of a group of objects only the one that changed. See
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
 | `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
+| `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
 | `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
 | `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
@@ -299,6 +300,9 @@ durations don't pass by themselves; `(advance-time 15000)` moves them.
     (expect-visible (checkbox "Docs"))))
 ```
 
+`roc-qt ui-test <app> <folder of tests> --opt=speed` runs them with an optimised build of the app,
+for tests of what only such a build does: see [Long lists: `QtList`](#long-lists-qtlist).
+
 ## Writing an app
 
 An object is a `QtObject(state, props, slots, signals, errors)`. They
@@ -354,6 +358,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   The first function picks the list from the state, the second names the prop.
   It may also make each row what QML sees (`contacts.map(...)`), but only row
   by row: it gets just the rows that changed, so it can't sort, filter or count.
+- **very long lists** (`QtList`): a list type that writes down its own changes,
+  so nothing is compared and a call costs the same however long the list is.
+  See [Long lists: `QtList`](#long-lists-qtlist).
 - **list rows**: the records of a list prop get a QML type named after the Roc
   type, so rows of `Todo` have the type `todo`. (Records without a name, and
   names QML already uses, are named after the object and the prop:
@@ -455,3 +462,85 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.
+
+### Long lists: `QtList`
+
+A plain `List` in the props is fine for most apps. Roc finds the rows that changed by going
+over the list, which takes about 0.1 ms for 1,000 rows with `with_rows` and more without. When
+that is too much, make the list a `QtList`:
+
+```roc
+import pf.QtList
+
+Model : { contacts : QtList(Contact), draft : Str }
+
+initial = { contacts: QtList.from_list([]), draft: "" }
+
+update = |model, slot|
+	match slot {
+		Rename(row, name) => { ..model, contacts: model.contacts.update(row, |c| { ..c, name }) }
+		Add(contact) => { ..model, contacts: model.contacts.append(contact) }
+		Remove(row) => { ..model, contacts: model.contacts.remove(row) }
+		ToTop(row) => { ..model, contacts: model.contacts.move(row, 0) }
+	}
+
+qt_contacts = QtObject.create(contacts, "/contacts")
+	.with_public_props(|model| { items: model.contacts, draft: model.draft })
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+```
+
+In QML `items` is a list model like any other list prop, with the same row type.
+
+| | In QML |
+| --- | --- |
+| `set(row, value)`, `update(row, function)` | `dataChanged` for that row |
+| `insert(row, value)`, `append`, `prepend` | `rowsInserted` |
+| `remove(row)` | `rowsRemoved` |
+| `move(from, to)` | `rowsMoved`: the row keeps its delegate, and a view can animate it |
+| `replace(rows)`, `map(function)` | all rows are sent |
+| `items`, `get`, `len`, `is_empty`, `find_first_index`, `fold` | reading |
+
+A row that isn't there changes nothing: `set`, `update`, `remove` and `move` return the
+list as it was, and `insert` past the end appends.
+
+- **The functions are pure.** They work in any helper and in `roc test`, not only in a handler.
+- **Nothing has to be cleared.** Each change gives the list a new version. The platform keeps the
+  version it sent last, a number, and not the old list. The same version costs nothing; a newer
+  one makes the list send its changes since then.
+- **After more than 64 changes since the last time, all rows are sent** instead: a handler that
+  changes a thousand rows one by one is better told as one new list. The number is yours to set:
+
+  ```roc
+  QtList.from_list(rows).change_threshold_for_full_reset(500)
+  ```
+
+  The list keeps that many changes, and up to twice as many before it drops the older half.
+- **It must be a prop itself**: `{ items: model.contacts }` in `with_public_props`, or a field
+  of the state when the state is the props. Inside another value (a record in a prop, a list of
+  lists), and in `with_computed`, it still works, but as a plain list: all rows are encoded.
+  The rows go to QML as they are in the state; there is no function for each row.
+- **Change it only with its own functions.** To put other rows in its place use `replace`, not
+  a new `QtList.from_list`: the platform tells two lists apart by their history, and two new
+  lists of the same length have the same one.
+- **Hot reload** keeps the rows and the threshold. A state can change from `List` to `QtList`
+  across a reload.
+
+**Changing the list where it is.** Roc changes a list in place when nothing else holds it, and
+copies it otherwise. With a `QtList` the platform holds nothing while a handler runs, so the
+copy can go too, if the app lets it:
+
+- Read first, then change. `list.set(row, value).move(row, place(list.items()))` copies the list,
+  because `list` is still needed after `set` began. Look the place up before.
+- A `with_slots` handler that can return `Err` makes the platform keep the old state to go back
+  to, and that is a second holder. Either it can only return `Ok`, or use `with_owned_slots`,
+  where an error says which state the object keeps: `Err((state, NotFound))`.
+- `roc-qt dev` and `ui-test` build with `--opt=dev`, which copies at every change. `build`,
+  `run` and `package` don't.
+
+A copy is slower but not wrong, so no test of what the app shows can find it.
+[examples/long-list](examples/long-list) has a UI test that does, by the size of the blocks of
+memory Roc asks for (`watch-allocations` and `expect-allocations-below`, with
+`ui-test <app> <tests> --opt=speed`).
+
+Numbers are in [docs/performance.md](docs/performance.md#lists). In short, for 10,000 rows a
+change to one row is about as fast as for ten, and two to three times what C++ takes.

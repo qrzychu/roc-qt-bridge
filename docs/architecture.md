@@ -5,7 +5,7 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocListModel   QAbstractListModel per List prop; takes the rows that changed
+   RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved
    Host           objects ↔ entity index, invoke, post queue, reload
    QtValue        nodes ↔ Qt values (in place, no JSON)
    runtime.cpp    roc_alloc & co, hosted functions (Host.post!, SQLite, ...)
@@ -15,6 +15,7 @@
    QApp, Entity   type-erases each QtObject into an Entity                 │
    QtObject       builder: state, props projection, slots, signals, errors │
    QtValue        the value format + derived encoder/parser                │
+   QtList         a list that writes down its changes, for long lists      │
                                                                            │
  Roc app (examples/*/main.roc) ────────────────────────────────────────────┘
 ```
@@ -54,6 +55,43 @@ Roc compares the rows after encoding them (`with_public_props`,
 `with_computed`), which takes time for every row of the list, or before, with
 `==` on the rows of the state (`with_rows`), and then encodes only the rows
 that changed. See [performance.md](performance.md).
+
+### A `QtList` in the props
+
+A `QtList` (`platform/QtList.roc`) is the rows, a version number, and the last changes made to
+it: set, insert, remove, move or replace, each with the row it was about. Its functions are
+pure; each returns the list with one more change and the next version.
+
+The props are encoded in a format that makes such a list two nodes, whatever its length: its
+version, and a stamp worked out from all its changes so far. That is all the platform keeps of
+it, so step 4 compares two nodes for the list. Only when they differ are the props encoded once
+more, in a format that carries the old version and stamp. The list then writes its changes
+since that version, in the form the host takes:
+
+    Field(index), Splice(row), Int(1), List, the row, End      a row was set
+    Field(index), Splice(row), Int(0), List, the row, End      a row was inserted
+    Field(index), Splice(row), Int(1), List, End               a row was removed
+    Field(index), Move(row), Int(the row it becomes)           a row was moved
+
+`Move` is the one new node kind for the host, which answers it with `beginMoveRows`. A row
+is sent as it is now, also for a change made before the last one. The list sends all its rows
+instead, as a plain list, when the host's version is not among the versions it remembers: after
+more changes than its threshold (64 unless set), after `replace`, or when the stamp says the
+list in the state is not a later version of the one that was sent (an undo, or a new list).
+
+What this is for:
+
+- **Nothing in a call grows with the list.** No row is encoded or compared unless it changed.
+- **The platform doesn't hold the list while the handler runs.** A part of the props that
+  keeps the old list to compare with (`with_rows`, `with_computed`) is a second holder, and
+  Roc then copies the list at the first change. With only a version kept, the handler has the
+  one reference, and `List.set` writes into the list where it is.
+- **An error needs no undo.** If a handler fails and the object keeps its old state, that
+  state has the version that was sent last, so nothing is sent. The host was never told about
+  the changes that were thrown away.
+
+The whole list still travels at the start and after a hot reload, as for any list prop. The
+snapshot for a hot reload has the rows and the threshold, not the changes.
 
 Writing a writable prop (`Todos.draft = text`) takes the same path. The
 WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls

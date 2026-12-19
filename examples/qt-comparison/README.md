@@ -6,7 +6,7 @@ QML on both sides, so only the language behind it differs.
 | App | C++ | Roc | Original |
 | --- | --- | --- | --- |
 | [calculator](calculator) | 188 | 123 | [source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator) |
-| [contactlist](contactlist) | 104 | 54 | [source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist) |
+| [contactlist](contactlist) | 104 | 74 | [source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist) |
 | [subscription](subscription) | 84 | 56 | [source](https://github.com/qt/qtbase/tree/6.8/examples/corelib/bindableproperties) |
 
 Lines of logic, without blank lines, comments and tests. Each page says what the numbers leave
@@ -16,8 +16,8 @@ out, and where C++ does better.
 `LICENSE-Qt-BSD-3-Clause.txt`). The originals of the other two use Qt Widgets instead of QML, so
 their C++ is written for this comparison, in current C++. If it can be better, please say so.
 
-**Speed:** both use the same memory. A call takes a few microseconds longer in Roc, and much
-longer with long lists. See [the measurements](../../docs/performance.md).
+**Speed:** both use the same memory. A call takes a few microseconds longer in Roc. With a long
+list it takes much longer, unless the list is a `QtList`, as in the contact list. See [the measurements](../../docs/performance.md).
 
 ## Running them
 

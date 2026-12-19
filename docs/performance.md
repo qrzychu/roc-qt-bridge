@@ -8,9 +8,10 @@ computer, so small differences mean nothing.
 
 - **Memory is the same** as for C++. Qt takes nearly all of it.
 - **A call takes a few µs longer** than in C++, 17 against 14 µs for a digit in the calculator.
-- **Long lists cost more.** Only the rows that changed go to QML, but to find them Roc looks at every row, where
-  C++ touches one. Changing one of 1,000 contacts takes 0.44 ms, and 0.13 ms with `with_rows`, against 0.005 ms
-  in C++. See [Lists](#lists).
+- **Long lists cost more, unless the list is a `QtList`.** Only the rows that changed go to QML, but to find them
+  Roc looks at every row of a plain list, where C++ touches one. A `QtList` writes down its own changes: changing
+  one of 10,000 contacts takes 0.02 ms with it, 1.7 ms with `with_rows` and 5 ms without, against 0.006 ms in
+  C++. See [Lists](#lists).
 - **An app that does nothing uses no processor time**, in both.
 
 ## Roc against C++, with the same QML
@@ -57,6 +58,57 @@ The measuring also found a slow function in the contact list itself, which copie
 a change 3 times faster. C++ code can have the same mistake, but there a list isn't copied unless you ask for it.
 
 ### Lists
+
+#### With a `QtList`
+
+Measured on 19 December 2026 with the contact list, which uses a `QtList`, built with `roc-qt build` (optimised,
+not packaged), against Qt's C++ with the same QML and the same script in it, both without a window. The time of one
+call in µs, medians of three runs.
+
+| | `QtList` | `with_rows` | Plain list prop | C++ |
+| --- | --- | --- | --- | --- |
+| **1,000 contacts** | | | | |
+| change one where it is | 16 | 92 | 602 | 5.8 |
+| add one | 27 | 103 | 517 | 17 |
+| remove one | 33 | 97 | 557 | 10 |
+| rename one, which sorts it in again | 41 | 138 | 638 | 22 |
+| change all | 2,130 | 2,615 | 4,025 | 95 |
+| **10,000 contacts** | | | | |
+| change one where it is | 22 | 1,667 | 5,383 | 5.7 |
+| add one | 147 | 847 | 5,977 | 70 |
+| remove one | 147 | 850 | 6,293 | 63 |
+| rename one, which sorts it in again | 238 | 1,739 | 6,100 | 133 |
+| change all | 22,820 | 24,025 | 28,095 | 245 |
+
+- **`QtList`**: the app as it is in the repository. A change to one row no longer grows with the list, and the list is
+  changed where it is: a copy would be a block of memory of 96 KB or 960 KB, and the largest block Roc asked
+  for in a change or a rename was 4 KB. In adding and removing, one call of 300 asked for a block of the list's
+  size (the list growing, and once after the first row was removed).
+- **`with_rows`** and **plain list prop**: the same app with a `List` in the state, the same search, and
+  `List.insert` and `drop_at` for the changes. These two columns are from another run of the same day, with a
+  counter of Roc's allocations in the host and more other work on the computer; in that run the `QtList` column
+  was 22 to 44 at 1,000 contacts and 27 at 10,000. With `with_rows` the list is copied once or twice a call, with a
+  plain prop every row is encoded as well.
+- **C++**: Qt's own model, with two functions added that find a contact's place by halving, as the Roc app does,
+  and move a renamed contact with `beginMoveRows`. Qt's own `append` searches from the front and its `set` leaves a
+  renamed contact where it is. "Change one where it is" is Qt's own `set`, which doesn't search; Roc's does.
+- A row that comes, goes or moves is drawn at the view's next frame, in both. That time is not in these numbers.
+
+What is left of the difference:
+
+- **One row: about 16 µs more than C++.** About 10 µs in Roc (the message is parsed, the props are encoded in
+  short twice, the row is encoded, and about 35 small blocks of memory are asked for and freed), and 7 µs in the
+  host, which makes Qt values of the row.
+- **Adding, removing, moving: about twice C++ at 10,000 rows.** Both shift half the list on average. Roc
+  does it in its state, and the host does it again in its copy for the view. Roc's `insert` and `move` swap the
+  row along one place at a time, about 14 ns a place: `List.insert` would copy the list.
+- **Change all: 20 to 90 times C++.** Every row is encoded and the host makes Qt values of all of them, about 2 µs
+  a row. C++ keeps its own strings, says "all changed", and Qt reads the rows on screen. A `QtList` doesn't help
+  here, and `map` and `replace` send all rows by design.
+- **The app's own search.** Roc has no order for text, so each comparison copies both names to bytes first: 10
+  to 14 comparisons for a place, two small blocks each.
+
+#### With a plain list
 
 Measured on 17 December 2026 with the contact list, built with `roc-qt build` (optimised, not packaged). The time of
 one call in µs, medians of three runs. Other work ran on the computer: single runs differed by up to a third.

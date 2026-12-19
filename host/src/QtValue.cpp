@@ -108,28 +108,6 @@ size_t skip(const Nodes &nodes, size_t pos)
     }
 }
 
-quint64 hash(const Nodes &nodes, size_t begin, size_t end)
-{
-    // FNV-1a over kind, int and text bytes.
-    quint64 h = 1469598103934665603ull;
-    auto mix = [&h](const void *bytes, size_t len) {
-        const auto *p = static_cast<const uint8_t *>(bytes);
-        for (size_t i = 0; i < len; ++i) {
-            h ^= p[i];
-            h *= 1099511628211ull;
-        }
-    };
-    for (size_t i = begin; i < end && i < nodes.count; ++i) {
-        const QtNode &node = nodes[i];
-        mix(&node.kind, 1);
-        mix(&node.int_field, sizeof(node.int_field));
-        const size_t len = roc::strLen(node.text);
-        mix(&len, sizeof(len));
-        mix(roc::strData(node.text), len);
-    }
-    return h;
-}
-
 QList<QPair<QString, QVariant>> readRecord(const Nodes &nodes, size_t &pos)
 {
     QList<QPair<QString, QVariant>> fields;
@@ -311,6 +289,234 @@ RocList toRoc(const std::vector<OwnedNode> &nodes)
 void release(const RocList &nodes)
 {
     roc::listDecref<QtNode>(nodes, [](const QtNode &node) { roc::strDecref(node.text); });
+}
+
+// ---- packed values ----------------------------------------------------------
+//
+//   kind byte, then: Bool 1 byte | Int, Float 8 bytes | Str length, UTF-8
+//   List   item... End
+//   Record (Field, length, name, value)... End
+//   Tag    payload count, length, name, payload...
+//   Row    value... End          a record without its field names
+//
+// Lengths and counts are 4 bytes. Anything else is Null.
+
+namespace {
+
+constexpr char Row = 0x40;
+
+template <typename T>
+void put(QByteArray &out, T value)
+{
+    out.append(reinterpret_cast<const char *>(&value), sizeof(T));
+}
+
+void putText(QByteArray &out, const RocStr &str)
+{
+    const size_t len = roc::strLen(str);
+    put(out, static_cast<quint32>(len));
+    out.append(roc::strData(str), static_cast<qsizetype>(len));
+}
+
+template <typename T>
+T take(const char *&p)
+{
+    T value;
+    std::memcpy(&value, p, sizeof(T));
+    p += sizeof(T);
+    return value;
+}
+
+QString takeText(const char *&p)
+{
+    const quint32 len = take<quint32>(p);
+    const QString str = QString::fromUtf8(p, len);
+    p += len;
+    return str;
+}
+
+void packValue(const Nodes &nodes, size_t &pos, QByteArray &out)
+{
+    if (pos >= nodes.count) {
+        out.append(char(Null));
+        return;
+    }
+    const QtNode &node = nodes[pos++];
+    switch (node.kind) {
+    case Bool:
+        out.append(char(Bool));
+        out.append(node.int_field != 0 ? char(1) : char(0));
+        return;
+    case Int:
+    case Float:
+        out.append(char(node.kind));
+        put(out, node.int_field);
+        return;
+    case Str:
+        out.append(char(Str));
+        putText(out, node.text);
+        return;
+    case List:
+        out.append(char(List));
+        while (pos < nodes.count && nodes[pos].kind != End)
+            packValue(nodes, pos, out);
+        ++pos; // End
+        out.append(char(End));
+        return;
+    case Record:
+        out.append(char(Record));
+        while (pos < nodes.count && nodes[pos].kind == Field) {
+            out.append(char(Field));
+            putText(out, nodes[pos++].text);
+            packValue(nodes, pos, out);
+        }
+        ++pos; // End
+        out.append(char(End));
+        return;
+    case Tag:
+        out.append(char(Tag));
+        put(out, static_cast<quint32>(node.int_field));
+        putText(out, node.text);
+        for (int64_t i = 0; i < node.int_field; ++i)
+            packValue(nodes, pos, out);
+        return;
+    default:
+        out.append(char(Null));
+        return;
+    }
+}
+
+// The same values as `read` makes of the nodes.
+QVariant unpackValue(const char *&p)
+{
+    switch (*p++) {
+    case Bool:
+        return QVariant(*p++ != 0);
+    case Int:
+        return intVariant(take<int64_t>(p));
+    case Float:
+        return QVariant(std::bit_cast<double>(take<int64_t>(p)));
+    case Str:
+        return QVariant(takeText(p));
+    case List:
+    case Row: {
+        QVariantList items;
+        while (*p != End)
+            items.append(unpackValue(p));
+        ++p;
+        return items;
+    }
+    case Record: {
+        QVariantMap fields;
+        while (*p == Field) {
+            ++p;
+            const QString name = takeText(p);
+            fields.insert(name, unpackValue(p));
+        }
+        ++p;
+        return fields;
+    }
+    case Tag: {
+        const quint32 count = take<quint32>(p);
+        const QString name = takeText(p);
+        if (count == 0)
+            return QVariant(name);
+        QVariantList payloads;
+        for (quint32 i = 0; i < count; ++i)
+            payloads.append(unpackValue(p));
+        QVariantMap tagged;
+        tagged.insert(name, payloads.size() == 1 ? payloads.first() : QVariant(payloads));
+        return tagged;
+    }
+    default:
+        return {};
+    }
+}
+
+void skipText(const char *&p)
+{
+    const quint32 len = take<quint32>(p);
+    p += len;
+}
+
+void skipPacked(const char *&p)
+{
+    switch (*p++) {
+    case Bool:
+        ++p;
+        return;
+    case Int:
+    case Float:
+        p += sizeof(int64_t);
+        return;
+    case Str:
+        skipText(p);
+        return;
+    case List:
+    case Row:
+        while (*p != End)
+            skipPacked(p);
+        ++p;
+        return;
+    case Record:
+        while (*p == Field) {
+            ++p;
+            skipText(p);
+            skipPacked(p);
+        }
+        ++p;
+        return;
+    case Tag: {
+        const quint32 count = take<quint32>(p);
+        skipText(p);
+        for (quint32 i = 0; i < count; ++i)
+            skipPacked(p);
+        return;
+    }
+    default:
+        return;
+    }
+}
+
+} // namespace
+
+void pack(const Nodes &nodes, size_t &pos, bool asRow, QByteArray &out)
+{
+    if (!asRow || pos >= nodes.count || nodes[pos].kind != Record) {
+        packValue(nodes, pos, out);
+        return;
+    }
+    out.append(Row);
+    ++pos;
+    while (pos < nodes.count && nodes[pos].kind == Field)
+        packValue(nodes, ++pos, out);
+    ++pos; // End
+    out.append(char(End));
+}
+
+QVariant unpack(const QByteArray &packed)
+{
+    if (packed.isEmpty())
+        return {};
+    const char *p = packed.constData();
+    return unpackValue(p);
+}
+
+bool isPackedRow(const QByteArray &packed) { return !packed.isEmpty() && packed.at(0) == Row; }
+
+QVariant packedField(const QByteArray &packed, int index)
+{
+    if (!isPackedRow(packed) || index < 0)
+        return {};
+    const char *p = packed.constData() + 1;
+    for (int i = 0; i < index && *p != End; ++i)
+        skipPacked(p);
+    return *p == End ? QVariant() : unpackValue(p);
+}
+
+QVariantList packedFields(const QByteArray &packed)
+{
+    return isPackedRow(packed) ? unpack(packed).toList() : QVariantList();
 }
 
 } // namespace qtvalue

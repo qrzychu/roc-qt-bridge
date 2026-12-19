@@ -7,12 +7,21 @@
 // - `count` and `get(i)` for JS
 //
 // Roc sends the rows that changed, as splices (platform/QtValue.roc,
-// `splices`): the model converts those rows and emits dataChanged /
+// `splices`): the model takes those rows and emits dataChanged /
 // rowsInserted / rowsRemoved for them, so the delegates of the other rows and
 // the view's position stay. A `QtList` (platform/QtList.roc) also sends a row
-// that moved as a move: rowsMoved, and the row keeps its delegate. A whole list comes at the start and after a hot
-// reload: the model then hashes each row's nodes in place, keeps the unchanged
-// rows in front and at the end, and replaces the rows in between.
+// that moved as a move: rowsMoved, and the row keeps its delegate. A whole list
+// comes at the start, after a hot reload, and when a `QtList` sends all its
+// rows: the model then keeps the unchanged rows in front and at the end, and
+// replaces the rows in between.
+//
+// A row is not made a Qt value when it arrives. The model copies it out of
+// Roc's nodes into bytes of its own (qtvalue::pack) and converts what QML
+// asks for, when it asks: a view reads the rows it shows, so of a long list
+// that changed only those are converted. A role is read straight from the
+// bytes; the whole row (`modelData`, `get`, `values`) is made once and kept
+// until the row changes. The bytes hold no pointer into Roc's memory, so
+// nothing here needs care when the app's DLL is unloaded for a hot reload.
 #pragma once
 
 #include <QAbstractListModel>
@@ -66,23 +75,18 @@ Q_SIGNALS:
 private:
     struct Row
     {
-        quint64 hash = 0;
-        QVariant value;      // the whole row
-        QVariantList fields; // role values, in the row type's order
+        QByteArray packed;      // the row as Roc sent it (qtvalue::pack)
+        mutable QVariant value; // the whole row for QML, once it was asked for
     };
 
-    struct Span
-    {
-        size_t begin, end;
-        quint64 hash;
-    };
-    Row makeRow(const qtvalue::Nodes &nodes, size_t begin, size_t end, quint64 hash) const;
-    // The rows of the list at `pos`; `pos` moves past it.
-    static std::vector<Span> rowsAt(const qtvalue::Nodes &nodes, size_t &pos);
+    const QVariant &valueOf(const Row &row) const;
+    // The rows of the list at `pos`, packed; `pos` moves past it.
+    QList<QByteArray> rowsAt(const qtvalue::Nodes &nodes, size_t &pos) const;
     void splice(const qtvalue::Nodes &nodes, size_t &pos);
     void move(const qtvalue::Nodes &nodes, size_t &pos);
-    // `removed` rows from `first` on make way for `added` rows.
-    void replaceRows(int first, int removed, const qtvalue::Nodes &nodes, const Span *rows, int added);
+    // `removed` rows from `first` on make way for the `added` rows from
+    // `rows[from]` on, which are taken out of `rows`.
+    void replaceRows(int first, int removed, QList<QByteArray> &rows, int from, int added);
 
     const QByteArray m_rowTypeName;
     const RowType *m_rowType = nullptr; // its fields are the roles

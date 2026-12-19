@@ -65,10 +65,6 @@ QVariant read(const Nodes &nodes, size_t &pos);
 // Position after the value at `pos`.
 size_t skip(const Nodes &nodes, size_t pos);
 
-// A 64-bit hash of the nodes in [begin, end), for diffing list rows without
-// converting them.
-quint64 hash(const Nodes &nodes, size_t begin, size_t end);
-
 // The fields of the record at `pos`, in order (initial props).
 QList<QPair<QString, QVariant>> readRecord(const Nodes &nodes, size_t &pos);
 
@@ -102,5 +98,24 @@ RocList toRoc(const std::vector<OwnedNode> &nodes);
 
 // Drop one reference to a node list (and its strings when it's the last).
 void release(const RocList &nodes);
+
+// A value copied out of Roc's nodes into bytes the host owns, to be made a Qt
+// value later, or never: a list model keeps its rows this way and converts a
+// row when QML asks for it (RocListModel.h). Nothing in the bytes points into
+// Roc's memory, so they outlive the call, the node list and the app's DLL.
+//
+// `pack` appends the value at `pos` to `out` and moves `pos` past it. With
+// `asRow`, a record is kept without its field names (the row type of the list
+// has them), and `packedField` reads one of its values without the others.
+// Equal values give equal bytes.
+void pack(const Nodes &nodes, size_t &pos, bool asRow, QByteArray &out);
+// What `read` would have made of the nodes. A record packed as a row comes
+// back as the list of its values.
+QVariant unpack(const QByteArray &packed);
+bool isPackedRow(const QByteArray &packed);
+// The value of field `index` of a record packed as a row; nothing if it has
+// no such field.
+QVariant packedField(const QByteArray &packed, int index);
+QVariantList packedFields(const QByteArray &packed);
 
 } // namespace qtvalue

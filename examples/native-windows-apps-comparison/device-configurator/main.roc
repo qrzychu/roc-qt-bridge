@@ -98,7 +98,7 @@ initial = {
 ## The simulated devices, or the real ones.
 available : Model -> List(Devices.Device)
 available = |model| {
-	if model.real { model.found } else { Simulation.devices.map(|d| d.device).drop_if(|d| List.contains(model.unplugged, d.address)) }
+	if model.real { model.found } else { Simulation.devices.map(|d| d.device).drop_if(|d| model.unplugged.contains(d.address)) }
 }
 
 find_device : Model, Str -> Try(Devices.Device, [NotFound])
@@ -113,15 +113,15 @@ with_devices = |before, after| {
 	old = available(before).map(|d| d.address)
 	new = available(after).map(|d| d.address)
 	badge =
-		if old.any(|address| !List.contains(new, address)) {
+		if old.any(|address| !new.contains(address)) {
 			"Removed"
-		} else if new.any(|address| !List.contains(old, address)) {
+		} else if new.any(|address| !old.contains(address)) {
 			"Arrived"
 		} else {
 			"Ready"
 		}
 	match after.target {
-		Picked(device) if !List.contains(new, device.address) => { ..disconnected(after, if before.connection == Offline { "" } else { "Disconnected · Device removed" }), target: NoTarget, badge }
+		Picked(device) if !new.contains(device.address) => { ..disconnected(after, if before.connection == Offline { "" } else { "Disconnected · Device removed" }), target: NoTarget, badge }
 		_ => { ..after, badge }
 	}
 }
@@ -307,13 +307,15 @@ on_answer! = |model, slots, answer| {
 command_bytes : Model -> Try(List(U8), Str)
 command_bytes = |model| {
 	parsed = if model.format == "Hex" { Protocol.parse_hex(model.payload) } else { Protocol.parse_ascii(model.payload) }
-	match parsed {
-		Ok(bytes) => Ok(bytes)
-		Err(NonAscii) => Err("ASCII accepts bytes 00 through 7F. Use Hex for binary data.")
-		Err(TooLong) => Err("Commands are limited to 4096 bytes.")
-		Err(Empty) => Err("Enter a command first.")
-		Err(_) => Err("Enter complete hex pairs such as 50 49 4E 47.")
-	}
+	parsed.map_err(
+		|problem|
+			match problem {
+				NonAscii => "ASCII accepts bytes 00 through 7F. Use Hex for binary data."
+				TooLong => "Commands are limited to 4096 bytes."
+				Empty => "Enter a command first."
+				IncompleteByte | InvalidDigit => "Enter complete hex pairs such as 50 49 4E 47."
+			},
+	)
 }
 
 feature! = |model, slots, command_of|
@@ -379,7 +381,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 			target = describe_target(model.target)
 			{
 				devices: available(model).map(device_row),
-				simulated: Simulation.devices.map(|d| { address: d.device.address, name: d.device.name, plugged: !List.contains(model.unplugged, d.device.address) }),
+				simulated: Simulation.devices.map(|d| { address: d.device.address, name: d.device.name, plugged: !model.unplugged.contains(d.device.address) }),
 				real: model.real,
 				badge: model.badge,
 				target: target.title,

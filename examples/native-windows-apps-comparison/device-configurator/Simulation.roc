@@ -45,20 +45,18 @@ Simulation := [].{
 	]
 
 	open : Str, { dtr : Bool, rts : Bool } -> Try(Simulation.State, Devices.Problem)
-	open = |address, lines|
-		match Simulation.devices.find_first(|d| d.device.address == address) {
-			Err(_) => Err(NotFound)
-			Ok({ recording, .. }) =>
-				match steps(recording) {
-					[Open(recorded), .. as rest] =>
-						if recorded == lines {
-							Ok(Recording(rest))
-						} else {
-							Err(Other("the recording was made with other settings for DTR and RTS"))
-						}
-					all => Ok(Recording(all))
+	open = |address, lines| {
+		{ recording, .. } = Simulation.devices.find_first(|d| d.device.address == address)?
+		match steps(recording) {
+			[Open(recorded), .. as rest] =>
+				if recorded == lines {
+					Ok(Recording(rest))
+				} else {
+					Err(Other("the recording was made with other settings for DTR and RTS"))
 				}
+			all => Ok(Recording(all))
 		}
+	}
 
 	run : Simulation.State, Devices.Command -> { state : Simulation.State, answer : Devices.Answer }
 	run = |state, command|

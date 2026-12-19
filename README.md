@@ -17,7 +17,7 @@ Button { text: "+"; onClicked: Counter.send("Update", "Inc") }
 Connections { target: Counter; function onSaved(payload) { console.log(payload.count) } }
 ```
 
-Each Roc object becomes a real `QObject` (`Counter`) with:
+Each Roc object becomes a real `QObject`, a QML singleton type (`Counter`, from `import Roc`), with:
 
 - typed `Q_PROPERTY`s with NOTIFY signals for the public props;
 - native list models for `List` props;
@@ -33,28 +33,94 @@ rows that changed, and of a group of objects only the one that changed. See
 
 | Path | What |
 | --- | --- |
-| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `QtValue` (the value format), `Host`, `Slots`, `SQLite`, `Logger` |
-| `host/` | The C++/Qt host (`host.lib`): `RocObject` (dynamic QObject), `RocListModel`, `Host` (objects, invoke, hot reload) |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
+| `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
-| `examples/counter` | Counter + snackbar: typed props, declared signals, SQLite, error handling |
-| `examples/todos` | A todo list: `List` of records as a `ListView` model with row-level updates, and a writable `draft` validated as you type |
+| `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
+| `examples/roc-and-cpp` | Roc working out a savings calculator, Qt Graphs (a C++ library) drawing it |
+| `examples/qt-comparison` | Qt's own examples (calculator, contact list, subscription), with the logic in Roc and in C++, and the same UI tests for both |
+| `examples/native-windows-apps-comparison` | The apps of roc-native-windows rebuilt on roc-qt, from a counter to a media player and a terminal |
 | `docs/` | [Architecture](docs/architecture.md), [native boundary](docs/native-boundary.md), [hot reload](docs/hot-reload.md), [memory and speed](docs/performance.md) |
-| `prototypes/`, `research/` | Earlier experiments (`counter_builder` is what the platform grew from) |
-| `DESIGN.md`, `BUILDER-AND-TODOS.md`, `TODO-APP-SPEC.md` | The original design proposals |
+| `TODO.md` | What is not done |
 
-## Requirements
+## Building from scratch
 
-- Roc 0.1.0 on `PATH`.
-- MSVC 2022 (VS 17.x C++ tools; CMake and Ninja ship with it). The CLI finds
-  it with `vswhere`.
-- Qt 6 (Core, Gui, Qml, Quick, QuickControls2, Sql). Set `ROC_QT_PREFIX` to
-  the Qt prefix (the folder with `lib\cmake\Qt6`). The default is
-  `..\tools\qtenv\Library`, a conda-forge `qt6-main` environment.
-- For `glue` only: the Roc source at the same version as `roc` (tag `0.1.0`).
-  The default is `..\..\roc`; set `ROC_QT_GLUE_SPEC` to use another
-  `CGlue.roc`.
+For a Windows 10 or 11 x64 computer with nothing on it. Everything is built from a clone; nothing is
+installed system-wide except Visual Studio's build tools.
+
+The examples assume this layout, which the CLI looks for by default: the clone is `...\qt\roc-qt-bridge`, Qt is in
+`...\qt\tools\qtenv` (next to the clone, in a folder called `tools`), and the Roc source is in `...\roc` (two levels up).
+`ROC_QT_PREFIX` and `ROC_QT_GLUE_SPEC` change the last two.
+
+**1. Roc 0.1.0.** `roc version` has to say `Roc compiler version 0.1.0`, and `roc` has to be on `PATH`. This is the
+Zig-based compiler of [roc-lang/roc](https://github.com/roc-lang/roc), tag `0.1.0`; its `BUILDING_FROM_SOURCE.md` says how
+to build it (Zig 0.17.1, `zig build roc`). Newer builds are not tried: see "Before updating Roc" in [TODO.md](TODO.md).
+
+**2. Visual Studio 2022 Build Tools** (17.x; VS 2026, 18.x, does not work: the CLI asks `vswhere` for `[17.0,18.0)`).
+In the installer pick the workload **Desktop development with C++**. The parts the CLI uses are:
+
+- MSVC v143 x64/x86 build tools (the component `Microsoft.VisualStudio.Component.VC.Tools.x86.x64`, which the CLI asks
+  for), with `cl`, `link`, `dumpbin` and `editbin`;
+- a Windows 10 or 11 SDK (the host links `dxgi`, `iphlpapi`, `pdh`, `cfgmgr32`, `hid`);
+- C++ CMake tools for Windows, which gives CMake and Ninja. The CLI gets them from the environment `vcvars64.bat` makes, so
+  they need not be on `PATH`.
+
+**3. Qt 6.8.3 from conda-forge**, with [micromamba](https://github.com/mamba-org/micromamba-releases/releases) (one
+`micromamba.exe`; no conda is needed). From the `qt` folder, the parent of the clone:
+
+```
+mkdir tools\micromamba
+# put micromamba.exe from the release page in tools\micromamba
+tools\micromamba\micromamba.exe create -y --no-rc --override-channels -c conda-forge --platform win-64 -r tools\mamba-root -p tools\qtenv qt6-main=6.8.3 qt6-graphs=6.8.3 qt6-multimedia=6.8.3
+```
+
+That is how `tools\qtenv` of this repository's author was made (in three steps: `qt6-main`, then `qt6-graphs`, then
+`qt6-multimedia`, each with `=6.8.3`; the Linux dev container takes the same packages, see `.devcontainer/qt.lock`). The CLI
+needs `tools\qtenv\Library\lib\cmake\Qt6` to exist, and expects conda-forge's layout (`Library\lib\qt6\plugins`, `...\qml`,
+`...\bin`). What each package gives, and who needs it:
+
+| Package | Qt modules | Needed for |
+| --- | --- | --- |
+| `qt6-main` | Core, Gui, Network, Qml, Quick, Quick Controls 2 (with the Fluent style `QtQuick.Controls.FluentWinUI3`), Quick Layouts, Dialogs, Shapes, Effects, Sql with its SQLite driver, Svg, Shader Tools (`qsb.exe`), the TLS plugins, `qmllint` | The host (`host/CMakeLists.txt` links Core, Gui, Network, Qml, Quick, Sql) and every app. `qsb` is only used to rebuild the shaders of `shaders` and `media-player` (the `.qsb` files are committed) |
+| `qt6-graphs` (brings Quick 3D, which Qt Graphs loads) | Graphs | `business-dashboard`, `system-monitor`, `roc-and-cpp` (`import QtGraphs`). Without it their QML does not load; the other apps do not mind |
+| `qt6-multimedia` (brings ffmpeg, a GPL build) | Multimedia | `media-player`, and the QML module `RocQt.Audio`. `roc-qt host` builds that module only if Multimedia is installed (CMake says `Qt Multimedia isn't installed: no RocQt.Audio` otherwise); install the package first, or run `roc-qt host` again afterwards |
+
+Qt Serial Port is not needed: `device-configurator` and `Devices` use the Windows API directly.
+
+**4. The Roc source, for `roc glue` only.** The host's view of the platform's types, `host/src/generated/roc_platform_abi.h`,
+is committed. You only need `roc-qt glue` (and so the source) after changing a type that crosses the boundary (see
+[architecture](docs/architecture.md#regenerating-the-abi)). Then clone `roc-lang/roc` at tag `0.1.0`, the same as your `roc`,
+into `...\roc` (so that `...\roc\src\glue\src\CGlue.roc` exists), or point `ROC_QT_GLUE_SPEC` at another `CGlue.roc`.
+
+```
+git clone --branch 0.1.0 https://github.com/roc-lang/roc ..\..\roc
+```
+
+**5. The first commands**, in the clone (`roc-qt-bridge`), in a normal PowerShell or `cmd`; they find Visual Studio
+themselves:
+
+```
+roc cli/roc-qt.roc -- host                      build host.lib, the dev host roc_qt_dev.exe and RocQt.Audio with CMake and Ninja
+roc cli/roc-qt.roc -- ui-test examples/todos    check that it works: runs the app's UI tests, with no window
+roc cli/roc-qt.roc -- dev examples/todos        the app with hot reload (opens a window)
+roc cli/roc-qt.roc -- build examples/todos      build examples/todos/build/todos.exe
+roc cli/roc-qt.roc -- package examples/todos    make a folder that runs without Qt
+```
+
+The first run of `cli/roc-qt.roc` downloads basic-cli 0.28.1 from GitHub, so it needs a network connection. `host` is also
+done by the first `build`, `run` or `dev` if `host.lib` is missing; run it yourself after changes to `host/` (C++) or
+to install Qt Multimedia. Run `roc cli/roc-qt.roc -- types examples/todos` once after a clone for editors (see
+[Editor support](#editor-support)). `roc cli/roc-qt.roc -- help` lists the commands.
+
+Each example's README has a "Building from scratch" section for what that example needs beyond this.
+
+## Settings
+
+- `ROC_QT_HOME`: the `roc-qt-bridge` folder, when the CLI is not run from inside it.
+- `ROC_QT_PREFIX`: the Qt prefix (the folder with `lib\cmake\Qt6`). Default: `..\tools\qtenv\Library`.
+- `ROC_QT_GLUE_SPEC`: `CGlue.roc` for `glue`. Default: `..\..\roc\src\glue\src\CGlue.roc`.
 
 ## Usage
 
@@ -68,6 +134,7 @@ roc cli/roc-qt.roc -- package examples/todos   a folder that runs on a computer 
 roc cli/roc-qt.roc -- new examples/mine        scaffold an app
 roc cli/roc-qt.roc -- types examples/todos     describe the Roc objects to QML editors
 roc cli/roc-qt.roc -- test examples/todos      roc test
+roc cli/roc-qt.roc -- ui-test examples/todos   run the app's UI tests without a window (see below)
 roc cli/roc-qt.roc -- host [--clean]           rebuild host.lib after C++ changes
 roc cli/roc-qt.roc -- glue                     regenerate the host's ABI header after platform type changes
 ```

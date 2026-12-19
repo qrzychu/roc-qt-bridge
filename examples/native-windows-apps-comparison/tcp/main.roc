@@ -135,14 +135,12 @@ tcp_target = |{ host, port, security }| { host, port, security, connect_timeout_
 
 # ── The page's connection ──────────────────────────────────────────────
 
-connect! = |model|
-	match form_target(model) {
-		Ok(target) => {
-			Tcp.connect!(wire, page_connection, tcp_target(target))
-			{ ..no_problem(model), session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" }
-		}
-		Err(_) => model
-	}
+connect! = |model| {
+	# Nothing happens while the form doesn't say where to.
+	target = form_target(model) ?? return model
+	Tcp.connect!(wire, page_connection, tcp_target(target))
+	{ ..no_problem(model), session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" }
+}
 
 ask! = |model|
 	if Wire.valid_path(model.path) {
@@ -333,29 +331,31 @@ qt_wire = QtObject.create(wire, "/tcp")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetHost(host) => Ok(({ ..state, host }, []))
-				SetPort(port) => Ok(({ ..state, port }, []))
-				SetLocal(local) => Ok(({ ..state, local }, []))
-				SetPath(path) => Ok(({ ..state, path }, []))
+		|{ state, .. }, slot| {
+			next = match slot {
+				SetHost(host) => { ..state, host }
+				SetPort(port) => { ..state, port }
+				SetLocal(local) => { ..state, local }
+				SetPath(path) => { ..state, path }
 
-				Connect => Ok((connect!(state), []))
+				Connect => connect!(state)
 				Disconnect => {
 					Tcp.close!(page_connection)
-					Ok(({ ..no_problem(state), session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }, []))
+					{ ..no_problem(state), session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }
 				}
-				SendHead => Ok((if state.session == Connected { ask!(state) } else { state }, []))
+				SendHead => if state.session == Connected { ask!(state) } else { state }
 
-				StreamGet => Ok((stream!(state), []))
+				StreamGet => stream!(state)
 				Stop => {
 					Tcp.close!(stream_connection)
-					Ok(({ ..state, streaming: Bool.False, stream_status: "Stopped after ${count(state.stream_count, "line")}." }, []))
+					{ ..state, streaming: Bool.False, stream_status: "Stopped after ${count(state.stream_count, "line")}." }
 				}
 
-				TcpEvent({ id, answer }) => Ok((if id == page_connection { page_event!(state, answer) } else { stream_event!(state, answer) }, []))
-				DismissProblem => Ok((no_problem(state), []))
-			},
+				TcpEvent({ id, answer }) => if id == page_connection { page_event!(state, answer) } else { stream_event!(state, answer) }
+				DismissProblem => no_problem(state)
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
@@ -366,7 +366,6 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
 				},
 		)
 		.run()

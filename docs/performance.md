@@ -83,7 +83,7 @@ call in µs, medians of three runs.
 - **`QtList`**: the app as it is in the repository. A change to one row no longer grows with the list, and the list is
   changed where it is: a copy would be a block of memory of 96 KB or 960 KB, and the largest block Roc asked
   for in a change or a rename was 4 KB. In adding and removing, one call of 300 asked for a block of the list's
-  size (the list growing, and once after the first row was removed).
+  size: the list growing, and once after the first row was removed. The second is gone since (see below).
 - **`with_rows`** and **plain list prop**: the same app with a `List` in the state, the same search, and
   `List.insert` and `drop_at` for the changes. These two columns are from another run of the same day, with a
   counter of Roc's allocations in the host and more other work on the computer; in that run the `QtList` column
@@ -94,14 +94,52 @@ call in µs, medians of three runs.
   renamed contact where it is. "Change one where it is" is Qt's own `set`, which doesn't search; Roc's does.
 - A row that comes, goes or moves is drawn at the view's next frame, in both. That time is not in these numbers.
 
+**Since that table**, two things changed, and the `QtList` column for adding, removing and renaming is lower:
+
+- The host shifts its rows with one `memmove` when a row comes, goes or moves. Qt moved them one by one, which
+  was most of the host's time for such a call.
+- `QtList.remove` of the first row no longer leaves the list as a slice of its block. Roc copies such a list at
+  the next row that comes or goes, so a list that drops its oldest row for each new one copied all rows at every
+  second call.
+
+Measured again the same day, medians of three runs, another session than the table's (µs):
+
+| 10,000 contacts | `QtList` | C++ |
+| --- | --- | --- |
+| change one where it is | 23 | 6.3 |
+| add one | 97 | 77 |
+| remove one | 107 | 73 |
+| rename one, which sorts it in again | 113 | 171 |
+
+At 1,000 contacts: 22, 33, 23 and 36 against 6.3, 17, 13 and 26. The rename is faster than the C++ because the
+C++ model moves its contacts one by one, as the host did.
+
+**How even a call is.** With a list of 10,000 rows of 40 bytes, 3,000 calls of each kind, five runs (µs for the
+whole call; the median of each call over the runs, so without what other programs did to one run):
+
+| | Median | 99 of 100 calls below | Slowest |
+| --- | --- | --- | --- |
+| change a row | 11 | 14 | 167 |
+| add a row inside | 70 | 152 | 311 |
+| remove a row inside | 56 | 146 | 943 |
+| move a row | 58 | 160 | 207 |
+| add at the end | 21 | 39 | 745 |
+
+What makes a call slow, from the largest: QML's garbage collector (0.2 to 1.4 ms, about one call in 2,300 that
+changes a count shown in a binding), a row that is on screen (100 to 150 µs for its delegate), the list's block
+or the host's row array growing (once for each doubling, 80 to 190 µs in Roc at these lengths), and the list's
+log of changes dropping its older half (2 µs every 64 changes). None is a copy of the list.
+
 What is left of the difference:
 
 - **One row: about 16 µs more than C++.** About 10 µs in Roc (the message is parsed, the props are encoded in
   short twice, the row is encoded, and about 35 small blocks of memory are asked for and freed), and 7 µs in the
   host, which makes Qt values of the row.
-- **Adding, removing, moving: about twice C++ at 10,000 rows.** Both shift half the list on average. Roc
-  does it in its state, and the host does it again in its copy for the view. Roc's `insert` and `move` swap the
-  row along one place at a time, about 14 ns a place: `List.insert` would copy the list.
+- **Adding and removing: about a third more than C++ at 10,000 rows** (twice, in the table above). Both shift
+  half the list on average. Roc does it in its state, and the host does it again in its copy for the view. Roc's
+  `insert` and `move` swap the row along one place at a time, 6 ns a place for a row of 40 bytes and about 14
+  for a contact: `List.insert` would copy the list. `remove` costs about as much for each row behind the one
+  that goes.
 - **Change all: 20 to 90 times C++.** Every row is encoded and the host makes Qt values of all of them, about 2 µs
   a row. C++ keeps its own strings, says "all changed", and Qt reads the rows on screen. A `QtList` doesn't help
   here, and `map` and `replace` send all rows by design.

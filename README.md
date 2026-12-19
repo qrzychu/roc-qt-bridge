@@ -536,6 +536,9 @@ copy can go too, if the app lets it:
   where an error says which state the object keeps: `Err((state, NotFound))`.
 - `roc-qt dev` and `ui-test` build with `--opt=dev`, which copies at every change. `build`,
   `run` and `package` don't.
+- A list that is a part of another (`rows.drop_first(1)`) is copied at the first row that comes or
+  goes after `from_list` or `replace`. The list's own `remove` doesn't leave it that way, also
+  for the first row.
 
 A copy is slower but not wrong, so no test of what the app shows can find it.
 [examples/long-list](examples/long-list) has a UI test that does, by the size of the blocks of

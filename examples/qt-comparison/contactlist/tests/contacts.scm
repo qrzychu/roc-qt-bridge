@@ -40,6 +40,20 @@
     (expect-checked (button "Grant Crawford"))
     (expect-unchecked (button "Gretchen Little"))))
 
+; The list is a QtList, and a contact that is sorted in again is moved, not
+; taken out and put in: it keeps its delegate, so it is still open.
+(test "a contact that moves stays open"
+  (steps
+    (click (button "Angel Hogan"))
+    (expect-checked (button "Angel Hogan"))
+    (hold (button "Angel Hogan"))
+    (click (button "Edit..."))
+    (fill (text-field "Full Name") "Zoe Hogan")
+    (click (button "OK"))
+    (expect-visible (button "Zoe Hogan"))
+    (expect-checked (button "Zoe Hogan"))
+    (expect-unchecked (button "Felicia Patton"))))
+
 (test "hot reload keeps the contacts, and the list still follows"
   (steps
     (click (button "+"))

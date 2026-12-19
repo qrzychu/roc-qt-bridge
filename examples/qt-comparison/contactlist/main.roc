@@ -1,5 +1,6 @@
 app [main] { pf: platform "../../../platform/main.roc" }
 
+import pf.QtList
 import pf.QtObject
 import pf.QApp
 
@@ -9,7 +10,9 @@ import pf.QApp
 contacts = QtObject.address(Contacts)
 
 # The fields are the names Qt's QML uses for a row.
-# Contact : { fullName : Str, address : Str, city : Str, number : Str }
+Contact : { fullName : Str, address : Str, city : Str, number : Str }
+
+contact : Str, Str, Str, Str -> Contact
 contact = |fullName, address, city, number| { fullName, address, city, number }
 
 ## The example's own contacts, in its order.
@@ -36,34 +39,49 @@ before = |a, b|
 		([x, .. as rest_a], [y, .. as rest_b]) => if x == y { before(rest_a, rest_b) } else { x < y }
 	}
 
-## In front of the first contact that doesn't come before it.
-# insert : List(Contact), Contact -> List(Contact)
-insert = |list, new| {
-	name = new.fullName.to_utf8()
-	row = list.find_first_index(|old| !before(old.fullName.to_utf8(), name)) ?? list.len()
-	list.insert(row, new) ?? list
+## The row of the first contact that doesn't come before `name`: the list is
+## sorted, so half of what is left goes at each step.
+place : List(Contact), Str -> U64
+place = |list, name| {
+	bytes = name.to_utf8()
+	var $from = 0
+	var $to = list.len()
+	while $from < $to {
+		middle = ($from + $to) // 2
+		match list.get(middle) {
+			Ok(old) if before(old.fullName.to_utf8(), bytes) => {
+				$from = middle + 1
+			}
+			_ => {
+				$to = middle
+			}
+		}
+	}
+	$from
 }
 
+update : QtList(Contact), [Append(Str, Str, Str, Str), Remove(U64), Set(U64, Str, Str, Str, Str)] -> QtList(Contact)
 update = |list, slot|
 	match slot {
-		Append(fullName, address, city, number) => insert(list, contact(fullName, address, city, number))
-		Remove(row) => list.drop_at(row)
-		# Also sorts it in again, in case the name changed.
-		Set(row, fullName, address, city, number) =>
-			if row < list.len() {
-				insert(list.drop_at(row), contact(fullName, address, city, number))
-			} else {
-				list
-			}
+		Append(fullName, address, city, number) => list.insert(place(list.items(), fullName), contact(fullName, address, city, number))
+		Remove(row) => list.remove(row)
+		# Also sorts it in again, in case the name changed: its place among the
+		# others is one row up if it was in front of them.
+		Set(row, fullName, address, city, number) => {
+			others = place(list.items().drop_at(row), fullName)
+			list.set(row, contact(fullName, address, city, number)).move(row, others)
+		}
 	}
 
+# A `QtList` writes down what is done to it, so QML is told about just that
+# row, however long the list is. A plain `List` would do for eleven contacts.
 qt_contacts = QtObject.create(contacts, "/contacts")
 	.with_public_props(|list| { items: list })
 	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
 	QApp.new({})
-		.register(qt_contacts.init(QtSingleton(initial)))
+		.register(qt_contacts.init(QtSingleton(QtList.from_list(initial))))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|
@@ -73,11 +91,13 @@ main = |{}|
 		)
 		.run()
 
-names = |list| list.map(|c| c.fullName)
+names = |list| list.items().map(|c| c.fullName)
 
-few = initial.take_first(3)
+few = QtList.from_list(initial.take_first(3))
 
 expect names(few |> update(Append("Bob", "", "", ""))) == ["Angel Hogan", "Bob", "Felicia Patton", "Grant Crawford"]
 expect names(few |> update(Remove(1))) == ["Angel Hogan", "Grant Crawford"]
 expect names(few |> update(Set(0, "Zoe", "", "", ""))) == ["Felicia Patton", "Grant Crawford", "Zoe"]
-expect (few |> update(Set(9, "Zoe", "", "", ""))) == few
+expect names(few |> update(Set(1, "Abe", "", "", ""))) == ["Abe", "Angel Hogan", "Grant Crawford"]
+expect names(few |> update(Set(1, "Fay", "", "", ""))) == ["Angel Hogan", "Fay", "Grant Crawford"]
+expect (few |> update(Set(9, "Zoe", "", "", ""))).version() == 0

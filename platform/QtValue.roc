@@ -19,6 +19,8 @@
 ## | Tag    | a tag                      | `text` name, `int` payload count; payloads follow |
 ## | End    | closes a List or Record    |                           |
 ## | Splice | rows of a list prop change | `int`: the first row; see `splices` |
+## | Move   | a row of a list prop moves | `int`: the row; an `Int` follows, the row it becomes |
+## | Log    | a `QtList` in short; never leaves Roc | `int`: its version; an `Int` follows; see `Format` |
 ##
 ## A node is `{ kind : U8, text : Str, int : I64 }`, 40 bytes in C. Floats
 ## travel as bits so that encoded values compare with `==`, which is how the
@@ -65,6 +67,12 @@ QtValue := [].{
 
 	kind_splice : U8
 	kind_splice = 10
+
+	kind_move : U8
+	kind_move = 11
+
+	kind_log : U8
+	kind_log = 12
 
 	node : U8, Str, I64 -> Node
 	node = |kind, text, payload| { kind, text, int: payload }
@@ -117,6 +125,16 @@ QtValue := [].{
 
 	encode : a -> List(Node) where [a.QtValue.Encodable([])]
 	encode = |value| QtValue.encode_into([], value)
+
+	## The same in another format: what a `QtList` in the props becomes depends on
+	## it, see `Format`.
+	encode_with : Format, a -> List(Node) where [a.QtValue.Encodable([])]
+	encode_with = |format, value| {
+		Shape : a
+		encode_shape = Shape.encoder_for(format)
+		Ok(encoded) = encode_shape(value, [])
+		encoded
+	}
 
 	## Append the nodes of `value` to `nodes`; signals are encoded one after
 	## another into a single list this way.
@@ -286,7 +304,10 @@ QtValue := [].{
 				match old_layout.get(index) {
 					Err(OutOfBounds) => changes
 					Ok(old) =>
-						if !old.rows.is_empty() and !new.rows.is_empty() {
+						if QtValue.kind_at(after, new.start) == QtValue.kind_log {
+							# A `QtList`: its changes come from the list itself, see `asked`.
+							changes
+						} else if !old.rows.is_empty() and !new.rows.is_empty() {
 							QtValue.splices(old.rows.len() - 1, new.rows.len() - 1, |i, j, count| QtValue.same_rows(before, old.rows, i, after, new.rows, j, count)).fold(
 								changes,
 								|so_far, splice| {
@@ -322,8 +343,62 @@ QtValue := [].{
 	all_fields = |first, nodes, fields|
 		fields.fold_with_index(
 			[],
-			|changes, value, index| changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(nodes, { start: value.start, len: value.len }),
+			|changes, value, index|
+				if QtValue.kind_at(nodes, value.start) == QtValue.kind_log {
+					changes
+				} else {
+					changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(nodes, { start: value.start, len: value.len })
+				},
 		)
+
+	## A `QtList` prop whose changes are wanted: its name, its index among all
+	## props, and the version and stamp of the list the host has. A version no
+	## list has asks for all rows.
+	Asked : { name : Str, index : U64, version : U64, stamp : U64 }
+
+	## The `QtList` props of `after` (encoded in short, see `Format`) that are not
+	## the list they were in `before`. `first` is the index of the first field.
+	asked : U64, List(Node), Layout, List(Node), Layout -> List(Asked)
+	asked = |first, before, old_layout, after, new_layout|
+		new_layout.fold_with_index(
+			[],
+			|wanted, new, index|
+				match (after.get(new.start), after.get(new.start + 1), after.get(new.start - 1)) {
+					(Ok(log), Ok(stamp), Ok(name)) if log.kind == QtValue.kind_log => {
+						old = old_layout.get(index) ?? { start: 0, len: 0, rows: [] }
+						match (before.get(old.start), before.get(old.start + 1)) {
+							(Ok(old_log), Ok(old_stamp)) if old_log.kind == QtValue.kind_log and old_layout.len() == new_layout.len() =>
+								if old_log.int == log.int and old_stamp.int == stamp.int {
+									wanted
+								} else {
+									wanted.append({ name: name.text, index: first + index, version: old_log.int.to_u64_wrap(), stamp: old_stamp.int.to_u64_wrap() })
+								}
+							_ => wanted.append({ name: name.text, index: first + index, version: U64.highest, stamp: 0 })
+						}
+					}
+					_ => wanted
+				},
+		)
+
+	## Whether any prop is a `QtList` in short.
+	has_logs : List(Node), Layout -> Bool
+	has_logs = |nodes, fields| fields.any(|value| QtValue.kind_at(nodes, value.start) == QtValue.kind_log)
+
+	## `changes` and then what the asked lists wrote into `more`: the props encoded
+	## with `Format.Since(wanted)`, where each of those lists is a list of its
+	## changes, ready for the host.
+	with_asked : List(Node), U64, List(Asked), List(Node) -> List(Node)
+	with_asked = |changes, first, wanted, more| {
+		fields = QtValue.layout(more)
+		wanted.fold(
+			changes,
+			|so_far, ask|
+				match fields.get(ask.index - first) {
+					Ok(value) if value.len >= 2 => so_far.append_sublist(more, { start: value.start + 1, len: value.len - 2 })
+					_ => so_far
+				},
+		)
+	}
 
 	## JSON-like text for one value, for logs, error messages and tests only:
 	## nothing on the normal path renders.
@@ -418,7 +493,8 @@ QtValue := [].{
 						}
 					} else if n.kind == QtValue.kind_tag and n.int > 0 {
 						$left = $left + n.int - 1
-					} else {
+					} else if n.kind != QtValue.kind_log {
+						# A log is two nodes: one more follows it.
 						$left = $left - 1
 					}
 				}
@@ -491,9 +567,33 @@ QtValue := [].{
 		}
 	}
 
-	Format := [Default].{
+	## `Default` is every value in full. The others differ from it only in what
+	## a `QtList` becomes (`QtList.encoder_for`). `Snapshot` is for the state
+	## that goes through a hot reload: the list's threshold comes with its rows.
+	## The other two are for props:
+	##
+	## - `Brief`: a `Log` node with its version and an `Int` with its stamp, so
+	##   that a list of any length is two nodes to make and to compare
+	## - `Since(asked)`: for a list that was asked for, a list of its changes
+	##   since the version asked for, ready for the host; `Brief` for the others
+	Format := [Default, Brief, Since(List(QtValue.Asked)), Snapshot].{
 		rename_field : Format, Str -> Str
 		rename_field = |_, name| name
+
+		## For modules that have a format and want to know which one it is.
+		mode : Format -> [Default, Brief, Since(List(QtValue.Asked)), Snapshot]
+		mode = |format|
+			match format {
+				Default => Default
+				Brief => Brief
+				Since(wanted) => Since(wanted)
+				Snapshot => Snapshot
+			}
+
+		## The field of a record that starts the nodes is a prop: `int` is 1 for
+		## it and 0 for fields further in. A `QtList` reads this.
+		prop_field : Str -> QtValue.Node
+		prop_field = |name| QtValue.node(QtValue.kind_field, name, 1)
 
 		encode_str : Str, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
 		encode_str = |value, nodes| Ok(nodes.append(QtValue.str(value)))
@@ -550,9 +650,10 @@ QtValue := [].{
 
 		encode_record : List(QtValue.Node), U64, (List(QtValue.Node), (List(QtValue.Node), Str, (List(QtValue.Node) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)
 		encode_record = |nodes, _, write_fields| {
+			outer = nodes.is_empty()
 			written = write_fields(
 				nodes.append(QtValue.record_start),
-				|fields, name, write_value| write_value(fields.append(QtValue.field(name))),
+				|fields, name, write_value| write_value(fields.append(if outer { Format.prop_field(name) } else { QtValue.field(name) })),
 			)?
 			Ok(written.append(QtValue.end))
 		}

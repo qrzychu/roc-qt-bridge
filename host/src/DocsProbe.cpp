@@ -211,7 +211,8 @@ QJsonObject toJson(const Type &type, const Declarations &declarations, const QSt
             {"U8", "int"},     {"I8", "int"},     {"U16", "int"}, {"I16", "int"},   {"U32", "int"},
             {"I32", "int"},    {"U64", "int"},    {"I64", "int"}, {"U128", "int"},  {"I128", "int"},
             {"F32", "float"},  {"F64", "float"},  {"Dec", "float"}, {"Bool", "bool"}, {"Str", "str"}};
-        if (type.name == "List" && type.args.size() == 1)
+        // A `QtList` is a list to QML.
+        if ((type.name == "List" || type.name.section('.', -1) == "QtList") && type.args.size() == 1)
             return {{"k", "list"}, {"of", toJson(type.args[0], declarations, {}, depth + 1)}};
         if (!type.args.isEmpty())
             return other;

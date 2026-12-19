@@ -96,6 +96,10 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
         splice(nodes, pos);
         return;
     }
+    if (pos < nodes.count && nodes[pos].kind == qtvalue::Move) {
+        move(nodes, pos);
+        return;
+    }
     if (pos >= nodes.count || nodes[pos].kind != qtvalue::List) {
         qWarning("roc-qt: list prop isn't a list");
         pos = qtvalue::skip(nodes, pos);
@@ -135,6 +139,28 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
         ++suffix;
 
     replaceRows(prefix, oldCount - prefix - suffix, nodes, spans.data() + prefix, newCount - prefix - suffix);
+}
+
+// `Move row`, `Int` the row it becomes.
+void RocListModel::move(const qtvalue::Nodes &nodes, size_t &pos)
+{
+    const qint64 from = nodes[pos].int_field;
+    const qint64 to = pos + 1 < nodes.count && nodes[pos + 1].kind == qtvalue::Int ? nodes[pos + 1].int_field : -1;
+    pos += 2;
+    if (from < 0 || to < 0 || from >= count() || to >= count()) {
+        qWarning("roc-qt: a move of a row doesn't fit the list");
+        pos = nodes.count;
+        return;
+    }
+    if (from == to)
+        return;
+    // Qt names the row the moved one ends up in front of, counted before the move.
+    if (!beginMoveRows(QModelIndex(), static_cast<int>(from), static_cast<int>(from), QModelIndex(),
+                       static_cast<int>(to > from ? to + 1 : to)))
+        return;
+    m_rows.move(from, to);
+    endMoveRows();
+    Q_EMIT valuesChanged();
 }
 
 // `Splice first`, `Int removed`, `List row... End`.

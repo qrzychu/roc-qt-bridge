@@ -406,8 +406,7 @@ QtObject(state, props, msg, signal, err) := {
 	## value given to `filter_with` or `sort_with` is another one, all rows are
 	## filtered and sorted again first.
 	##
-	## Use it after `with_public_props`, with `with_owned_slots` or handlers that
-	## can't fail, and more than once for several views.
+	## Use it after `with_public_props`, and more than once for several views.
 	with_view : QtObject(state, props, msg, signal, err), (state -> QtCache.View(key, row, out, on)), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err)
 		where [props.QtValue.Encodable([]), on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
 	with_view = |builder, make, wrap| {
@@ -501,34 +500,6 @@ QtObject(state, props, msg, signal, err) := {
 						Err(e) => Err((before, e))
 					}
 				}
-				Err(_) => Err((ctx.state, BadMessage(QtValue.render(nodes))))
-			}
-		}
-
-		{ ..builder, run!: run! }
-	}
-
-	## `with_slots` for a state with long lists. Nothing but the handler holds the
-	## state during a call, so `List.set`, `append` and the like change a list
-	## where it is instead of a copy of it:
-	##
-	##     .with_owned_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
-	##
-	## The platform has no other state to go back to, so an error comes with the
-	## state the object is to have: `Err((state, NotFound))`.
-	##
-	## Whatever else holds the list makes the change a copy again: `with_rows`
-	## and `with_computed` with that list do, as they keep it to compare the next
-	## one with.
-	with_owned_slots :
-		QtObject(state, props, msg, signal, [BadMessage(Str), ..err]), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, msg => Try((state, List(signal)), (state, [BadMessage(Str), ..err]))) -> QtObject(state, props, msg, signal, [BadMessage(Str), ..err])
-			where [msg.QtValue.Parseable]
-	with_owned_slots = |builder, handler| {
-		run! = |ctx, nodes| {
-			parsed : Try(msg, [InvalidQtValue])
-			parsed = QtValue.parse(nodes)
-			match parsed {
-				Ok(message) => handler(ctx, message)
 				Err(_) => Err((ctx.state, BadMessage(QtValue.render(nodes))))
 			}
 		}
@@ -829,7 +800,7 @@ expect (test_listed(test_model).next)({ ..test_model, draft: "" }, 0).changes.is
 expect (test_listed(test_model).next)({ ..test_model, draft: "x" }, 0).changes == [QtValue.node(QtValue.kind_field, "", 0), QtValue.str("x")]
 
 expect {
-	next = (test_listed(test_model).next)({ draft: "x", names: test_model.names.move(2, 0).set(1, "A") }, 3)
+	next = (test_listed(test_model).next)({ draft: "x", names: (test_model.names.move(2, 0) ?? test_model.names).set(1, "A") ?? test_model.names }, 3)
 	next.changes
 	== [
 		QtValue.node(QtValue.kind_field, "", 3),

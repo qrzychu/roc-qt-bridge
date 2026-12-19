@@ -57,13 +57,13 @@
     (expect-checked (button "Row 35: 0"))
     (expect-unchecked (button "Row 1: 0"))))
 
-(test "after an error QML shows the state the object kept"
+(test "after an error the object keeps the state it had, and QML shows it"
   (steps
     (click (button "Bump and fail"))
-    (expect-visible (button "Row 0: 1"))
-    (click (button "Discard second"))
+    (expect-visible (button "Row 0: 0"))
+    (click (button "Bump row 99"))
     (click (button "Bump first"))
-    (expect-visible (button "Row 0: 2"))
+    (expect-visible (button "Row 0: 1"))
     (expect-visible (text "5 rows"))
     (expect-list-rows (list-view "Rows") "Row 0" "Row 1" "Row 2" "Row 3" "Row 4")
     (click (button "Remove second"))

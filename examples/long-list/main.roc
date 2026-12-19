@@ -14,7 +14,7 @@ Row : { id : U64, title : Str, score : I64 }
 
 Model : { rows : QtList(Row), made : U64 }
 
-Slot : [Bump(U64), Add, Remove(U64), Down(U64), Shift(U64), Fill(U64), BumpAndFail(U64), Discard(U64), Insert(Str), Rename(U64, Str)]
+Slot : [Bump(U64), Add, Remove(U64), Down(U64), Shift(U64), Fill(U64), BumpAndFail(U64), Insert(Str), Rename(U64, Str)]
 
 row : U64 -> Row
 row = |id| { id, title: "Row ${id.to_str()}", score: 0 }
@@ -42,8 +42,9 @@ before = |a, b|
 
 ## The row of the first one whose title doesn't come before `title`, not
 ## counting row `skip`, in rows that are in the order of their titles: half of
-## what is left goes at each step, so 10,000 rows take 14 steps.
-place : List(Row), Str, U64 -> U64
+## what is left goes at each step, so 10,000 rows take 14 steps. It reads single
+## rows with `get`: `items` would make a new list of all of them.
+place : QtList(Row), Str, U64 -> U64
 place = |rows, title, skip| {
 	bytes = title.to_utf8()
 	var $from = 0
@@ -73,59 +74,56 @@ bump = |old| { ..old, score: old.score + 1 }
 initial : Model
 initial = { rows: QtList.from_list(numbered(5)).change_threshold_for_full_reset(8), made: 5 }
 
-## A pure function: a `QtList` needs no handler to be changed.
-update : Model, Slot -> Model
+## A pure function: a `QtList` needs no handler to be changed. As with `List`,
+## a row that isn't there is `Err(OutOfBounds)`, and `?` passes it on.
 update = |model, slot| {
 	{ rows, made } = model
 	match slot {
-		Bump(at) => { made, rows: rows.update(at, bump) }
-		BumpAndFail(at) => { made, rows: rows.update(at, bump) }
-		Add => { made: made + 1, rows: rows.prepend(row(made)) }
-		Remove(at) => { made, rows: rows.remove(at) }
-		Discard(at) => { made, rows: rows.remove(at) }
+		Bump(at) => Ok({ made, rows: rows.update(at, bump)? })
+		BumpAndFail(at) => Ok({ made, rows: rows.update(at, bump)? })
+		Add => Ok({ made: made + 1, rows: rows.prepend(row(made)) })
+		Remove(at) => Ok({ made, rows: rows.remove(at) })
 		# A move: the row keeps its delegate in QML.
-		Down(at) => { made, rows: rows.move(at, at + 1) }
+		Down(at) => Ok({ made, rows: rows.move(at, at + 1)? })
 		# The first row becomes the fourth, `times` times in one call.
 		Shift(times) => {
 			var $rows = rows
 			var $done = 0
 			while $done < times {
-				$rows = $rows.move(0, 3)
+				$rows = $rows.move(0, 3)?
 				$done = $done + 1
 			}
-			{ made, rows: $rows }
+			Ok({ made, rows: $rows })
 		}
-		Fill(count) => { made: count, rows: rows.replace(numbered(count)) }
+		Fill(count) => Ok({ made: count, rows: rows.replace(numbered(count)) })
 		# A list kept in order: the rows start in the order of their titles, and
 		# these two keep them so. A new row goes where its title belongs.
-		Insert(title) => { made: made + 1, rows: rows.insert(place(rows.items(), title, none), { id: made, title, score: 0 }) }
+		Insert(title) => Ok({ made: made + 1, rows: rows.insert(place(rows, title, none), { id: made, title, score: 0 })? })
 		# A row with a new title moves to where that belongs, and keeps its
 		# delegate. The place is looked up first: reading the list after a change
 		# to it has begun would make the change a copy of the list.
 		Rename(at, title) => {
-			to = place(rows.items(), title, at)
-			{ made, rows: rows.update(at, |old| { ..old, title }).move(at, to) }
+			to = place(rows, title, at)
+			Ok({ made, rows: rows.update(at, |old| { ..old, title })?.move(at, to)? })
 		}
 	}
 }
 
-# `with_owned_slots`: nothing but the handler holds the state, so the list is
-# changed where it is, also though this handler can fail. An error says which
-# state the object keeps.
+# A handler that can fail: after an error the object keeps the state it had
+# before the call. The platform keeps that state while the handler runs, so a
+# change copies one block of the list's rows (at most 256), not all of them.
 qt_long = QtObject.create(long, "/long")
 	.with_public_props(|model| { items: model.rows, count: model.rows.len() })
-	.with_owned_slots(
+	.with_slots(
 		|{ state, .. }, slot|
 			match slot {
-				# The state that comes with the error has the change, so QML shows it.
-				BumpAndFail(_) => Err((update(state, slot), Failed))
-				# The old state comes with the error: the change is thrown away,
-				# and QML never hears of it.
-				Discard(_) => {
-					_changed = update(state, slot)
-					Err((state, Failed))
+				# The change is made and then the handler fails: it is thrown
+				# away, and QML never hears of it.
+				BumpAndFail(_) => {
+					_changed = update(state, slot)?
+					Err(Failed)
 				}
-				_ => Ok((update(state, slot), []))
+				_ => Ok((update(state, slot)?, []))
 			},
 	)
 
@@ -137,23 +135,34 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					Failed => logger.log_error!("a slot failed, as it was asked to")
+					OutOfBounds => logger.log_error!("no such row")
 					BadMessage(text) => logger.log_error!("bad message ${text}")
 				},
 		)
 		.run()
 
+## The state after these slots, as the object has it: one that fails changes
+## nothing.
+after : List(Slot) -> Model
+after = |slots| slots.fold(initial, |model, slot| update(model, slot) ?? model)
+
 ids = |model| model.rows.items().map(|r| r.id)
 
-expect ids(initial |> update(Add) |> update(Remove(1)) |> update(Down(0))) == [1, 5, 2, 3, 4]
-expect ids(initial |> update(Shift(9))) == [1, 2, 3, 0, 4]
-expect (initial |> update(Bump(2))).rows.get(2) == Ok({ id: 2, title: "Row 2", score: 1 })
-expect (initial |> update(Fill(1000))).rows.len() == 1000
+expect ids(after([Add, Remove(1), Down(0)])) == [1, 5, 2, 3, 4]
+expect ids(after([Shift(9)])) == [1, 2, 3, 0, 4]
+expect after([Bump(2)]).rows.get(2) == Ok({ id: 2, title: "Row 2", score: 1 })
+expect after([Fill(1000)]).rows.len() == 1000
 
 titles = |model| model.rows.items().map(|r| r.title)
 
-expect titles(initial |> update(Insert("Row 25"))) == ["Row 0", "Row 1", "Row 2", "Row 25", "Row 3", "Row 4"]
-expect titles(initial |> update(Insert("A"))) == ["A", "Row 0", "Row 1", "Row 2", "Row 3", "Row 4"]
-expect titles(initial |> update(Rename(0, "Row 35"))) == ["Row 1", "Row 2", "Row 3", "Row 35", "Row 4"]
-expect titles(initial |> update(Rename(4, "Row 00"))) == ["Row 0", "Row 00", "Row 1", "Row 2", "Row 3"]
-expect titles(initial |> update(Rename(2, "Row 2b"))) == ["Row 0", "Row 1", "Row 2b", "Row 3", "Row 4"]
-expect titles(initial |> update(Rename(9, "Zoe"))) == titles(initial)
+expect titles(after([Insert("Row 25")])) == ["Row 0", "Row 1", "Row 2", "Row 25", "Row 3", "Row 4"]
+expect titles(after([Insert("A")])) == ["A", "Row 0", "Row 1", "Row 2", "Row 3", "Row 4"]
+expect titles(after([Rename(0, "Row 35")])) == ["Row 1", "Row 2", "Row 3", "Row 35", "Row 4"]
+expect titles(after([Rename(4, "Row 00")])) == ["Row 0", "Row 00", "Row 1", "Row 2", "Row 3"]
+expect titles(after([Rename(2, "Row 2b")])) == ["Row 0", "Row 1", "Row 2b", "Row 3", "Row 4"]
+
+# A row that isn't there is an error, as with `List`.
+expect update(initial, Rename(9, "Zoe")).is_err()
+expect update(initial, Bump(5)).is_err()
+expect update(initial, Down(4)).is_err()
+expect !update(initial, Down(3)).is_err()

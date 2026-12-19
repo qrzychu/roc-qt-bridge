@@ -43,7 +43,8 @@ import QtValue
 ##   in its place use `load`, not a new `from_list`: a view can only tell two
 ##   caches apart by their history.
 ## - For a change in place, nothing else may hold the cache while the handler
-##   runs: see `QtObject.with_owned_slots` for handlers that can fail.
+##   runs, as in a handler that can't fail. With one that can, the platform
+##   keeps the old state for the error.
 ## - A `QtList` is the type for a list whose order the app decides.
 QtCache(key, row) := {
 	# A row keeps its slot for as long as it is in the cache, and a view names

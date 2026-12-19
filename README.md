@@ -482,15 +482,15 @@ initial = { contacts: QtList.from_list([]), draft: "" }
 
 update = |model, slot|
 	match slot {
-		Rename(row, name) => { ..model, contacts: model.contacts.update(row, |c| { ..c, name }) }
-		Add(contact) => { ..model, contacts: model.contacts.append(contact) }
-		Remove(row) => { ..model, contacts: model.contacts.remove(row) }
-		ToTop(row) => { ..model, contacts: model.contacts.move(row, 0) }
+		Rename(row, name) => Ok({ ..model, contacts: model.contacts.update(row, |c| { ..c, name })? })
+		Add(contact) => Ok({ ..model, contacts: model.contacts.append(contact) })
+		Remove(row) => Ok({ ..model, contacts: model.contacts.remove(row) })
+		ToTop(row) => Ok({ ..model, contacts: model.contacts.move(row, 0)? })
 	}
 
 qt_contacts = QtObject.create(contacts, "/contacts")
 	.with_public_props(|model| { items: model.contacts, draft: model.draft })
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot)?, [])))
 ```
 
 In QML `items` is a list model like any other list prop, with the same row type.
@@ -504,8 +504,9 @@ In QML `items` is a list model like any other list prop, with the same row type.
 | `replace(rows)`, `map(function)` | all rows are sent |
 | `items`, `get`, `len`, `is_empty`, `find_first_index`, `fold` | reading |
 
-A row that isn't there changes nothing: `set`, `update`, `remove` and `move` return the
-list as it was, and `insert` past the end appends.
+As with `List`, a row that isn't there is `Err(OutOfBounds)` from `set`, `update`, `insert`
+(the length itself appends) and `move`, so `?` works. `remove` changes nothing then, like
+`List.drop_at`.
 
 - **The functions are pure.** They work in any helper and in `roc test`, not only in a handler.
 - **Nothing has to be cleared.** Each change gives the list a new version. The platform keeps the
@@ -533,14 +534,15 @@ list as it was, and `insert` past the end appends.
   across a reload.
 
 **Changing the list where it is.** Roc changes a list in place when nothing else holds it, and
-copies it otherwise. With a `QtList` the platform holds nothing while a handler runs, so the
-copy can go too, if the app lets it:
+copies it otherwise. A `QtList` keeps its rows in blocks of at most 256, so when something does
+hold it, a change copies one block and the list of blocks, not all rows:
 
-- Read first, then change. `list.set(row, value).move(row, place(list.items()))` copies the list,
-  because `list` is still needed after `set` began. Look the place up before.
 - A `with_slots` handler that can return `Err` makes the platform keep the old state to go back
-  to, and that is a second holder. Either it can only return `Ok`, or use `with_owned_slots`,
-  where an error says which state the object keeps: `Err((state, NotFound))`.
+  to after an error. That costs one block per change: 9 µs instead of 112 at 10,000 rows, 20
+  instead of 4,466 at 100,000. A handler that can't fail costs nothing extra.
+- Read first, then change. `list.set(row, value).move(row, place(list.items()))` copies a
+  block, because `list` is still needed after `set` began; `items` also makes a new list of all
+  rows. Look the place up before, with `get`.
 - `roc-qt dev` and `ui-test` build with `--opt=dev`, which copies at every change. `build`,
   `run` and `package` don't.
 - A list that is a part of another (`rows.drop_first(1)`) is copied at the first row that comes or
@@ -589,7 +591,7 @@ qt_people = QtObject.create(people, "/people")
 				.map(|p| { id: p.id, name: p.name, age: p.age }),
 		|rows, info| { rows, total: info.total, page: info.page, pages: info.pages },
 	)
-	.with_owned_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 ```
 
 In QML `People.rows` is a list model with the 50 rows of the page, and `total`, `page` and
@@ -639,7 +641,7 @@ first when it matters.
   let the delegate compare (`highlighted: id === People.selected`). It then stays with its row
   through sorting, filtering and paging.
 - **Hot reload** keeps the rows, their keys and the threshold. The view is worked out again.
-- **In place**, as for a `QtList`: `with_owned_slots` or a handler that can't fail, and an
+- **In place**, as for a `QtList`: a handler that can't fail, and an
   optimised build. Neither the cache nor the view's order is copied at a change;
   [examples/data-grid](examples/data-grid) has the test for it.
 

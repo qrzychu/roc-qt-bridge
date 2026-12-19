@@ -159,7 +159,7 @@ sort_key = |p, column|
 matches : Person, Str -> Bool
 matches = |p, text| text.is_empty() or p.name.with_ascii_lowercased().contains(text) or p.city.with_ascii_lowercased().contains(text)
 
-# `with_owned_slots`: nothing but the handler holds the state, so the cache is
+# The handler can't fail, so nothing but it holds the state, and the cache is
 # changed where it is. The view names what the filter and the order depend on
 # (`filter_with`, `sort_with`): when one of those is another value, all rows
 # are filtered and sorted again. Any other call costs what it changes.
@@ -186,7 +186,7 @@ qt_people = QtObject.create(people_object, "/people")
 				.map(|p| p),
 		|rows, info| { rows, total: info.total, page: info.page, pages: info.pages },
 	)
-	.with_owned_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
 	QApp.new({})

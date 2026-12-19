@@ -19,25 +19,28 @@ Model : { rows : QtList(Row), made : U64 }
 The changes are pure functions on the list, in a pure `update`:
 
 ```roc
-Bump(at) => { made, rows: rows.update(at, bump) }
-Add => { made: made + 1, rows: rows.prepend(row(made)) }
-Remove(at) => { made, rows: rows.remove(at) }
-Down(at) => { made, rows: rows.move(at, at + 1) }
+Bump(at) => Ok({ made, rows: rows.update(at, bump)? })
+Add => Ok({ made: made + 1, rows: rows.prepend(row(made)) })
+Remove(at) => Ok({ made, rows: rows.remove(at) })
+Down(at) => Ok({ made, rows: rows.move(at, at + 1)? })
 ```
+
+As with `List`, a row that isn't there is an error, which `?` passes on; the handler is a plain
+`with_slots`, and after an error the object keeps the state it had.
 
 **A list kept in order.** The rows start in the order of their titles. "Insert Row 25" puts a new
 row where its title belongs, and "Rename first to Row 35" gives the first row a new title and
-moves it there. The place is found by halving (`place`), 14 steps for 10,000 rows, and looked up
-before the list is changed:
+moves it there. The place is found by halving (`place`), 14 steps for 10,000 rows, reading
+single rows with `get`, and looked up before the list is changed:
 
 ```roc
 Rename(at, title) => {
-    to = place(rows.items(), title, at)
-    { made, rows: rows.update(at, |old| { ..old, title }).move(at, to) }
+    to = place(rows, title, at)
+    Ok({ made, rows: rows.update(at, |old| { ..old, title })?.move(at, to)? })
 }
 ```
 
-Reading the list after a change to it has begun would make the change a copy of the list. For a
+Reading the list after a change to it has begun would make the change copy a block of rows. For a
 table that the user sorts and searches, see [data-grid](../data-grid): a `QtCache` keeps the order itself.
 
 Each row in the window is a button that can be pressed in. That is the delegate's own state, so

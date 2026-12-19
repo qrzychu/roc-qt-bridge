@@ -65,10 +65,6 @@ QVariant read(const Nodes &nodes, size_t &pos);
 // Position after the value at `pos`.
 size_t skip(const Nodes &nodes, size_t pos);
 
-// A 64-bit hash of the nodes in [begin, end), for diffing list rows without
-// converting them.
-quint64 hash(const Nodes &nodes, size_t begin, size_t end);
-
 // The fields of the record at `pos`, in order (initial props).
 QList<QPair<QString, QVariant>> readRecord(const Nodes &nodes, size_t &pos);
 
@@ -102,5 +98,46 @@ RocList toRoc(const std::vector<OwnedNode> &nodes);
 
 // Drop one reference to a node list (and its strings when it's the last).
 void release(const RocList &nodes);
+
+// A value copied out of Roc's nodes into bytes the host owns, to be made a Qt
+// value later, or never: a list model keeps its rows this way and converts a
+// row when QML asks for it (RocListModel.h). Nothing in the bytes points into
+// Roc's memory, so they outlive the call, the node list and the app's DLL.
+//
+// Equal values give equal bytes.
+class Packer
+{
+public:
+    // Appends to `out`, which has its final size when the packer is gone.
+    explicit Packer(QByteArray &out);
+    ~Packer();
+
+    // Appends the value at `pos` and moves `pos` past it. With `asRow`, a
+    // record is kept without its field names (the row type of the list has
+    // them), and `packedField` reads one of its values without the others.
+    void value(const Nodes &nodes, size_t &pos, bool asRow);
+    // The bytes in `out` so far.
+    qsizetype size() const { return m_at - m_begin; }
+
+private:
+    void room(size_t bytes);
+    void byte(uint8_t value);
+    void number(int64_t value);
+    void length(size_t value);
+    void text(const RocStr &str);
+    void any(const Nodes &nodes, size_t &pos);
+
+    QByteArray &m_out;
+    char *m_begin = nullptr, *m_at = nullptr, *m_end = nullptr;
+};
+
+// What `read` would have made of the nodes. A record packed as a row comes
+// back as the list of its values.
+QVariant unpack(QByteArrayView packed);
+bool isPackedRow(QByteArrayView packed);
+// The value of field `index` of a record packed as a row; nothing if it has
+// no such field.
+QVariant packedField(QByteArrayView packed, int index);
+QVariantList packedFields(QByteArrayView packed);
 
 } // namespace qtvalue

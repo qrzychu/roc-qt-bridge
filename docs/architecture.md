@@ -5,7 +5,8 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved
+   RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved,
+                  and makes Qt values of the rows QML reads
    Host           objects ↔ entity index, invoke, post queue, reload
    QtValue        nodes ↔ Qt values (in place, no JSON)
    runtime.cpp    roc_alloc & co, hosted functions (Host.post!, SQLite, ...)
@@ -50,6 +51,14 @@
    which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just
    them, so the other delegates and the view's position stay. The host then
    emits `<field>Changed()` and the signals, in order.
+
+The model does not make Qt values of the rows it gets. It copies each row out
+of the nodes into a few bytes of its own (`qtvalue::Packer`: the values
+without the field names, texts as UTF-8) and converts when QML asks: one field
+for a role, straight from the bytes; the whole row for `modelData`, `get(i)`
+and `values`, once, kept until the row changes. A view asks for the rows it
+shows, so when all 10,000 rows of a list change, about 20 become Qt values.
+The bytes point nowhere, so they need nothing at a hot reload.
 
 Roc compares the rows after encoding them (`with_public_props`,
 `with_computed`), which takes time for every row of the list, or before, with
@@ -110,7 +119,8 @@ shows what it wrote, and the bindings have to read Roc's value again.
 - Hosted functions own their arguments. `Host.post!` keeps the message list
   as is and hands it back to Roc later.
 - The host reads Roc strings and node lists in place. It copies only into Qt
-  values, and into `OwnedNode` snapshots across a reload.
+  values, into the bytes a list model keeps of each row, and into `OwnedNode`
+  snapshots across a reload.
 
 ## Regenerating the ABI
 

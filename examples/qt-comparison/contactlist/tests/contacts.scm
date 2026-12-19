@@ -71,3 +71,18 @@
     (click (button "Remove"))
     (expect-absent (button "Felicia Patton!"))
     (expect-visible (button "Bob Ross!"))))
+
+; The list model keeps a row as bytes and makes a Qt value of it when QML asks.
+; Stephanie's row is not sent again after this reload (only Angel's differs),
+; so "Edit..." reads what the model took from the old code, after that code
+; was unloaded. Her address is a text of 26 bytes written in main.roc: Roc
+; keeps such a text in the app's DLL, not in a block of its own.
+(test "a row taken before a hot reload is read after it"
+  (steps
+    (edit-file "main.roc" "{ items: list }" "{ items: list.map(|c| if c.fullName == \"Angel Hogan\" { { ..c, fullName: \"Angel Hogan!\" } } else { c }) }")
+    (expect-visible (button "Angel Hogan!"))
+    (hold (button "Stephanie Moss"))
+    (click (button "Edit..."))
+    (expect-text (text-field "Full Name") "Stephanie Moss")
+    (expect-text (text-field "Address") "Piazza Trieste e Trento 77")
+    (expect-text (text-field "City") "Roata Chiusani")))

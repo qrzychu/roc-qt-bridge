@@ -2,7 +2,7 @@ platform ""
 	requires {
 		main : {} -> { qml : Str, entities : List(Entity) }
 	}
-	exposes [Clipboard, Devices, Drawing, Entity, Files, Host, Http, Logger, Motion, Pty, QApp, QtCache, QtList, QtObject, QtValue, QtView, SQLite, Service, Slots, Taskbar, Tcp, Telemetry, WindowFrame]
+	exposes [Clipboard, Devices, Drawing, Entity, Files, Host, Http, Logger, Motion, Pty, QApp, QtCache, QtList, QtObject, QtValue, QtView, SQLite, Service, Slots, Taskbar, Tcp, Telemetry, Token, WindowFrame]
 	packages {}
 	provides {
 		"roc_qt_describe": describe_for_host,
@@ -25,6 +25,8 @@ platform ""
 		"roc_qt_service_start": Service.start_host!,
 		"roc_qt_service_tell": Service.tell!,
 		"roc_qt_service_stop": Service.stop!,
+		"roc_qt_host_token": Host.token!,
+		"roc_qt_host_token_stat": Host.token_stat!,
 	}
 	## x64win only: `roc-qt host` builds `host.lib` with MSVC + Qt and
 	## copies the import libraries below into `targets/x64win`. The host is
@@ -108,6 +110,7 @@ import Drawing
 import WindowFrame
 import Motion
 import Taskbar
+import Token
 import SQLite
 import Bridge
 

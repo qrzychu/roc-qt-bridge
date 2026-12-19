@@ -16,13 +16,55 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <vector>
 
 #include <QByteArray>
 #include <QString>
 
 #include "generated/roc_platform_abi.h"
 
+// EXPERIMENT (tokens-research): not in the generated header.
+extern "C" RocStr roc_qt_host_token(uint64_t kind, uint64_t id);
+extern "C" uint64_t roc_qt_host_token_stat(uint64_t which);
+
 namespace roc {
+
+// EXPERIMENT (tokens-research, ideas/tokens.md): blocks the host gives to Roc
+// inside a `Token` and hears the freeing of. Several blocks can stand for one
+// (kind, id): the host makes a new one where it copied nodes out of Roc's memory
+// and makes Roc nodes of them again (a hot reload, a message to one of a group),
+// and holds a `Pin` in between. When the last block and the last pin of an id
+// are gone, the id is "gone", which is found out after the call that freed it
+// (queued), not inside Roc's free.
+namespace tokens {
+// A new block (a Str with one reference) for the id.
+RocStr mint(uint64_t kind, uint64_t id);
+// What the host holds of a token while it has no block of it: the id counts as
+// held until the last copy of the pin is gone. Made and dropped on any thread.
+struct Pin
+{
+    uint64_t kind, id;
+    Pin(uint64_t kind, uint64_t id);
+    ~Pin();
+    Pin(const Pin &) = delete;
+};
+// A pin for the id whose block `text` is; null for any other text.
+std::shared_ptr<const Pin> pinOf(const RocStr &text);
+// For the measurements: nanoseconds for `times` frees of blocks that are no
+// tokens, and for `times` tokens made and freed.
+uint64_t measureMisses(uint64_t times);
+uint64_t measureTokens(uint64_t times);
+size_t blocks();
+size_t minted();
+// Ids with a block, in order; ids that are gone, in the order they went.
+std::vector<uint64_t> liveIds();
+std::vector<uint64_t> goneIds();
+// Looks now at the ids whose blocks were freed since the last time.
+void flush();
+// Called for each id that is gone (kind, id), on the GUI thread.
+void onGone(void (*handler)(uint64_t kind, uint64_t id));
+} // namespace tokens
 
 // The largest block Roc asked for since the last call with `reset`, in bytes.
 // A UI test checks with it that a handler changed a long list where it is: a

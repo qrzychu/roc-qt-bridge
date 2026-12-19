@@ -268,7 +268,7 @@ std::vector<OwnedNode> copy(const Nodes &nodes)
     std::vector<OwnedNode> out;
     out.reserve(nodes.count);
     for (size_t i = 0; i < nodes.count; ++i)
-        out.push_back({nodes[i].kind, nodes[i].int_field, roc::strToBytes(nodes[i].text)});
+        out.push_back({nodes[i].kind, nodes[i].int_field, roc::strToBytes(nodes[i].text), roc::tokens::pinOf(nodes[i].text)});
     return out;
 }
 
@@ -280,7 +280,11 @@ RocList toRoc(const std::vector<OwnedNode> &nodes)
         QtNode node{};
         node.kind = nodes[i].kind;
         node.int_field = nodes[i].value;
-        node.text = nodes[i].text.isEmpty() ? RocStr{} : roc::strFromBytes(nodes[i].text);
+        // EXPERIMENT (tokens-research): what was a token's block becomes a block again.
+        if (nodes[i].pin)
+            node.text = roc::tokens::mint(nodes[i].pin->kind, nodes[i].pin->id);
+        else
+            node.text = nodes[i].text.isEmpty() ? RocStr{} : roc::strFromBytes(nodes[i].text);
         out[i] = node;
     }
     return list;

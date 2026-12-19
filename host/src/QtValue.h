@@ -92,6 +92,9 @@ struct OwnedNode
     uint8_t kind;
     int64_t value;
     QByteArray text;
+    // EXPERIMENT (tokens-research): set if `text` was a token's block; `toRoc`
+    // then makes a block for the same id.
+    std::shared_ptr<const roc::tokens::Pin> pin = {};
 };
 std::vector<OwnedNode> copy(const Nodes &nodes);
 RocList toRoc(const std::vector<OwnedNode> &nodes);

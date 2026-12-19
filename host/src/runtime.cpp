@@ -1,6 +1,8 @@
 // Roc's runtime symbols and the platform's hosted functions. Linked into the
 // app executable; the dev host hands the same functions to app DLLs.
 
+#include <QCoreApplication>
+#include <QElapsedTimer>
 #include <QSaveFile>
 #include <QSqlError>
 #include <QSqlQuery>
@@ -13,6 +15,9 @@
 #include <cstdlib>
 #include <cstring>
 #include <malloc.h>
+#include <map>
+#include <mutex>
+#include <unordered_map>
 
 #include "Host.h"
 #include "QtValue.h"
@@ -69,13 +74,23 @@ extern "C" void *roc_alloc(size_t length, size_t alignment)
     return p;
 }
 
+// EXPERIMENT (tokens-research): see "Tokens" below.
+static void tokenFreed(void *ptr);
+static bool g_anyTokens = false;
+
 extern "C" void roc_dealloc(void *ptr, size_t)
 {
+    if (g_anyTokens)
+        tokenFreed(ptr);
     _aligned_free(ptr);
 }
 
 extern "C" void *roc_realloc(void *ptr, size_t new_length, size_t alignment)
 {
+    // Nothing in `Token` makes Roc do this to a token's block. If it does, the block
+    // is another one afterwards, which the host doesn't know: the token is lost.
+    if (g_anyTokens)
+        tokenFreed(ptr);
     if (new_length > g_largestAllocation)
         g_largestAllocation = new_length;
     void *p = _aligned_realloc(ptr, new_length ? new_length : 1, effectiveAlignment(alignment));
@@ -126,6 +141,198 @@ RocStr roc::strFromUtf8(const char *bytes, size_t len)
     s.length = len;
     s.capacity_or_alloc_ptr = len << 1;
     return s;
+}
+
+// ---- Tokens (EXPERIMENT, tokens-research) ----------------------------------
+
+namespace {
+struct TokenKey
+{
+    uint64_t kind, id;
+    bool operator<(const TokenKey &o) const { return kind != o.kind ? kind < o.kind : id < o.id; }
+};
+struct TokenTable
+{
+    std::mutex mutex;
+    std::unordered_map<void *, TokenKey> blocks; // the pointer roc_dealloc gets
+    std::map<TokenKey, size_t> live;             // blocks and pins of each id
+    std::vector<TokenKey> freed;                 // ids that lost a block since the last flush
+    std::vector<TokenKey> gone;
+    size_t minted = 0;
+    bool flushQueued = false;
+    void (*handler)(uint64_t, uint64_t) = nullptr;
+};
+TokenTable &tokenTable()
+{
+    static TokenTable *table = new TokenTable; // never destroyed: frees come until the process ends
+    return *table;
+}
+constexpr char TokenPrefix[] = "roc-qt:token:";
+constexpr size_t TokenTextLen = sizeof(TokenPrefix) - 1 + 8 + 1 + 16;
+} // namespace
+
+// One holder of `key` less. Unlocks.
+static void tokenReleased(TokenTable &table, std::unique_lock<std::mutex> &lock, TokenKey key)
+{
+    if (--table.live[key] == 0)
+        table.live.erase(key);
+    table.freed.push_back(key);
+    const bool queue = !table.flushQueued;
+    table.flushQueued = true;
+    lock.unlock();
+    // Not here: Roc is in the middle of a free. After the call that is running.
+    if (queue && QCoreApplication::instance())
+        QMetaObject::invokeMethod(QCoreApplication::instance(), [] { roc::tokens::flush(); }, Qt::QueuedConnection);
+}
+
+static void tokenFreed(void *ptr)
+{
+    TokenTable &table = tokenTable();
+    std::unique_lock lock(table.mutex);
+    const auto found = table.blocks.find(ptr);
+    if (found == table.blocks.end())
+        return;
+    const TokenKey key = found->second;
+    table.blocks.erase(found);
+    tokenReleased(table, lock, key);
+}
+
+roc::tokens::Pin::Pin(uint64_t kind, uint64_t id) : kind(kind), id(id) {} // counted by pinOf, under its lock
+
+roc::tokens::Pin::~Pin()
+{
+    TokenTable &table = tokenTable();
+    std::unique_lock lock(table.mutex);
+    tokenReleased(table, lock, TokenKey{kind, id});
+}
+
+std::shared_ptr<const roc::tokens::Pin> roc::tokens::pinOf(const RocStr &text)
+{
+    if (!g_anyTokens || roc::strIsSmall(text) || (text.capacity_or_alloc_ptr & 1u))
+        return nullptr;
+    TokenTable &table = tokenTable();
+    std::lock_guard lock(table.mutex);
+    const auto found = table.blocks.find(text.bytes - sizeof(size_t));
+    if (found == table.blocks.end())
+        return nullptr;
+    ++table.live[found->second];
+    return std::make_shared<const Pin>(found->second.kind, found->second.id);
+}
+
+uint64_t roc::tokens::measureMisses(uint64_t times)
+{
+    // Blocks as Roc frees them, none a token: what every other free pays.
+    std::vector<void *> blocks(1000);
+    for (void *&block : blocks)
+        block = roc_alloc(64, 8);
+    QElapsedTimer timer;
+    timer.start();
+    for (uint64_t i = 0; i < times; ++i)
+        tokenFreed(blocks[i % blocks.size()]);
+    const uint64_t ns = static_cast<uint64_t>(timer.nsecsElapsed());
+    for (void *block : blocks)
+        roc_dealloc(block, 8);
+    return ns;
+}
+
+uint64_t roc::tokens::measureTokens(uint64_t times)
+{
+    QElapsedTimer timer;
+    timer.start();
+    for (uint64_t i = 0; i < times; ++i)
+        roc::strDecref(mint(99, i));
+    const uint64_t ns = static_cast<uint64_t>(timer.nsecsElapsed());
+    flush();
+    std::lock_guard lock(tokenTable().mutex);
+    std::erase_if(tokenTable().gone, [](const TokenKey &key) { return key.kind == 99; });
+    return ns;
+}
+
+void roc::tokens::flush()
+{
+    TokenTable &table = tokenTable();
+    std::vector<TokenKey> gone;
+    {
+        std::lock_guard lock(table.mutex);
+        table.flushQueued = false;
+        std::sort(table.freed.begin(), table.freed.end());
+        table.freed.erase(std::unique(table.freed.begin(), table.freed.end(),
+                                      [](const TokenKey &a, const TokenKey &b) { return !(a < b) && !(b < a); }),
+                          table.freed.end());
+        for (const TokenKey &key : table.freed)
+            if (!table.live.contains(key))
+                gone.push_back(key);
+        table.freed.clear();
+        table.gone.insert(table.gone.end(), gone.begin(), gone.end());
+    }
+    for (const TokenKey &key : gone) {
+        if (qEnvironmentVariableIsSet("ROC_QT_TOKEN_LOG"))
+            qInfo("roc-qt token: %llu/%llu is gone", static_cast<unsigned long long>(key.kind),
+                  static_cast<unsigned long long>(key.id));
+        if (table.handler)
+            table.handler(key.kind, key.id);
+    }
+}
+
+void roc::tokens::onGone(void (*handler)(uint64_t, uint64_t)) { tokenTable().handler = handler; }
+
+RocStr roc::tokens::mint(uint64_t kind, uint64_t id)
+{
+    char text[TokenTextLen + 1];
+    std::snprintf(text, sizeof text, "%s%08llx:%016llx", TokenPrefix, static_cast<unsigned long long>(kind),
+                  static_cast<unsigned long long>(id));
+    const RocStr block = roc::strFromUtf8(text, TokenTextLen); // on the heap: longer than a small string
+    TokenTable &table = tokenTable();
+    std::lock_guard lock(table.mutex);
+    table.blocks.emplace(block.bytes - sizeof(size_t), TokenKey{kind, id});
+    ++table.live[TokenKey{kind, id}];
+    ++table.minted;
+    g_anyTokens = true;
+    return block;
+}
+
+size_t roc::tokens::blocks()
+{
+    std::lock_guard lock(tokenTable().mutex);
+    return tokenTable().blocks.size();
+}
+
+size_t roc::tokens::minted()
+{
+    std::lock_guard lock(tokenTable().mutex);
+    return tokenTable().minted;
+}
+
+std::vector<uint64_t> roc::tokens::liveIds()
+{
+    std::lock_guard lock(tokenTable().mutex);
+    std::vector<uint64_t> ids;
+    for (const auto &[key, count] : tokenTable().live)
+        ids.push_back(key.id);
+    return ids;
+}
+
+std::vector<uint64_t> roc::tokens::goneIds()
+{
+    std::lock_guard lock(tokenTable().mutex);
+    std::vector<uint64_t> ids;
+    for (const TokenKey &key : tokenTable().gone)
+        ids.push_back(key.id);
+    return ids;
+}
+
+extern "C" RocStr roc_qt_host_token(uint64_t kind, uint64_t id) { return roc::tokens::mint(kind, id); }
+
+extern "C" uint64_t roc_qt_host_token_stat(uint64_t which)
+{
+    switch (which) {
+    case 0: return roc::tokens::liveIds().size();
+    case 1: return roc::tokens::blocks();
+    case 2: return roc::tokens::goneIds().size();
+    case 10: return roc::tokens::measureMisses(1000000);
+    case 11: return roc::tokens::measureTokens(100000);
+    default: return roc::tokens::minted();
+    }
 }
 
 // ---- Hosted functions -------------------------------------------------------

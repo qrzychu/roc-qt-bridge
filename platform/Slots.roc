@@ -1,5 +1,6 @@
 import Host
 import QtValue
+import Token
 
 ## What a handler gets as `ctx.slots`, to send messages to objects, its own
 ## included. `msg` is this object's slot union. Messages are queued: each runs
@@ -45,6 +46,61 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	create! : Slots(msg), Slots.Group(state, to), U64, state => {}
 		where [state.QtValue.Encodable([])]
 	create! = |_, group, id, state| Host.post!(group.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(state)))
+
+	## EXPERIMENT (owning-research, ideas/owning.md). An object of a group that
+	## lives for as long as this value does, in any copy of it: in a row of a
+	## `QtList` or `QtCache`, anywhere else in a state, or in a message that
+	## waits. After the call in which the last copy goes, the platform removes
+	## the object, before the next message is handled: a message to it that
+	## waits is dropped.
+	##
+	## Only `create_owned!` makes one. `address` gives where the object gets
+	## its messages, which holds nothing: give that to whoever only talks to
+	## the object. For QML it is the object's id.
+	Owned := { token : Token }.{
+		id : Owned -> U64
+		id = |owned| owned.token.id()
+
+		## Where the object gets its messages. It does not keep the object.
+		address : Owned, Slots.Group(state, to) -> Slots.Address(to)
+		address = |owned, group| { object: group.object, path: Slots.path_to(owned.token.id()) }
+
+		is_eq : Owned, Owned -> Bool
+		is_eq = |a, b| a.token == b.token
+
+		## One node, as a `Token`: the id for QML, with the token's block as the
+		## node's text, so a message or a snapshot holds the object too.
+		encoder_for : QtValue.Format -> (Owned, List(QtValue.Node) -> Try(List(QtValue.Node), err))
+		encoder_for = |_| |owned, nodes| Ok(nodes.append(Token.to_node(owned.token)))
+
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Owned, rest : QtValue.Cursor }, [InvalidQtValue]))
+		parser_for = |_|
+			|cursor| {
+				n = QtValue.current(cursor)?
+				if n.kind == QtValue.kind_int {
+					Ok({ value: { token: Token.from_node(n) }, rest: QtValue.advance(cursor) })
+				} else {
+					Err(InvalidQtValue)
+				}
+			}
+	}
+
+	## The kind of the tokens of a group's objects: the host makes the same
+	## number of the group's name (`roc::tokens::kindOfGroup`).
+	kind_of : Str -> U64
+	kind_of = |object| object.to_utf8().fold(7, |hash, byte| hash.times_wrap(31).plus_wrap(byte.to_u64())) % 9223372036854775808 + 9223372036854775808
+
+	## EXPERIMENT (owning-research). Add an object to a group, with an id the
+	## platform picks, and get the value that keeps it: see `Owned`. If the
+	## handler fails, or drops the value, the object is never there.
+	create_owned! : Slots(msg), Slots.Group(state, to), state => Slots.Owned
+		where [state.QtValue.Encodable([])]
+	create_owned! = |_, group, state| {
+		id = Host.token_stat!(20)
+		token = Token.new!(Slots.kind_of(group.object), id)
+		Host.post!(group.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(state)))
+		{ token }
+	}
 
 	## Remove an object from a group.
 	remove! : Slots(msg), Slots.Group(state, to), U64 => {}

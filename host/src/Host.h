@@ -140,6 +140,8 @@ private:
     QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
+    // EXPERIMENT (owning-research): the last handle of an object of a group is gone.
+    void objectGone(uint64_t kind, uint64_t id);
     // A message for later. A reload copies those that wait, as their texts can be
     // part of the old code.
     using Waiting = std::shared_ptr<RocList>;

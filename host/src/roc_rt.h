@@ -59,6 +59,11 @@ uint64_t measureTokens(uint64_t times);
 // handle start here, so they are told apart from ids the app picked.
 constexpr uint64_t FirstObjectId = 1000000;
 uint64_t freshId();
+// The kind of the tokens that stand for the objects of the group `name`: the same
+// number `Slots.kind_of` makes of the name in Roc.
+uint64_t kindOfGroup(const QByteArray &name);
+// Whether the id has a block or a pin.
+bool isLive(uint64_t kind, uint64_t id);
 size_t blocks();
 size_t minted();
 // Ids with a block, in order; ids that are gone, in the order they went.

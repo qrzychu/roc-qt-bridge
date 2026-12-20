@@ -292,6 +292,20 @@ RocStr roc::tokens::mint(uint64_t kind, uint64_t id)
     return block;
 }
 
+uint64_t roc::tokens::kindOfGroup(const QByteArray &name)
+{
+    uint64_t hash = 7;
+    for (const char byte : name)
+        hash = hash * 31 + static_cast<uint8_t>(byte);
+    return hash | (uint64_t(1) << 63);
+}
+
+bool roc::tokens::isLive(uint64_t kind, uint64_t id)
+{
+    std::lock_guard lock(tokenTable().mutex);
+    return tokenTable().live.contains(TokenKey{kind, id});
+}
+
 uint64_t roc::tokens::freshId()
 {
     std::lock_guard lock(tokenTable().mutex);

@@ -133,26 +133,20 @@
     (click (button "Cache rename 1"))
     (wait 100)
     (expect-token-counts-now 3 0 3)
-    ; The cache still has the row that went: it writes each change down with the
-    ; row from before, for its views.
+    ; owning-research: the cache writes down which slot changed, not the row, so
+    ; a row that went is held by nothing. (Before, it stayed for 128 changes.)
     (click (button "Cache remove 2"))
     (expect-visible (text "cached: 2"))
-    (wait 200)
-    (expect-tokens-now "1 2 3")
-    (expect-tokens-gone-now "")
-    ; It forgets the oldest changes after twice its threshold (2 x 64).
-    (click (button "Cache rename 1 x200"))
     (expect-tokens "1 3")
     (expect-tokens-gone "2")
-    ; `clear` writes down the rows that went, too. A new cache has none of it.
+    (click (button "Cache rename 1 x200"))
+    (wait 200)
+    (expect-tokens-now "1 3")
     (click (button "Cache clear"))
     (expect-visible (text "cached: 0"))
-    (wait 200)
-    ; One is left: the row from before a change that is still written down.
-    (expect-token-counts-now 1 2 1)
-    (click (button "Cache reset"))
     (expect-tokens "")
-    (expect-tokens-gone "1 2 3")))
+    (expect-tokens-gone "1 2 3")
+    (expect-token-counts-now 0 3 0)))
 
 (test "thousands of tokens come and go and none is left"
   (steps

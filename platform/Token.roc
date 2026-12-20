@@ -32,6 +32,13 @@ Token := { id : U64, block : Str }.{
 	to_hash : Token, Hasher -> Hasher
 	to_hash = |token, hasher| Hasher.write_u64(hasher, token.id)
 
+	## The node a token is: see `encoder_for`. For types that wrap a token.
+	to_node : Token -> QtValue.Node
+	to_node = |token| QtValue.node(QtValue.kind_int, token.block, token.id.to_i64_wrap())
+
+	from_node : QtValue.Node -> Token
+	from_node = |n| { id: n.int.to_u64_wrap(), block: n.text }
+
 	encoder_for : QtValue.Format -> (Token, List(QtValue.Node) -> Try(List(QtValue.Node), err))
 	encoder_for = |_|
 		|token, nodes| Ok(nodes.append(QtValue.node(QtValue.kind_int, token.block, token.id.to_i64_wrap())))

@@ -189,6 +189,10 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
     RowType::registerModule();
     Drawing::registerType(RowType::Module);
     g_host = this;
+    roc::tokens::onGone([](uint64_t kind, uint64_t id) {
+        if (g_host)
+            g_host->objectGone(kind, id);
+    });
 }
 
 Host::~Host()
@@ -828,6 +832,17 @@ void Host::invoke(quint64 index, RocList message)
         QTimer::singleShot(0, QCoreApplication::instance(), [this, index, waiting = keep(message)] { invoke(index, take(waiting)); });
         return;
     }
+    // EXPERIMENT (owning-research): an object made with a handle whose last handle
+    // went before the message that makes it came (its maker failed) is not made.
+    if (index < m_objects.size() && m_objects[index].group && message.length >= 2) {
+        const qtvalue::Nodes nodes(message);
+        const uint64_t id = static_cast<uint64_t>(nodes[1].int_field);
+        if (nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create" && id >= roc::tokens::FirstObjectId
+            && !roc::tokens::isLive(roc::tokens::kindOfGroup(m_objects[index].group->name().toUtf8()), id)) {
+            qtvalue::release(message);
+            return;
+        }
+    }
     m_inRoc = true;
     const InvokeForHost result = m_api->invoke(m_app, index, message);
     m_inRoc = false;
@@ -846,4 +861,22 @@ void Host::invoke(quint64 index, RocList message)
     }
     qtvalue::release(result.changes);
     qtvalue::release(result.signals);
+    // EXPERIMENT (owning-research): what this call freed the last handle of goes now,
+    // before the next message that waits: see objectGone.
+    roc::tokens::flush();
+}
+
+// The object is removed at once, not by a message at the end of the queue: a
+// message to it that waits finds no object and is dropped, so it neither gets
+// anything nor reports anything after the call that let go of it. Its state is
+// freed by the removal, and the handles in it go the same way.
+void Host::objectGone(uint64_t kind, uint64_t id)
+{
+    for (size_t index = 0; index < m_objects.size(); ++index) {
+        const RocGroup *group = m_objects[index].group.get();
+        if (!group || roc::tokens::kindOfGroup(group->name().toUtf8()) != kind)
+            continue;
+        invoke(index, qtvalue::toRoc({{qtvalue::Tag, 1, "Remove"}, {qtvalue::Int, static_cast<int64_t>(id), {}}}));
+        return;
+    }
 }

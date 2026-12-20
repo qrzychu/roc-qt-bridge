@@ -538,7 +538,13 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `examples/todos`, `examples/owner-test` and `examples/owning-test`.
 - **strong and weak handles**: `create!` returns a `Slots.Owned(msg)`, the strong
   handle. The object lives as long as that value, or a copy of it, is kept in the
-  state of the object that made it (best in a `QtList` or `QtCache` row). It can't go
+  state of the object that made it, in a `QtList` or `QtCache` row: those free a row
+  they remove at once. Not in a plain `List` (nor a `Set`, a `Dict` value or a `Box`,
+  at any depth): a row dropped from the start or the end of a `List` stays in its
+  block of memory, and its object with it. `roc-qt build`, `run` and `dev` stop on
+  that with `Todos.todos is a List(Owned(...)): keep handles in a QtList or QtCache`
+  (from the types `roc docs` gives; `bash cli/checks/run.sh` checks the check; an app that
+  shows the problem on purpose has the line `# roc-qt: handles in a List on purpose`). It can't go
   into a message, a signal or a prop: that does not compile (the type error names
   `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
   can't keep each other alive. Everything else uses a `Slots.Address(msg)`, the weak

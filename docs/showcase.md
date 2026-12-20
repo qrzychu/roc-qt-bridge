@@ -294,12 +294,12 @@ Plays a queue of music and video, with light trails that follow the music.
 
 Read first:
 
-- [main.roc:356-376](../examples/native-windows-apps-comparison/media-player/main.roc#L356-L376):
-  the object, with two computed props and the taskbar progress.
-- [main.roc:384-420](../examples/native-windows-apps-comparison/media-player/main.roc#L384-L420):
+- [main.roc:356-375](../examples/native-windows-apps-comparison/media-player/main.roc#L356-L375):
+  the object, with two computed props, and the effects with the taskbar progress.
+- [main.roc:383-419](../examples/native-windows-apps-comparison/media-player/main.roc#L383-L419):
   tests of the queue and the seeking.
 
-Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, signals, and `RocQt.Audio`, a C++ QML module
+Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, `with_effects`, signals, and `RocQt.Audio`, a C++ QML module
 of the platform. Against the original: one Qt `MediaPlayer` plays both kinds, but QML keeps it in
 step by hand, which Roc can't check
 ([README](../examples/native-windows-apps-comparison/media-player/README.md)). Measured in that
@@ -329,8 +329,8 @@ Read first:
 
 - [main.roc:76-121](../examples/native-windows-apps-comparison/fluent/main.roc#L76-L121): commands
   that go to other objects with `slots.send!`.
-- [main.roc:268-287](../examples/native-windows-apps-comparison/fluent/main.roc#L268-L287): a pure
-  change, then the effects: a toast and `WindowFrame.set!`.
+- [main.roc:268-286](../examples/native-windows-apps-comparison/fluent/main.roc#L268-L286): a pure
+  change, then the effects (`with_effects`): a toast and `WindowFrame.set!`.
 - [Forms.roc:104-121](../examples/native-windows-apps-comparison/fluent/Forms.roc#L104-L121): a
   number box that works out `12 * 3`.
 

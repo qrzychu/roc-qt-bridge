@@ -472,8 +472,8 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The row types come from the app's types (`build/roc.types.json`), so a list that
   starts empty is typed too, and so is a group that starts without objects.
-- **slots** (`with_update`, `with_slots`): a tag union of messages. Each is a method in QML:
-  `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
+- **slots** (`with_update`, `with_effects`, `with_slots`): a tag union of messages. Each is a
+  method in QML: `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
   union. Anything else never reaches the handler: the platform logs
@@ -494,10 +494,31 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   expect update({ count: 1, name: "" }, Increase).count == 2
   ```
 
-  `with_slots` is the general form, for slots that run effects, emit signals or
-  fail. Its handler gets `{ state, slots, logger, id }` and the slot, and returns
-  `Ok((state, signals))` or `Err(e)`:
+  Effects go next to it in `with_effects`, which runs after the slot changed the
+  state and gets `{ before, after, slots, logger, id }` and the slot. It can't
+  change the state or fail: what should change the state goes to a slot
+  (`slots.trigger!`). It also covers "only when it changed":
+
+  ```roc
+  .with_update(change_look)
+  .with_effects(
+  	|{ before, after, slots, .. }, slot| {
+  		match slot {
+  			Copy(text) => Clipboard.write!(text)
+  			_ => {}
+  		}
+  		if frame_of(after) != frame_of(before) {
+  			WindowFrame.set!(frame_of(after))
+  		}
+  	},
+  )
+  ```
+
+  `with_slots` is the general form, for slots that emit signals, fail, or run
+  effects that decide the next state. Its handler gets `{ state, slots, logger, id }`
+  and the slot, and returns `Ok((state, signals))` or `Err(e)`:
   `.with_slots(|{ state, .. }, slot| match slot { Save => Ok((state, [Saved(state.count)])) })`.
+  `with_effects` works after it too.
 - **signals**: each tag of the object's signal type is a QML signal with a
   lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
   A slot returns the signals to emit. `roc-qt` finds them in the Roc types.

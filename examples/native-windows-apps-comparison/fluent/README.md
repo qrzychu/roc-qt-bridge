@@ -62,15 +62,18 @@ They talk with messages: the command palette (`Gallery`) sends `SetTheme` to `Lo
 them sends `ShowToast` to `Gallery`. Roc checks that the other one has that slot.
 
 What a message does to an object's state is a function without effects, `change_overlays` and
-the like, with tests at the end of `main.roc`. The handler next to it only says what is sent or
-written (`Gallery`'s does both in one place):
+the like, with tests at the end of `main.roc`. The effects next to it only say what is sent or
+written (`Gallery`'s handler does both in one place):
 
 ```roc
-match slot {
-	Copy(text) => Clipboard.write!(text)
-	_ => {}
-}
-Ok((change_pickers(state, slot), []))
+.with_update(change_pickers)
+.with_effects(
+	|_, slot|
+		match slot {
+			Copy(text) => Clipboard.write!(text)
+			_ => {}
+		},
+)
 ```
 
 What doesn't need an object is in plain modules with their own tests: `Theme.roc` (colors),

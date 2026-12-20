@@ -73,10 +73,10 @@ QtObject(state, props, msg, signal, err, left) := {
 }.{
 
 	## What the handlers get.
-	Context(state, msg, signal) : { state : state, logger : Logger, slots : Slots(msg, signal, [Send]), id : U64 }
+	Context(state, msg, signal) : { state : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64 }
 
 	## What `with_effects` gets: the state before and after the slot.
-	Effects(state, msg, signal) : { before : state, after : state, logger : Logger, slots : Slots(msg, signal, [Send]), id : U64 }
+	Effects(state, msg, signal) : { before : state, after : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64 }
 
 	## A write from QML into the state: the prop's name and the value QML wrote.
 	## The state comes back unchanged for a prop of another setter, or a value
@@ -433,7 +433,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	##
 	##     todos = QtObject.address(Todos)
 	##     qt_todos = QtObject.create(todos, "/todos")
-	##     slots.send!(todos, ClearDone)
+	##     outbox.send!(todos, ClearDone)
 	address : tag -> Slots.Address(msg, signal)
 		where [tag.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
@@ -444,8 +444,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 	##
 	##     # in the handler of an object built with `.creates(qt_todo_item)`:
-	##     todo = slots.create!(qt_todo_item.new(new_todo("Docs")))
-	##     slots.send!(todo.address(), Toggle)
+	##     todo = objects.create!(qt_todo_item.new(new_todo("Docs")))
+	##     outbox.send!(todo.address(), Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
 	kind : tag -> Slots.Kind(state, msg, signal)
@@ -478,11 +478,11 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 
 	## One object of this kind to make, with its first state: give it to
-	## `slots.create!`, which makes it.
+	## `objects.create!`, which makes it.
 	new : QtObject(state, props, msg, [Changed(props), ..signal], err, left), state -> Slots.New(state, msg, [Changed(props), ..signal])
 	new = |builder, state| { object: builder.object, state }
 
-	## Say that the handler makes objects of a kind (`slots.create!`). The
+	## Say that the handler makes objects of a kind (`objects.create!`). The
 	## platform knows the kinds from this, before any of their objects exist,
 	## and after a hot reload: Roc can't find them in the handler.
 	##
@@ -517,11 +517,11 @@ QtObject(state, props, msg, signal, err, left) := {
 	## right; one that is gone ends. An object that goes sends nothing more.
 	##
 	## The messages are this object's slots (Roc checks them against its
-	## handler), queued like `slots.send!(...)`. A hot reload keeps them: the
+	## handler), queued like `outbox.send!(...)`. A hot reload keeps them: the
 	## platform works them out again from the restored states, as it does the
 	## props, and sends the current `Changed` again.
 	##
-	## The other way to talk is to send (`slots.send!(address, msg)`), when the one that
+	## The other way to talk is to send (`outbox.send!(address, msg)`), when the one that
 	## changes knows who to tell: many children and one parent.
 	with_subscriptions : QtObject(state, props, msg, signal, err, left), (state -> key), (key, Slots.Address(msg, signal) -> List(Slots.Subscription(msg))) -> QtObject(state, props, msg, signal, err, left)
 		where [key.is_eq : key, key -> Bool]
@@ -922,7 +922,7 @@ QtObject(state, props, msg, signal, err, left) := {
 						before = ctx.state
 						match handler(ctx, message) {
 							Ok((state, signals)) => {
-								effects!({ before, after: state, logger: ctx.logger, slots: ctx.slots, id: ctx.id }, message)
+								effects!({ before, after: state, me: ctx.me, objects: ctx.objects, outbox: ctx.outbox, logger: ctx.logger, id: ctx.id }, message)
 								Done(state, signals)
 							}
 							Err(e) => Failed(before, e)
@@ -967,7 +967,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	##     )
 	##
 	## Effects can't change the state or fail: what should change the state
-	## goes to a slot (`slots.trigger!`). They don't run after an error, a bad
+	## goes to a slot (`outbox.send!(me, msg)`). They don't run after an error, a bad
 	## message or a write from `with_setters_for`. Use it after `with_update`
 	## or `with_slots`, and more than once if wanted: they run in order.
 	##
@@ -1049,9 +1049,9 @@ QtObject(state, props, msg, signal, err, left) := {
 	## text). Such a message is always a bug in the QML, so the default is
 	## usually right. The state stays as it is:
 	##
-	##     .on_bad_message(|{ logger, slots, .. }, text| {
+	##     .on_bad_message(|{ logger, me, outbox, .. }, text| {
 	##         logger.log_error!("bad message ${text}")
-	##         slots.trigger!(ShowProblem("Something went wrong"))
+	##         outbox.send!(me, ShowProblem("Something went wrong"))
 	##     })
 	on_bad_message : QtObject(state, props, msg, signal, err, left), (Context(state, msg, signal), Str => {}) -> QtObject(state, props, msg, signal, err, left)
 	on_bad_message = |builder, handler| { ..builder, on_bad_message!: handler }
@@ -1068,11 +1068,11 @@ QtObject(state, props, msg, signal, err, left) := {
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The first state, made by a function, for a state that holds objects. It
-	## gets the object's own `slots`, of the same object as its handler gets but
-	## with `can = []`, so a helper that makes objects works here and in a slot:
+	## gets `me` and `objects`, as a handler does, but no `outbox`, so a helper
+	## that makes objects works here and in a slot:
 	##
-	##     qt_todos.init_with!(|slots| {
-	##         details = Slots.create!(slots, qt_details.new({ todo: None }))
+	##     qt_todos.init_with!(|{ objects, .. }| {
+	##         details = objects.create!(qt_details.new({ todo: None }))
 	##         { entries: QtList.from_list([]), draft: "", details }
 	##     })
 	##
@@ -1083,12 +1083,12 @@ QtObject(state, props, msg, signal, err, left) := {
 	## those in a new field are kept. A fresh state runs it again. The
 	## types-only run (`roc-qt types`) runs it too, and makes nothing.
 	##
-	## So it may only make objects (`slots.create!`, `slots.me()`). Messages would
-	## be sent again on a hot reload: `slots.send!` and `slots.trigger!` need
-	## `[Send]`, so Roc refuses them here. Services would start again too: they
+	## So it may only make objects (`objects.create!`). Messages would be sent
+	## again on a hot reload: there is no `outbox` here, so Roc refuses a
+	## `send!`. Services would start again too: they
 	## start in `init!` (not checked by the types; they are module functions).
 	## Start no services here.
-	init_with! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), (Slots(msg, [Changed(props), ..signal], []) => state) -> Registration(left)
+	init_with! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), ({ me : Slots.Address(msg, [Changed(props), ..signal]), objects : Slots.Objects } => state) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init_with! = |builder, first!| {
 		object: builder.object,
@@ -1102,7 +1102,10 @@ QtObject(state, props, msg, signal, err, left) := {
 		kinds: builder.kinds,
 		snapshot: |{}| [],
 		restore: |nodes| QtObject.from_snapshot(builder, nodes),
-		start!: |_| QtObject.registration(builder, first!(Slots.for_address({ object: builder.object, path: [], never: [] }))),
+		start!: |_| {
+			me = { object: builder.object, path: [], never: [] }
+			QtObject.registration(builder, first!({ me, objects: Slots.objects_of(me) }))
+		},
 		listens: |{}| [],
 		invoke!: |_, _| { registration: QtObject.init_with!(builder, first!), changes: [], signals: [], changed: [], listens: [], unhandled: [] },
 	}
@@ -1129,8 +1132,8 @@ QtObject(state, props, msg, signal, err, left) := {
 			start!: |starting|
 				match starting {
 					Everything => {
-						slots = Slots.for_address({ object: builder.object, path: [], never: [] })
-						started = start!({ state: initial, logger: Logger.for_object(builder.object), slots, id: 0 })
+						me = { object: builder.object, path: [], never: [] }
+						started = start!({ state: initial, me, objects: Slots.objects_of(me), outbox: Slots.outbox, logger: Logger.for_object(builder.object), id: 0 })
 						QtObject.registration(builder, started)
 					}
 					ObjectsOnly => QtObject.init!(builder, QtSingleton(initial), start!)
@@ -1204,11 +1207,12 @@ QtObject(state, props, msg, signal, err, left) := {
 		# The state goes to the handler and is not named here again: what the
 		# handler returns is the state from then on, also after an error.
 		logger = Logger.for_object(builder.object)
-		slots = Slots.for_address(target)
+		objects = Slots.objects_of(target)
+		outbox = Slots.outbox
 		ran =
 			match QtObject.written_prop(message) {
 				Ok(prop) => QtObject.write(builder.setters, state, prop, message.drop_first(1), message)
-				Err(NotAWrite) => (builder.run!)({ state, id, logger, slots }, message, builder.has_effects, builder.effects!)
+				Err(NotAWrite) => (builder.run!)({ state, me: target, objects, outbox, logger, id }, message, builder.has_effects, builder.effects!)
 			}
 		match ran {
 			Done(new_state, signals) => {
@@ -1217,11 +1221,11 @@ QtObject(state, props, msg, signal, err, left) := {
 				unhandled: [],
 			}
 			Bad(kept, text) => {
-				(builder.on_bad_message!)({ state: kept, id, logger, slots }, text)
+				(builder.on_bad_message!)({ state: kept, me: target, objects, outbox, logger, id }, text)
 				{ state: kept, signals: [], unhandled: [] }
 			}
 			Failed(kept, e) =>
-				match (builder.on_error!)({ state: kept, id, logger, slots }, e) {
+				match (builder.on_error!)({ state: kept, me: target, objects, outbox, logger, id }, e) {
 					Ok(recovered) => { state: recovered, signals: [], unhandled: [] }
 					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
 				}

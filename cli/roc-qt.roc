@@ -504,7 +504,7 @@ app_template = |platform_file|
 	\\import pf.QtObject
 	\\import pf.QApp
 	\\
-	\\## Where `Counter` gets its messages: `slots.send!(counter, Reset)` from any
+	\\## Where `Counter` gets its messages: `outbox.send!(counter, Reset)` from any
 	\\## other object.
 	\\counter = QtObject.address(Counter)
 	\\

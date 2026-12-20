@@ -1,10 +1,9 @@
 app [main] { pf: platform "../../../platform/main.roc" }
 
-# A `send!` in `init_with!` must not compile: its `slots` can't send. See ../run.sh.
+# A `send!` in `init_with!` must not compile: it gets no `outbox`. See ../run.sh.
 
 import pf.QtObject
 import pf.QApp
-import pf.Slots
 
 board = QtObject.address(Board)
 
@@ -22,9 +21,9 @@ main = |{}|
 	QApp.new({})
 		.register(
 			qt_board.init_with!(
-				|slots| {
-					item = Slots.create!(slots, qt_item.new({ pokes: 0.U64 }))
-					slots.send!(item.address(), Poke)
+				|{ objects, outbox, .. }| {
+					item = objects.create!(qt_item.new({ pokes: 0.U64 }))
+					outbox.send!(item.address(), Poke)
 					{ item, count: 0.U64 }
 				},
 			),

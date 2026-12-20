@@ -146,7 +146,7 @@ QtValue := [].{
 		encoded
 	}
 
-	## A state for a snapshot (hot reload) or for `Slots.create!`: the only
+	## A state for a snapshot (hot reload) or for `objects.create!`: the only
 	## places a strong handle (`Slots.Owned`) may go. Its encoder says it may
 	## fail with `StrongHandle`, so a message, a signal or a prop that holds one
 	## (they need `Encodable([])`) does not compile. It never fails.

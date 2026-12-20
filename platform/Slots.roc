@@ -2,20 +2,21 @@ import Host
 import QtValue
 import Token
 
-## What a handler gets as `ctx.slots`, to send messages to objects, its own
-## included, and to make objects. `msg` is this object's slot union. Messages
-## are queued: each runs after the handlers that are running now.
+## Addresses, handles and the two things a handler gets to talk to other
+## objects and make them:
 ##
-## `can` says what the context may do. A handler, `with_effects` and
-## `init!`'s `start!` get `[Send]`: they may send (`send!`, `trigger!`).
-## `init_with!` gets `[]`: it may only make objects, so a `send!` there is a
-## type error. `create!`, `me()` and `remove!` take any `can`.
+## - `me`: the object's own address (`Address`).
+## - `objects`: makes and removes objects (`Objects`).
+## - `outbox`: sends messages, to other objects and to itself (`Outbox`).
+##
+## `init_with!` gets `me` and `objects`, not `outbox`: it may make objects but
+## not send. Only the platform makes an `Objects` or an `Outbox`.
 ##
 ## A message goes to an address, which says which messages it takes, so Roc
 ## checks every message against the slots of the object that gets it.
-Slots(_msg, _signal, _can) := { object : Str, path : List(QtValue.Node) }.{
+Slots := [].{
 
-	## Where one object gets its messages (`QtObject.address`, `slots.me()`,
+	## Where one object gets its messages (`QtObject.address`, `me`,
 	## `owned.address()`, or `at` for one object of a kind). `path` comes before
 	## the message: nothing for a single object, `At(id)` for one of a kind.
 	##
@@ -101,7 +102,7 @@ Slots(_msg, _signal, _can) := { object : Str, path : List(QtValue.Node) }.{
 	}
 
 	## One object to make: `qt_todo_item.new({ title, done: Bool.False })` gives
-	## it. Only a description; `slots.create!` makes it.
+	## it. Only a description; `objects.create!` makes it.
 	New(state, _to, _signal) := { object : Str, state : state }
 
 	path_to : U64 -> List(QtValue.Node)
@@ -127,26 +128,57 @@ Slots(_msg, _signal, _can) := { object : Str, path : List(QtValue.Node) }.{
 			Err(_) => { object: text, path: [] }
 		}
 
-	## This object's own address, to hand to another object, e.g. to an object it
-	## makes, which keeps it in its state to report to its owner.
-	me : Slots(msg, signal, can) -> Slots.Address(msg, signal)
-	me = |slots| { object: slots.object, path: slots.path, never: [] }
+	## Makes and removes objects: the `objects` a handler and `init_with!` get.
+	## Only the platform makes one. `object` and `path`: the object it belongs
+	## to, which made the objects.
+	Objects :: { object : Str, path : List(QtValue.Node) }.{
 
-	for_address : Slots.Address(msg, signal) -> Slots(msg, signal, can)
-	for_address = |address| { object: address.object, path: address.path }
+		## Make an object, and get the value that keeps it (see `Owned`):
+		##
+		##     todo = objects.create!(qt_todo_item.new({ title, done: Bool.False }))
+		##
+		## The platform picks its id, from 1,000,000 on. If the handler fails, or
+		## drops the value, the object is never there. The object whose handler
+		## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
+		## on its builder.
+		##
+		## The message is `Create`, the id (an `Int` node whose text is the address
+		## of the object that made it, see `text_of`) and the state.
+		create! : Slots.Objects, Slots.New(state, to, signal) => Slots.Owned(to, signal)
+			where [state.QtValue.Encodable([StrongHandle])]
+		create! = |objects, new| {
+			id = Host.token_stat!(20)
+			token = Token.new!(Slots.kind_of(new.object), id)
+			made_by = QtValue.node(QtValue.kind_int, Slots.text_of(objects.object, objects.path), id.to_i64_wrap())
+			Host.post!(new.object, [QtValue.tag("Create", 2), made_by].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
+			{ token, object: new.object, never: [] }
+		}
 
-	## Send a message to an object: `slots.send!(todo, SetDone(Bool.True))`. Roc
-	## checks it against the slots of the object at `address`. Only a context
-	## that may send has this (`[Send]`, see `Slots`); to send to an object this
-	## one holds, use `owned.address()`.
-	send! : Slots(msg, signal, [Send]), Slots.Address(to, to_signal), to => {}
-		where [to.QtValue.Encodable([])]
-	send! = |_, address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
+		## Remove an object now, whoever still holds it: the handles left are then
+		## addresses of nothing.
+		remove! : Slots.Objects, Slots.Kind(state, to, signal), U64 => {}
+		remove! = |_, kind, id| Host.post!(kind.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
+	}
 
-	## Queue another call of one of this object's own slots: `slots.trigger!(Save)`.
-	trigger! : Slots(msg, signal, [Send]), msg => {}
-		where [msg.QtValue.Encodable([])]
-	trigger! = |slots, message| Host.post!(slots.object, slots.path.concat(QtValue.encode(message)))
+	## Sends messages: the `outbox` a handler gets, not `init_with!`. Only the
+	## platform makes one. Messages are queued: each runs after the handlers
+	## that are running now.
+	Outbox :: { never : List(U8) }.{
+
+		## Send a message to an object: `outbox.send!(todo, SetDone(Bool.True))`.
+		## Roc checks it against the slots of the object at `address`. To an
+		## object this one holds: `owned.address()`; to itself: `me`.
+		send! : Slots.Outbox, Slots.Address(to, to_signal), to => {}
+			where [to.QtValue.Encodable([])]
+		send! = |_, address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
+	}
+
+	## For the platform: what a handler of the object at `address` gets.
+	objects_of : Slots.Address(msg, signal) -> Slots.Objects
+	objects_of = |address| { object: address.object, path: address.path }
+
+	outbox : Slots.Outbox
+	outbox = { never: [] }
 
 	## An object of a kind that lives for as long as this value does, in any
 	## copy of it: in a row of a `QtList` or `QtCache`, or anywhere else in a
@@ -277,32 +309,6 @@ Slots(_msg, _signal, _can) := { object : Str, path : List(QtValue.Node) }.{
 	## number of the kind's name (`roc::tokens::kindOfGroup`).
 	kind_of : Str -> U64
 	kind_of = |object| object.to_utf8().fold(7, |hash, byte| hash.times_wrap(31).plus_wrap(byte.to_u64())) % 9223372036854775808 + 9223372036854775808
-
-	## Make an object, and get the value that keeps it (see `Owned`):
-	##
-	##     todo = slots.create!(qt_todo_item.new({ title, done: Bool.False }))
-	##
-	## The platform picks its id, from 1,000,000 on. If the handler fails, or
-	## drops the value, the object is never there. The object whose handler
-	## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
-	## on its builder.
-	##
-	## The message is `Create`, the id (an `Int` node whose text is the address
-	## of the object that made it, see `text_of`) and the state.
-	create! : Slots(msg, my_signal, can), Slots.New(state, to, signal) => Slots.Owned(to, signal)
-		where [state.QtValue.Encodable([StrongHandle])]
-	create! =|slots, new| {
-		id = Host.token_stat!(20)
-		token = Token.new!(Slots.kind_of(new.object), id)
-		made_by = QtValue.node(QtValue.kind_int, Slots.text_of(slots.object, slots.path), id.to_i64_wrap())
-		Host.post!(new.object, [QtValue.tag("Create", 2), made_by].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
-		{ token, object: new.object, never: [] }
-	}
-
-	## Remove an object now, whoever still holds it: the handles left are then
-	## addresses of nothing.
-	remove! : Slots(msg, my_signal, can), Slots.Kind(state, to, signal), U64 => {}
-	remove! = |_, kind, id| Host.post!(kind.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
 
 	## `Counter` encodes as `[Tag "Counter" 0]`; its name is the Qt name.
 	tag_name : tag -> Str where [tag.QtValue.Encodable([])]

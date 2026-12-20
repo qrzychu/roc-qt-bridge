@@ -23,10 +23,10 @@ qt_board = QtObject.create(board, "/board")
 	.creates(qt_item)
 	.with_public_props(|model| { count: model.count })
 	.with_slots(
-		|{ state, slots, .. }, slot|
+		|{ state, objects, .. }, slot|
 			match slot {
 				Add => {
-					item = slots.create!(qt_item.new({ pokes: 0.U64 }))
+					item = objects.create!(qt_item.new({ pokes: 0.U64 }))
 					Ok(({ ..state, items: state.items.append(item), count: state.count + 1 }, []))
 				}
 			},

@@ -22,6 +22,8 @@ Model : {
 	left : QtList(Row),
 	right : QtList(Row),
 	cache : QtCache(U64, Row),
+	# Shows why handles belong in a QtList (tests/owning.scm), so roc-qt lets it be:
+	# roc-qt: handles in a List on purpose
 	plain : List(Row),
 	poked : List(U64),
 	made : U64,

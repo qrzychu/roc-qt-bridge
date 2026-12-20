@@ -13,11 +13,18 @@
 
 #include <QByteArray>
 #include <QString>
+#include <QStringList>
 
 struct ProbedTypes
 {
     QByteArray json; // {"objects":[...]}, see TypeInfo.h; empty on failure
     QString error;
+    // Mistakes in the types that stop `roc-qt build`, `run` and `dev`: a strong
+    // handle (`Slots.Owned`) in a state's `List`, `Dict`, `Set` or `Box`.
+    QStringList problems;
+    // main.roc has the line `# roc-qt: handles in a List on purpose`: the
+    // problems are only warnings (an app that shows why the rule is there).
+    bool problemsAllowed = false;
 };
 
 // Runs the compiler and waits for it. Can be called from any thread.

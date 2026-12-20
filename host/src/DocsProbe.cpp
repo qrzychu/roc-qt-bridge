@@ -263,6 +263,58 @@ QJsonObject toJson(const Type &type, const Declarations &declarations, const QSt
     }
 }
 
+// Where a strong handle (`Slots.Owned`) is in a `List`, `Dict`, `Set` or `Box`,
+// at any depth: dropping a row of a plain list leaves it in the list's block
+// (a "seamless slice"), so its object lives on. `QtList` and `QtCache` free a
+// row at once. `path` is the field of the state, `holder` the outermost of
+// those types around it (empty while there is none).
+void findHandles(const Type &type, const Declarations &declarations, const QString &path, const QString &holder,
+                 bool direct, QStringList &out, int depth = 0)
+{
+    if (depth > 12) // a recursive type
+        return;
+    switch (type.kind) {
+    case Type::Apply: {
+        const QString name = type.name.section('.', -1);
+        if (name == "Owned") {
+            if (!holder.isEmpty())
+                out.append(QString("%1 is a %2(%3Owned(...)%4): keep handles in a QtList or QtCache, where removing "
+                                   "frees them at once")
+                               .arg(path, holder, direct ? "" : "... ", direct ? "" : " ..."));
+            return;
+        }
+        if (name == "List" || name == "Set" || name == "Box" || name == "Dict") {
+            for (const Type &arg : type.args)
+                findHandles(arg, declarations, path, holder.isEmpty() ? name : holder,
+                            holder.isEmpty() && type.args.size() == 1, out, depth + 1);
+            return;
+        }
+        for (const Type &arg : type.args)
+            findHandles(arg, declarations, path, holder, false, out, depth + 1);
+        if (type.args.isEmpty())
+            if (const auto declared = declarations.constFind(type.name); declared != declarations.constEnd())
+                findHandles(*declared, declarations, path, holder, direct, out, depth + 1);
+        return;
+    }
+    case Type::Record:
+        for (const Type::Member &field : type.members)
+            for (const Type &each : field.types)
+                findHandles(each, declarations, holder.isEmpty() ? path + '.' + field.name : path, holder, false, out,
+                            depth + 1);
+        return;
+    case Type::Tags:
+    case Type::Tuple:
+        for (const Type::Member &tag : type.members)
+            for (const Type &each : tag.types)
+                findHandles(each, declarations, path, holder, false, out, depth + 1);
+        for (const Type &each : type.args)
+            findHandles(each, declarations, path, holder, false, out, depth + 1);
+        return;
+    default:
+        return;
+    }
+}
+
 // The tags of a slot or signal union.
 QJsonArray tagsOf(const Type &type, const Declarations &declarations)
 {
@@ -324,7 +376,7 @@ struct Builder
     QString object; // Todos
 };
 
-QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder> &builders)
+QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder> &builders, QStringList &problems)
 {
     static const auto dotAll = QRegularExpression::DotMatchesEverythingOption;
     static const QRegularExpression entry(
@@ -376,6 +428,7 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
     for (qsizetype i = 0; i < builders.size(); ++i) {
         const Builder &builder = builders[i];
         const Type &type = types[i];
+        findHandles(type.args[0], declarations, builder.object, {}, false, problems);
         QJsonArray propList;
         int part = 0;
         addProps(type.args[1], declarations, propList, part);
@@ -431,8 +484,11 @@ ProbedTypes probeTypes(const QString &mainRoc)
     if (!finished || docs.exitStatus() != QProcess::NormalExit || (docs.exitCode() != 0 && docs.exitCode() != 2))
         return {{}, "roc docs failed: " + (finished ? QString::fromUtf8(docs.readAll()) : docs.errorString())};
     try {
-        const QJsonArray objects = readDocs(QDir(out.path()), module, builders);
-        return {QJsonDocument(QJsonObject{{"objects", objects}}).toJson(), {}};
+        QStringList problems;
+        const QJsonArray objects = readDocs(QDir(out.path()), module, builders, problems);
+        problems.removeDuplicates();
+        return {QJsonDocument(QJsonObject{{"objects", objects}}).toJson(), {}, problems,
+                source.contains("# roc-qt: handles in a List on purpose")};
     } catch (const std::exception &problem) {
         return {{}, QString("didn't understand what roc docs wrote (%1); this needs the Roc version in README.md")
                         .arg(problem.what())};

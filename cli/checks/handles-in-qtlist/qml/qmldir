@@ -1,0 +1,4 @@
+# The app's Roc objects for the QML tools, and the row types of its lists
+# (see roc-qt types).
+typeinfo ../build/roc.qmltypes
+import Roc

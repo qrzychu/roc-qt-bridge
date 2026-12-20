@@ -110,7 +110,7 @@ public:
         m_loaded = load();
         startProbe();
         saveTypes();
-        return m_loaded && m_host.writeTypes(m_loaded->api);
+        return m_loaded && m_host.writeTypes(m_loaded->api) && m_typeProblems.isEmpty();
     }
 
     // Check the QML against the types just written; the problems go to stderr.
@@ -138,6 +138,8 @@ public:
             return false;
         startProbe();
         saveTypes();
+        if (!m_typeProblems.isEmpty())
+            return false;
         m_host.setDevMode(true);
         if (!m_host.start(m_loaded->api))
             return false;
@@ -208,6 +210,13 @@ private:
         if (!m_probe.valid())
             return;
         const ProbedTypes types = m_probe.get();
+        // Said at each build; only the first one stops the session.
+        m_typeProblems = types.problemsAllowed ? QStringList() : types.problems;
+        for (const QString &problem : types.problems)
+            if (types.problemsAllowed)
+                qWarning("roc-qt: %s (allowed in main.roc)", qPrintable(problem));
+            else
+                qCritical("roc-qt: %s", qPrintable(problem));
         const QDir build(QFileInfo(m_options.mainRoc).absoluteDir().filePath("build"));
         QFile file(build.filePath(Host::TypeInfoFile));
         if (types.json.isEmpty()) {
@@ -427,6 +436,7 @@ private:
     QProcess *m_build = nullptr;
     std::unique_ptr<QProcess> m_check;
     std::future<ProbedTypes> m_probe;
+    QStringList m_typeProblems; // of the last probe
     bool m_buildAgain = false;
     QElapsedTimer m_buildTimer;
     QString m_builtStamp; // the .roc files as of the last build

@@ -28,9 +28,9 @@ max_title = 40
 ## What `Todos` knows about each todo. The rest, like its details, is the
 ## todo's own business. `item` keeps the todo's object: when the entry goes,
 ## the object goes too. `id` is the object's.
-# Entry : { id : U64, item : Slots.Owned(_), title : Str, done : Bool }
+# Entry : { id : U64, item : Slots.Owned(_, _), title : Str, done : Bool }
 
-# TodosModel : { entries : QtList(Entry), draft : Str, details : [NotYet, Made(Slots.Owned(_))] }
+# TodosModel : { entries : QtList(Entry), draft : Str, details : [NotYet, Made(Slots.Owned(_, _))] }
 #
 # `details` is `NotYet` only in `initial`: `start!` makes the details object
 # before any todo, as a state can't hold a handle before the app runs.
@@ -170,6 +170,10 @@ new_item = |title| { title, description: "", done: Bool.False }
 # make `done` and `description` writable from QML: the host finds them by their names.
 # `showing` is set by the details (`Shown`), and Main.qml highlights the row.
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+	# Not `details`: QML doesn't need it, and a todo's props would hold the
+	# details' address while the details' props hold the todo's. Each object's
+	# `Changed` carries its props, so Roc would see a type that holds itself.
+	.with_public_props(|todo| { title: todo.title, description: todo.description, done: todo.done, showing: todo.showing })
 	.with_slots(
 		|{ state, id, slots, .. }, slot|
 			match slot {
@@ -196,7 +200,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 
 ## The details: one object, not a singleton. `Todos` keeps it and QML reaches it
 ## as `Todos.details`; `todo` is the todo shown, or null in QML.
-# DetailsModel : { todo : [None, Display(Slots.Address(_))] }
+# DetailsModel : { todo : [None, Display(Slots.Address(_, _))] }
 
 # The shown todo is told it is shown, and the one before that it isn't.
 qt_details = QtObject.create_many(todo_details, "/todo-details")

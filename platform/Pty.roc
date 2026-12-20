@@ -20,7 +20,7 @@ Pty := [].{
 
 	## Start a program. What happens comes as messages `PtyEvent({ id, answer })`
 	## to the object at `address`. One with the same `id` is stopped first.
-	start! : Slots.Address([PtyEvent({ id : U64, answer : Pty.Event }), ..others]), U64, Pty.Start => {}
+	start! : Slots.Address([PtyEvent({ id : U64, answer : Pty.Event }), ..others], _), U64, Pty.Start => {}
 	start! = |address, id, request|
 		Service.start!({ service: "pty", object: address.object, path: address.path, tag: "PtyEvent", id, request: QtValue.encode(request) })
 

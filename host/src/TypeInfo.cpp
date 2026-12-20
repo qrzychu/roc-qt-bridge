@@ -145,8 +145,9 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
     }
     for (const QJsonValue &value : json["signals"].toArray()) {
         const QByteArray tag = value["name"].toString().toUtf8();
-        // How an object without signals spells its signal type.
-        if (tag != "NoSignals")
+        // How an object without signals spells its signal type, and the signal
+        // every object has for its subscribers (QML has the NOTIFY signals).
+        if (tag != "NoSignals" && tag != "Changed")
             types.signalSpecs.append({tag, lowerFirst(tag), static_cast<int>(value["payloads"].toArray().size())});
     }
     for (const QJsonValue &value : json["props"].toArray()) {

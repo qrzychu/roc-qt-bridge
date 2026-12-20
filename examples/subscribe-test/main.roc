@@ -17,7 +17,7 @@ board = QtObject.address(Board)
 
 items = QtObject.kind(Item)
 
-qt_item : QtObject(Item, { title : Str, done : Bool, count : U64 }, ItemMsg, [Deleted, Pinged, NoSignals], [], [])
+qt_item : QtObject(Item, ItemProps, ItemMsg, ItemSignal, [], [])
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, done: item.done, count: item.count })
 	.with_slots(
@@ -35,10 +35,15 @@ Item : { title : Str, done : Bool, count : U64 }
 
 ItemMsg : [Toggle, Rename(Str), Bump, Delete, Ping]
 
-Row : { item : Slots.Owned(ItemMsg) }
+ItemProps : { title : Str, done : Bool, count : U64 }
+
+# `Changed` with the props, and the signals of its own.
+ItemSignal : [Changed(ItemProps), Deleted, Pinged, NoSignals]
+
+Row : { item : Slots.Owned(ItemMsg, ItemSignal) }
 
 # The ids the platform picks start at 1000000; the log shows them from 0.
-short : Slots.Address(ItemMsg) -> Str
+short : Slots.Address(ItemMsg, ItemSignal) -> Str
 short = |address| (address.id() % 1000000).to_str()
 
 send_first! : QtList(Row), ItemMsg => {}

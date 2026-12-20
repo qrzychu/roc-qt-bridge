@@ -19,7 +19,7 @@ Clipboard := [].{
 
 	## From now on, send the object at `address` a message
 	## `ClipboardChanged({ id, answer })` with every new text.
-	watch! : Slots.Address([ClipboardChanged({ id : U64, answer : Str }), ..others]), U64 => {}
+	watch! : Slots.Address([ClipboardChanged({ id : U64, answer : Str }), ..others], _), U64 => {}
 	watch! = |address, id|
 		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "ClipboardChanged", id, request: [] })
 
@@ -40,7 +40,7 @@ Clipboard := [].{
 
 	## Like `watch!`, but for images too: a message `Copied({ id, answer })`
 	## each time.
-	watch_all! : Slots.Address([Copied({ id : U64, answer : Clipboard.Copied }), ..others]), U64 => {}
+	watch_all! : Slots.Address([Copied({ id : U64, answer : Clipboard.Copied }), ..others], _), U64 => {}
 	watch_all! = |address, id|
 		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "Copied", id, request: [QtValue.str("all")] })
 

@@ -14,7 +14,10 @@ items = QtObject.kind(Item)
 qt_item = QtObject.create_many(items, "/item")
 	.with_slots(|{ state, .. }, slot| match slot { Poke => Ok(({ ..state, pokes: state.pokes + 1 }, [])) })
 
-Board : { rows : QtList({ item : Slots.Owned([Poke]) }), count : U64 }
+# What an item sends: `Changed` with its props, which are its whole state.
+ItemSignal : [Changed(QtObject.Whole({ pokes : U64 })), NoSignals]
+
+Board : { rows : QtList({ item : Slots.Owned([Poke], ItemSignal) }), count : U64 }
 
 qt_board = QtObject.create(board, "/board")
 	.creates(qt_item)

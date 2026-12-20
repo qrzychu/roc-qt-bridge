@@ -21,8 +21,13 @@ import Slots
 ## - `msg`    : the object's slots, one tag per slot carrying its message
 ##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_update`
 ##              or `with_slots`
-## - `signal` : every signal the handler emits, and `NoSignals`, which is never
-##              sent: it gives the type a tag when there are no signals
+## - `signal` : every signal the handler emits; `NoSignals`, which is never
+##              sent: it gives the type a tag when there are no signals; and
+##              `Changed(props)`, which the platform sends to subscribers
+##              (`with_subscriptions`) after the props changed. The address
+##              (`QtObject.address`, `kind`) has the same type, so a
+##              subscriber can match on them. `init`, `new` and `creates`
+##              tie `Changed` to the final props
 ## - `err`    : every error the handler returns. A message QML sends that isn't
 ##              one of `msg` is not one of them: the platform logs it (see
 ##              `on_bad_message`)
@@ -53,18 +58,21 @@ QtObject(state, props, msg, signal, err, left) := {
 	# object keeps. `run!` calls the effects after a slot changed the state.
 	# `on_error!` gives the state from then on, or the error it leaves for the
 	# app's handler.
-	run! : Context(state, msg), List(QtValue.Node), Bool, (Effects(state, msg), msg => {}) => Ran(state, signal, err),
-	effects! : Effects(state, msg), msg => {},
+	run! : Context(state, msg, signal), List(QtValue.Node), Bool, (Effects(state, msg, signal), msg => {}) => Ran(state, signal, err),
+	effects! : Effects(state, msg, signal), msg => {},
 	has_effects : Bool,
-	on_error! : Context(state, msg), err => Try(state, left),
-	on_bad_message! : Context(state, msg), Str => {},
+
+	# The signals the handler returned, encoded: `with_slots` knows how.
+	encode_signals : List(signal) -> List(QtValue.Node),
+	on_error! : Context(state, msg, signal), err => Try(state, left),
+	on_bad_message! : Context(state, msg, signal), Str => {},
 }.{
 
 	## What the handlers get.
-	Context(state, msg) : { state : state, logger : Logger, slots : Slots(msg), id : U64 }
+	Context(state, msg, signal) : { state : state, logger : Logger, slots : Slots(msg, signal), id : U64 }
 
 	## What `with_effects` gets: the state before and after the slot.
-	Effects(state, msg) : { before : state, after : state, logger : Logger, slots : Slots(msg), id : U64 }
+	Effects(state, msg, signal) : { before : state, after : state, logger : Logger, slots : Slots(msg, signal), id : U64 }
 
 	## A write from QML into the state: the prop's name and the value QML wrote.
 	## The state comes back unchanged for a prop of another setter, or a value
@@ -390,7 +398,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	##     todos = QtObject.address(Todos)
 	##     qt_todos = QtObject.create(todos, "/todos")
 	##     todos.send!(ClearDone)
-	address : tag -> Slots.Address(msg)
+	address : tag -> Slots.Address(msg, signal)
 		where [tag.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
 
@@ -404,14 +412,14 @@ QtObject(state, props, msg, signal, err, left) := {
 	##     todo.address().send!(Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
-	kind : tag -> Slots.Kind(state, msg)
+	kind : tag -> Slots.Kind(state, msg, signal)
 		where [tag.QtValue.Encodable([])]
 	kind = |tag| { object: Slots.tag_name(tag) }
 
-	create : Slots.Address(msg), Str -> QtObject(state, Whole(state), msg, [NoSignals, ..signal], err, err)
+	create : Slots.Address(msg, [Changed(final), NoSignals, ..signal]), Str -> QtObject(state, Whole(state), msg, [Changed(final), NoSignals, ..signal], err, err)
 	create = |target, uri| QtObject.named(target.object, uri)
 
-	create_many : Slots.Kind(state, msg), Str -> QtObject(state, Whole(state), msg, [NoSignals, ..signal], err, err)
+	create_many : Slots.Kind(state, msg, [Changed(final), NoSignals, ..signal]), Str -> QtObject(state, Whole(state), msg, [Changed(final), NoSignals, ..signal], err, err)
 	create_many = |target, uri| QtObject.named(target.object, uri)
 
 	named : Str, Str -> QtObject(state, Whole(state), msg, signal, err, err)
@@ -427,13 +435,14 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: |ctx, message, _, _| Bad(ctx.state, QtValue.render(message)),
 		effects!: |_, _| {},
 		has_effects: Bool.False,
+		encode_signals: |_| [],
 		on_error!: |_, e| Err(e),
 		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
 	}
 
 	## One object of this kind to make, with its first state: give it to
 	## `slots.create!`, which makes it.
-	new : QtObject(state, props, msg, signal, err, left), state -> Slots.New(state, msg)
+	new : QtObject(state, props, msg, [Changed(props), ..signal], err, left), state -> Slots.New(state, msg, [Changed(props), ..signal])
 	new = |builder, state| { object: builder.object, state }
 
 	## Say that the handler makes objects of a kind (`slots.create!`). The
@@ -448,8 +457,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	## `QApp.handle_errors` too. Use it after this object's `handle_errors` or
 	## `recover` (they set which errors are left, and the kinds share that
 	## type): before one, the app stops at start and says so.
-	creates : QtObject(state, props, msg, signal, err, left), QtObject(made, made_props, made_msg, made_signal, made_err, left) -> QtObject(state, props, msg, signal, err, left)
-		where [made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
+	creates : QtObject(state, props, msg, signal, err, left), QtObject(made, made_props, made_msg, [Changed(made_props), ..made_signal], made_err, left) -> QtObject(state, props, msg, signal, err, left)
+		where [made_props.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
 	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, [], [])) }
 
 	## The same, and the object hears from each one it makes, like a C++ object
@@ -472,8 +481,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	## Only one object can hear a kind this way: of two `creates_with` of one
 	## kind, the first one the platform finds is used (the objects in `main` in
 	## their order, then the kinds they make).
-	creates_with : QtObject(state, props, msg, signal, err, left), QtObject(made, made_props, made_msg, made_signal, made_err, left), List(Watch(made, made_msg, made_signal, msg)) -> QtObject(state, props, msg, signal, err, left)
-		where [msg.QtValue.Encodable([]), made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
+	creates_with : QtObject(state, props, msg, signal, err, left), QtObject(made, made_props, made_msg, [Changed(made_props), ..made_signal], made_err, left), List(Watch(made, made_msg, [Changed(made_props), ..made_signal], msg)) -> QtObject(state, props, msg, signal, err, left)
+		where [msg.QtValue.Encodable([]), made_props.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
 	creates_with = |builder, made, watches| {
 		watchers = watches.map(|watch| QtObject.erased(builder.object, watch))
 		{ ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, watchers, [])) }
@@ -483,15 +492,15 @@ QtObject(state, props, msg, signal, err, left) := {
 	## maker's slot union.
 	Watch(state, msg, signal, by) := {
 		key : state -> List(QtValue.Node),
-		changed : state, Slots.Address(msg) -> [Send(by), Skip],
-		heard : signal, Slots.Address(msg) -> [Send(by), Skip],
+		changed : state, Slots.Address(msg, signal) -> [Send(by), Skip],
+		heard : signal, Slots.Address(msg, signal) -> [Send(by), Skip],
 	}
 
 	## After every change of the object's state, `key_of` picks a value from the
 	## new state. Only when it is another one than after the change before
 	## (`==` of its encoding) does `messages_of` run, with the value and the
 	## object's address. Nothing for the first state: the maker made it.
-	when_changed : (state -> key), (key, Slots.Address(msg) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
+	when_changed : (state -> key), (key, Slots.Address(msg, signal) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
 		where [key.QtValue.Encodable([])]
 	when_changed = |key_of, messages_of| {
 		key: |state| QtValue.encode(key_of(state)),
@@ -500,15 +509,15 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 
 	## Every signal the object's handler returns, after it has gone to QML.
-	listening : (signal, Slots.Address(msg) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
+	listening : (signal, Slots.Address(msg, signal) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
 	listening = |messages_of| { key: |_| [], changed: |_, _| Skip, heard: messages_of }
 
 	## A watch without the maker's slot union: messages as nodes, none for `Skip`.
 	Watcher(state, msg, signal) : {
 		creator : Str,
 		key : state -> List(QtValue.Node),
-		changed : state, Slots.Address(msg) -> List(QtValue.Node),
-		heard : signal, Slots.Address(msg) -> List(QtValue.Node),
+		changed : state, Slots.Address(msg, signal) -> List(QtValue.Node),
+		heard : signal, Slots.Address(msg, signal) -> List(QtValue.Node),
 	}
 
 	erased : Str, Watch(state, msg, signal, by) -> Watcher(state, msg, signal)
@@ -545,6 +554,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -576,6 +586,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			run!: builder.run!,
 			effects!: builder.effects!,
 			has_effects: builder.has_effects,
+			encode_signals: builder.encode_signals,
 			on_error!: builder.on_error!,
 			on_bad_message!: builder.on_bad_message!,
 		}
@@ -617,6 +628,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -648,6 +660,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -687,6 +700,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -754,6 +768,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -783,7 +798,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## general form. A pure `update` is easy to test with `expect`.
 	with_update :
 		QtObject(state, props, msg, signal, err, left), (state, msg -> state) -> QtObject(state, props, msg, signal, err, left)
-			where [msg.QtValue.Parseable]
+			where [msg.QtValue.Parseable, signal.QtValue.Encodable([])]
 	with_update = |builder, update| builder.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 	## All slots in one handler, Elm-style: `|ctx, slot| match slot { ... }`.
@@ -792,8 +807,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	## A message QML sends that doesn't parse into `msg` never gets to the
 	## handler: the platform logs it (see `on_bad_message`).
 	with_slots :
-		QtObject(state, props, msg, signal, err, left), (Context(state, msg), msg => Try((state, List(signal)), err)) -> QtObject(state, props, msg, signal, err, left)
-			where [msg.QtValue.Parseable]
+		QtObject(state, props, msg, signal, err, left), (Context(state, msg, signal), msg => Try((state, List(signal)), err)) -> QtObject(state, props, msg, signal, err, left)
+			where [msg.QtValue.Parseable, signal.QtValue.Encodable([])]
 	with_slots = |builder, handler| {
 		run! = |ctx, nodes, has_effects, effects!| {
 			parsed : Try(msg, [InvalidQtValue])
@@ -824,7 +839,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			}
 		}
 
-		{ ..builder, run!: run! }
+		{ ..builder, run!: run!, encode_signals: |signals| signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)) }
 	}
 
 	## Effects next to a pure `update`, for slots that also tell other objects,
@@ -857,7 +872,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## The state from before is kept until the effects ran, so the slot changes
 	## a copy of a long list in the state (see `expect-allocations-below` in
 	## the UI tests); an object without effects keeps nothing it needn't.
-	with_effects : QtObject(state, props, msg, signal, err, left), (Effects(state, msg), msg => {}) -> QtObject(state, props, msg, signal, err, left)
+	with_effects : QtObject(state, props, msg, signal, err, left), (Effects(state, msg, signal), msg => {}) -> QtObject(state, props, msg, signal, err, left)
 	with_effects = |builder, effects!| {
 		earlier! = builder.effects!
 		{
@@ -874,7 +889,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## handle; the app's `QApp.handle_errors` gets them. When it returns `Err`
 	## for none, the app needs no handler for this object.
 	handle_errors :
-		QtObject(state, props, msg, signal, err, _left), (Context(state, msg), err => Try({}, left)) -> QtObject(state, props, msg, signal, err, left)
+		QtObject(state, props, msg, signal, err, _left), (Context(state, msg, signal), err => Try({}, left)) -> QtObject(state, props, msg, signal, err, left)
 	handle_errors = |builder, handler| {
 		object: builder.object,
 		uri: builder.uri,
@@ -887,6 +902,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: |ctx, e| handler(ctx, e).map_ok(|{}| ctx.state),
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -913,6 +929,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		run!: builder.run!,
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
+		encode_signals: builder.encode_signals,
 		on_error!: |{ state, .. }, e| handler(state, e),
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -932,15 +949,15 @@ QtObject(state, props, msg, signal, err, left) := {
 	##         logger.log_error!("bad message ${text}")
 	##         slots.trigger!(ShowProblem("Something went wrong"))
 	##     })
-	on_bad_message : QtObject(state, props, msg, signal, err, left), (Context(state, msg), Str => {}) -> QtObject(state, props, msg, signal, err, left)
+	on_bad_message : QtObject(state, props, msg, signal, err, left), (Context(state, msg, signal), Str => {}) -> QtObject(state, props, msg, signal, err, left)
 	on_bad_message = |builder, handler| { ..builder, on_bad_message!: handler }
 
 	## The state must derive `encoder_for` and `parser_for`: records and tag
 	## unions do; a nominal type opts in with `encoder_for : _` and
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
-	init : QtObject(state, props, msg, signal, err, left), [QtSingleton(state)] -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	init : QtObject(state, props, msg, [Changed(props), ..signal], err, left), [QtSingleton(state)] -> Registration(left)
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The same, and `start!` runs once when the app starts, before the QML
@@ -956,8 +973,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	## the snapshot doesn't fit the new state (a fresh state) does it run again.
 	## The first state is what QML sees until then, and where a hot reload takes
 	## the value of a new field from.
-	init! : QtObject(state, props, msg, signal, err, left), [QtSingleton(state)], (Context(state, msg) => state) -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	init! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), [QtSingleton(state)], (Context(state, msg, [Changed(props), ..signal]) => state) -> Registration(left)
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init! = |builder, QtSingleton(initial), start!| {
 		first = QtObject.registration(builder, initial)
 		{
@@ -979,12 +996,12 @@ QtObject(state, props, msg, signal, err, left) := {
 	parts_of = |builder, state| builder.makers().map(|make| make(state))
 
 	registration : QtObject(state, props, msg, signal, err, left), state -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
 
 	## `parts`: the props of `state`.
 	registered : QtObject(state, props, msg, signal, err, left), state, List(Part(state)) -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registered = |builder, state, parts| {
 		object: builder.object,
 		uri: builder.uri,
@@ -1016,8 +1033,7 @@ QtObject(state, props, msg, signal, err, left) := {
 
 	## Run the handlers of one object for one message. `typed`: the signals
 	## before they are encoded, for the watches of its maker.
-	call! : QtObject(state, props, msg, signal, err, left), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), typed : List(signal), unhandled : List(left) }
-		where [signal.QtValue.Encodable([])]
+	call! : QtObject(state, props, msg, signal, err, left), Slots.Address(msg, signal), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), typed : List(signal), unhandled : List(left) }
 	call! = |builder, target, id, state, message| {
 		# The state goes to the handler and is not named here again: what the
 		# handler returns is the state from then on, also after an error.
@@ -1031,7 +1047,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		match ran {
 			Done(new_state, signals) => {
 				state: new_state,
-				signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
+				signals: (builder.encode_signals)(signals),
 				typed: signals,
 				unhandled: [],
 			}
@@ -1081,7 +1097,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## - the signals of a call come after the id of the object that sent them
 	## - `watchers`: what the objects that make them hear (`creates_with`)
 	registration_many : QtObject(state, props, msg, signal, err, left), List(Watcher(state, msg, signal)), List({ id : U64, by : Str, state : state }) -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration_many = |builder, watchers, members|
 		QtObject.registered_many(builder, watchers, members.map(|{ id, by, state }| { id, by, live: Live(QtObject.alive(builder, watchers, by, state)) }))
 
@@ -1115,7 +1131,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## After a call of a member: its maker's watches, each with the key it
 	## picked before, the new state and the signals. Posts what they say, and
 	## gives the new keys.
-	tell! : List(Watcher(state, msg, signal)), Str, Slots.Address(msg), List(List(QtValue.Node)), state, List(signal) => List(List(QtValue.Node))
+	tell! : List(Watcher(state, msg, signal)), Str, Slots.Address(msg, signal), List(List(QtValue.Node)), state, List(signal) => List(List(QtValue.Node))
 	tell! = |watchers, by, sender, keys, state, signals| {
 		mine = QtObject.watchers_of(watchers, by)
 		if mine.is_empty() {
@@ -1141,7 +1157,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 
 	registered_many : QtObject(state, props, msg, signal, err, left), List(Watcher(state, msg, signal)), List(Member(state)) -> Registration(left)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registered_many = |builder, watchers, members| {
 		object: builder.object,
 		uri: builder.uri,
@@ -1448,7 +1464,7 @@ expect {
 # the maker gets, encoded too. `Skip` is nothing.
 TestItem : { done : Bool, title : Str }
 
-test_sender : Slots.Address([Toggle])
+test_sender : Slots.Address([Toggle], _)
 test_sender = { object: "Item", path: Slots.path_to(5), never: [] }
 
 test_done_watch : QtObject.Watcher(TestItem, [Toggle], [Deleted, Pinged])
@@ -1612,9 +1628,9 @@ expect {
 # `creates` after `handle_errors` or `recover`: those set the errors that are
 # left, which is the kinds' type too. Before one the kinds would be dropped,
 # and the app stops at start with this.
-test_made = |{}| QtObject.create_many(QtObject.kind(Made), "/made").with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ size: state.size + 1.U64 }, [])) })
+test_made_kind = QtObject.create_many(QtObject.kind(Made), "/made").with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ size: state.size + 1.U64 }, [])) })
 
-test_maker = |{}|
+test_maker_object =
 	QtObject.create(QtObject.address(Maker), "/maker").with_slots(
 		|{ state, .. }, slot|
 			match slot {
@@ -1622,9 +1638,13 @@ test_maker = |{}|
 			},
 	)
 
+# A builder that is never registered or made has no props for its `Changed`
+# (`init`, `new` and `creates` give it them): `new` does it here.
+test_maker_new = QtObject.new(test_maker_object, { count: 0 })
+
 expect {
-	early = test_maker({}).creates(test_made({})).recover(|state, err| match err { Full => Ok(state) })
-	late = test_maker({}).handle_errors(|_, err| match err { Full => Ok({}) }).creates(test_made({}))
+	early = test_maker_object.creates(test_made_kind).recover(|state, err| match err { Full => Ok(state) })
+	late = test_maker_object.handle_errors(|_, err| match err { Full => Ok({}) }).creates(test_made_kind)
 	early.problems == ["creates comes before recover, which drops the kinds: use creates and creates_with after recover"]
 	and early.kinds.is_empty()
 	and late.problems.is_empty()
@@ -1634,13 +1654,13 @@ expect {
 # An object prop that may be none takes what QML writes: an object, or null.
 expect {
 	builder = QtObject.named("Shelf", "/shelf").with_setters_for(|shelf| shelf, |_, shelf| shelf)
-	book : Slots.Address([Toggle])
+	book : Slots.Address([Toggle], _)
 	book = { object: "Book", path: Slots.path_to(7), never: [] }
-	chosen : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	chosen : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
 	chosen = QtObject.write(builder.setters, { selected: None }, "selected", QtValue.encode(book), [])
-	cleared : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	cleared : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
 	cleared = QtObject.write(builder.setters, { selected: Some(book) }, "selected", [QtValue.null], [])
-	wrong : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	wrong : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
 	wrong = QtObject.write(builder.setters, { selected: None }, "selected", [QtValue.int(3)], [])
 	match (chosen, cleared, wrong) {
 		(Done(a, _), Done(b, _), Bad(c, _)) => a.selected == Some(book) and b.selected == None and c.selected == None

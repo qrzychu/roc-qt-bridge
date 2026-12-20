@@ -18,8 +18,6 @@ items = QtObject.kind(Item)
 
 partners = QtObject.kind(Partner)
 
-Row : { title : Str, item : Slots.Owned([Poke, PokePartner, Meet(Slots.Address([Poke]))]) }
-
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, pokes: item.pokes })
 	.with_slots(
@@ -43,6 +41,10 @@ qt_item = QtObject.create_many(items, "/item")
 
 # A partner knows its item, and reports to the board too.
 qt_partner = QtObject.create_many(partners, "/partner")
+	# Not `item`: the item's messages hold the partner's address, and a
+	# partner's `Changed` carries its props, so Roc would see a type that
+	# holds itself.
+	.with_public_props(|partner| { owner: partner.owner })
 	.with_slots(
 		|{ state, id, .. }, slot|
 			match slot {

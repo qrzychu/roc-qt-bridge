@@ -32,7 +32,7 @@ SQLite := [].{
 	## `address` needs a slot
 	## `QueryDone({ id : U64, answer : [Rows(SQLite.Rows), Failed(Str)] })`.
 	## A query with an `id` that is still running replaces that one.
-	start! : Slots.Address([QueryDone({ id : U64, answer : [Rows(SQLite.Rows), Failed(Str)] }), ..others]), U64, SQLite.Query => {}
+	start! : Slots.Address([QueryDone({ id : U64, answer : [Rows(SQLite.Rows), Failed(Str)] }), ..others], _), U64, SQLite.Query => {}
 	start! = |address, id, { file, sql, params, skip, limit }|
 		SQLite.start_host!(address.object, address.path, id, file, sql, QtValue.encode(params), skip, limit)
 

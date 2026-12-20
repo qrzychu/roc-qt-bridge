@@ -190,7 +190,7 @@ using Declarations = QHash<QString, Type>;
 QJsonObject toJson(const Type &type, const Declarations &declarations, const QString &name = {}, int depth = 0);
 
 // The tag names of a slot union, sorted: which object takes the messages of a
-// `Slots.Address(msg)`.
+// `Slots.Address(msg, signal)`.
 QString tagSignature(const Type &type, const Declarations &declarations)
 {
     const Type resolved = type.kind == Type::Apply ? declarations.value(type.name) : type;
@@ -239,7 +239,7 @@ QJsonObject toJson(const Type &type, const Declarations &declarations, const QSt
         // `QtObject.shown(list, f)`: a list of what `f` gives.
         if (type.name.section('.', -1) == "Shown" && type.args.size() == 2)
             return {{"k", "list"}, {"of", toJson(type.args[1], declarations, {}, depth + 1)}};
-        if (type.name.section('.', -1) == "Address" && type.args.size() == 1)
+        if (type.name.section('.', -1) == "Address" && type.args.size() == 2)
             return {{"k", "object"}, {"kind", kindBySlots().value(tagSignature(type.args[0], declarations))}};
         if (!type.args.isEmpty())
             return other;

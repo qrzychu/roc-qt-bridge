@@ -18,7 +18,12 @@ Book : { title : Str, read : Bool }
 
 BookMsg : [Toggle, Rename(Str)]
 
-qt_book : QtObject(Book, (QtObject.Whole(Book), QtObject.Writable(Book)), BookMsg, [NoSignals], [], [])
+BookProps : (QtObject.Whole(Book), QtObject.Writable(Book))
+
+# A book sends only `Changed`, with its props.
+BookSignal : [Changed(BookProps), NoSignals]
+
+qt_book : QtObject(Book, BookProps, BookMsg, BookSignal, [], [])
 qt_book = QtObject.create_many(books, "/book")
 	# Each field is a prop QML may assign: `book.read = true`.
 	.with_setters_for(|book| book, |_, book| book)
@@ -39,11 +44,11 @@ qt_book = QtObject.create_many(books, "/book")
 	)
 
 # The shelf holds the strong handles; QML gets the addresses, as objects.
-Row : { book : Slots.Owned(BookMsg) }
+Row : { book : Slots.Owned(BookMsg, BookSignal) }
 
-Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg))], added : U64, toggles : U64, read_changes : U64 }
+Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg, BookSignal))], added : U64, toggles : U64, read_changes : U64 }
 
-ShelfMsg : [Add, Select(Slots.Address(BookMsg)), SelectNone, RemoveSelected, MoveLastFirst, Toggled, ReadChanged]
+ShelfMsg : [Add, Select(Slots.Address(BookMsg, BookSignal)), SelectNone, RemoveSelected, MoveLastFirst, Toggled, ReadChanged]
 
 
 qt_shelf = QtObject.create(shelf, "/shelf")

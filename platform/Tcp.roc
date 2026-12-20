@@ -32,7 +32,7 @@ Tcp := [].{
 	## Open a connection. The object at `address` needs a slot
 	## `TcpEvent({ id : U64, answer : Tcp.Event })`. A connection with an `id`
 	## that is open already is closed first.
-	connect! : Slots.Address([TcpEvent({ id : U64, answer : Tcp.Event }), ..others]), U64, Tcp.Target => {}
+	connect! : Slots.Address([TcpEvent({ id : U64, answer : Tcp.Event }), ..others], _), U64, Tcp.Target => {}
 	connect! = |address, id, target|
 		Service.start!({ service: "tcp", object: address.object, path: address.path, tag: "TcpEvent", id, request: QtValue.encode(target) })
 

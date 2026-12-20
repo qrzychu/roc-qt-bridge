@@ -387,8 +387,9 @@ A `Dec` stays exact in Roc, also across a hot reload and in messages between
 objects. QML only gets a `double`, so do the arithmetic in Roc, and for long
 results give QML a text prop: `display: state.value.to_str()`.
 
-To lock the types in, annotate them. The signals then include `NoSignals`:
-`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _, _)`.
+To lock the types in, annotate them. The signals then include `NoSignals`, and
+`Changed` with the props, which the platform sends to subscribers (see "Objects
+talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSignals, Saved(U64)], _, _)`.
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,
@@ -638,7 +639,7 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   A kind's builder takes what any object's does: `with_update`, `with_effects`,
   `with_setters_for` (QML then assigns an object's prop, `book.read = true`), `recover`. See
   `examples/object-props`.
-- **strong and weak handles**: `create!` returns a `Slots.Owned(msg)`, the strong
+- **strong and weak handles**: `create!` returns a `Slots.Owned(msg, signal)`, the strong
   handle. The object lives as long as that value, or a copy of it, is kept in the
   state of the object that made it, in a `QtList` or `QtCache` row: those free a row
   they remove at once. Not in a plain `List` (nor a `Set`, a `Dict` value or a `Box`,
@@ -649,7 +650,7 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   shows the problem on purpose has the line `# roc-qt: handles in a List on purpose`). It can't go
   into a message, a signal or a prop: that does not compile (the type error names
   `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
-  can't keep each other alive. Everything else uses a `Slots.Address(msg)`, the weak
+  can't keep each other alive. Everything else uses a `Slots.Address(msg, signal)`, the weak
   handle: `owned.address()`, `todo_items.at(id)`, `QtObject.address(Todos)`, or
   `slots.me()` for the object's own. An address keeps nothing alive; put it in
   states, messages, props (see below), or use it as a `Dict` key or

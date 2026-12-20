@@ -16,7 +16,10 @@ board = QtObject.address(Board)
 
 items = QtObject.kind(Item)
 
-Row : { title : Str, item : Slots.Owned([Poke]) }
+# What an item sends: `Changed` with its props, which are its whole state.
+ItemSignal : [Changed(QtObject.Whole({ title : Str, pokes : U64 })), NoSignals]
+
+Row : { title : Str, item : Slots.Owned([Poke], ItemSignal) }
 
 Model : {
 	left : QtList(Row),

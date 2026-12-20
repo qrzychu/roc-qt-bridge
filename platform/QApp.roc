@@ -23,7 +23,7 @@ QApp(err) := {
 	## (rendered as JSON-like text, only when there is an error) and a logger.
 	## It can pass things back to any object with `address.send!(message)`. Its
 	## `slots` are of no object, so `slots.trigger!` can't be called.
-	ErrorContext : { object : Str, message : Str, logger : Logger, slots : Slots([]) }
+	ErrorContext : { object : Str, message : Str, logger : Logger, slots : Slots([], []) }
 
 	new : {} -> QApp(err)
 	new = |{}| { qml: "", entities: [], registrations: [] }

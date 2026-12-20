@@ -8,7 +8,7 @@ Motion := [].{
 	## Send the object at `address` a message `MotionChanged({ id, answer })` now,
 	## and whenever the setting changes. `answer` is true if there should be
 	## less motion.
-	watch! : Slots.Address([MotionChanged({ id : U64, answer : Bool }), ..others]), U64 => {}
+	watch! : Slots.Address([MotionChanged({ id : U64, answer : Bool }), ..others], _), U64 => {}
 	watch! = |address, id|
 		Service.start!({ service: "motion", object: address.object, path: address.path, tag: "MotionChanged", id, request: [] })
 

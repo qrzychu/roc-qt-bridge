@@ -13,16 +13,17 @@ computer = QtObject.address(Computer)
 
 watch = 1.U64
 
-# Model : {
-# 	live : Bool,
-# 	every_ms : U64,
-# 	page : [Performance, Processes],
-# 	history : List(Telemetry.System),
-# 	processes : List(Telemetry.Process),
-# 	query : Str,
-# 	column : Monitor.Column,
-# 	descending : Bool,
-# }
+Model : {
+	live : Bool,
+	every_ms : U64,
+	page : [Performance, Processes],
+	history : List(Telemetry.System),
+	processes : List(Telemetry.Process),
+	query : Str,
+	column : Monitor.Column,
+	descending : Bool,
+}
+initial : Model
 initial = {
 	live: Bool.True,
 	every_ms: 1000.U64,

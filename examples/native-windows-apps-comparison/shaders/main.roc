@@ -10,17 +10,18 @@ import Studio
 
 shader_studio = QtObject.address(ShaderStudio)
 
-# Model : {
-# 	study : Studio.Study,
-# 	pacing : Studio.Pacing,
-# 	paused : Bool,
-# 	reduced : Bool,
-# 	pointer : Bool,
-# 	speed : I64,
-# 	gloss : I64,
-# 	hue : I64,
-# 	clock : Studio.Clock,
-# }
+Model : {
+	study : Studio.Study,
+	pacing : Studio.Pacing,
+	paused : Bool,
+	reduced : Bool,
+	pointer : Bool,
+	speed : I64,
+	gloss : I64,
+	hue : I64,
+	clock : Studio.Clock,
+}
+initial : Model
 initial = {
 	study: Field,
 	pacing: DisplaySync,
@@ -34,10 +35,10 @@ initial = {
 }
 
 ## What the meter measures. The sliders aren't part of it.
-# sampled : Model -> _
+sampled : Model -> _
 sampled = |model| (model.study, model.pacing, model.paused, model.reduced, model.pointer)
 
-# update : Model, _ -> Model
+update : Model, _ -> Model
 update = |model, slot| {
 	next = match slot {
 		Select(study) => { ..model, study }

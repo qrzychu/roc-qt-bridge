@@ -29,22 +29,23 @@ preset = |name|
 
 ## `page_sql` and `page_parameter` are what the rows on screen come from, also
 ## after the text was changed.
-# Model : {
-# 	file : Str,
-# 	tables : List(Browser.Table),
-# 	sql : Str,
-# 	parameter : Str,
-# 	page_sql : Str,
-# 	page_parameter : Str,
-# 	columns : List(Str),
-# 	rows : List(List(Str)),
-# 	skip : U64,
-# 	more : Bool,
-# 	running : Bool,
-# 	status : Str,
-# 	problem : Str,
-# 	saved : List({ saved_id : I64, sql : Str, parameter : Str }),
-# }
+Model : {
+	file : Str,
+	tables : List(Browser.Table),
+	sql : Str,
+	parameter : Str,
+	page_sql : Str,
+	page_parameter : Str,
+	columns : List(Str),
+	rows : List(List(Str)),
+	skip : U64,
+	more : Bool,
+	running : Bool,
+	status : Str,
+	problem : Str,
+	saved : List({ saved_id : I64, sql : Str, parameter : Str }),
+}
+initial : Model
 initial = {
 	file: "",
 	tables: [],

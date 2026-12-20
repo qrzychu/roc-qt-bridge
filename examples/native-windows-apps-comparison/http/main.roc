@@ -20,17 +20,18 @@ preview_bytes = 20_000.U64
 
 ## `copied` is what to say next to the copy button. `details` is what it copies;
 ## empty until a request is done.
-# Model : {
-# 	url : Str,
-# 	status : Str,
-# 	metrics : Str,
-# 	problem : Str,
-# 	badge : [Ready, Fetching, Cancelled, Status(U16), Error],
-# 	body : Str,
-# 	headers : List(Http.Header),
-# 	details : Str,
-# 	copied : Str,
-# }
+Model : {
+	url : Str,
+	status : Str,
+	metrics : Str,
+	problem : Str,
+	badge : [Ready, Fetching, Cancelled, Status(U16), Error],
+	body : Str,
+	headers : List(Http.Header),
+	details : Str,
+	copied : Str,
+}
+initial : Model
 initial = {
 	url: "https://example.com",
 	status: "Enter a URL and press Fetch.",

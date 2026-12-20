@@ -13,14 +13,15 @@ clips = QtObject.address(Clips)
 # The one thing this app watches.
 clipboard = 1.U64
 
-# Model : {
-# 	history : History.History,
-# 	query : Str,
-# 	filter : History.Filter,
-# 	selected : Str,
-# 	paused : Bool,
-# 	status : Str,
-# }
+Model : {
+	history : History.History,
+	query : Str,
+	filter : History.Filter,
+	selected : Str,
+	paused : Bool,
+	status : Str,
+}
+initial : Model
 initial = {
 	history: History.empty(50),
 	query: "",

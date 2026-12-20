@@ -10,7 +10,7 @@ import pf.Text
 contacts = QtObject.address(Contacts)
 
 # The fields are the names Qt's QML uses for a row.
-# Contact : { fullName : Str, address : Str, city : Str, number : Str }
+Contact : { fullName : Str, address : Str, city : Str, number : Str }
 contact = |fullName, address, city, number| { fullName, address, city, number }
 
 ## The example's own contacts, in its order.
@@ -30,7 +30,7 @@ initial = [
 
 ## In front of the first contact that doesn't come before it. `compare_exact`
 ## goes by the bytes, as `>` on two `QString`s does in the C++.
-# insert : List(Contact), Contact -> List(Contact)
+insert : List(Contact), Contact -> List(Contact)
 insert = |list, new| {
 	row = list.find_first_index(|old| Text.compare_exact(old.fullName, new.fullName) != Before) ?? list.len()
 	list.insert(row, new) ?? list

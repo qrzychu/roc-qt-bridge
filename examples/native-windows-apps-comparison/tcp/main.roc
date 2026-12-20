@@ -23,29 +23,30 @@ shown_lines = 1000.U64
 ## `target` is where the page's connection goes. `bytes` and `lines` are what
 ## arrived on it for the request it is doing: an unfinished line, and the
 ## lines before.
-# Model : {
-# 	host : Str,
-# 	port : Str,
-# 	local : Bool,
-# 	path : Str,
-# 	session : [Disconnected, Opening, Connected, Asking],
-# 	target : Wire.Target,
-# 	requests : U64,
-# 	bytes : List(U8),
-# 	lines : List(Str),
-# 	connection_status : Str,
-# 	answer_status : Str,
-# 	head : List(Str),
-# 	streaming : Bool,
-# 	stream_target : Wire.Target,
-# 	stream_bytes : List(U8),
-# 	stream_lines : QtList(Str),
-# 	stream_count : U64,
-# 	stream_status : Str,
-# 	received : U64,
-# 	title : Str,
-# 	problem : Str,
-# }
+Model : {
+	host : Str,
+	port : Str,
+	local : Bool,
+	path : Str,
+	session : [Disconnected, Opening, Connected, Asking],
+	target : Wire.Target,
+	requests : U64,
+	bytes : List(U8),
+	lines : List(Str),
+	connection_status : Str,
+	answer_status : Str,
+	head : List(Str),
+	streaming : Bool,
+	stream_target : Wire.Target,
+	stream_bytes : List(U8),
+	stream_lines : QtList(Str),
+	stream_count : U64,
+	stream_status : Str,
+	received : U64,
+	title : Str,
+	problem : Str,
+}
+initial : Model
 initial = {
 	host: "example.com",
 	port: "443",

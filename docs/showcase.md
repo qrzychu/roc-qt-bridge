@@ -76,18 +76,18 @@ lines changed.
 
 Read first:
 
-- [main.roc:32-58](../examples/qt-comparison/contactlist/main.roc#L32-L58): the byte order of
-  names, the sorted insert and `update`.
-- [main.roc:60-62](../examples/qt-comparison/contactlist/main.roc#L60-L62): the whole model for
+- [main.roc:31-50](../examples/qt-comparison/contactlist/main.roc#L31-L50): the sorted insert,
+  by bytes (`Text.compare_exact`), and `update`.
+- [main.roc:52-54](../examples/qt-comparison/contactlist/main.roc#L52-L54): the whole model for
   QML: `.with_public_props(|list| { items: list })`.
 
 Shows: a plain `List` of records as a list model; the host finds the rows that changed.
 
-Against C++: 48 lines against Qt's 104 of `contactmodel.h` and `.cpp`
+Against C++: 42 lines against Qt's 104 of `contactmodel.h` and `.cpp`
 ([README](../examples/qt-comparison/contactlist/README.md)). The C++ names every field in an enum,
 `data`, `roleNames`, `get`, `append` and `set`, and needs the right `beginInsertRows` for each
-change. C++ does better at sorting text (Roc 0.1.0 has no order for text, so the app compares
-bytes) and at moving a row: with a plain `List` a renamed contact that moves far updates every row
+change. C++ does better at sorting text (Roc 0.1.0 has no order for text, so the platform's `Text`
+compares bytes) and at moving a row: with a plain `List` a renamed contact that moves far updates every row
 in between. For long lists see [performance.md](performance.md#lists): the same app with a
 `QtList` changes one of 10,000 contacts in 22 µs, against 5.7 µs in C++ and 5,383 µs with a plain
 list prop.
@@ -334,7 +334,7 @@ Read first:
   number box that works out `12 * 3`.
 
 Shows: nine objects that send each other messages, `WindowFrame`, `Clipboard`, `Files`. Against the
-original: 1,030 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
+original: 1,030 lines of Roc in `main.roc`, 910 in modules and 3,200 of QML, against 5,200 lines of
 Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 ## Roc and C++ together
@@ -359,11 +359,11 @@ as a message. Neither side knows about the other; they meet in QML
 
 Read first:
 
-- [main.roc:71-100](../examples/long-list/main.roc#L71-L100): `update`, the list's functions with
+- [main.roc:62-91](../examples/long-list/main.roc#L62-L91): `update`, the list's functions with
   `?`.
-- [main.roc:39-56](../examples/long-list/main.roc#L39-L56): `place`, finding a row's place by
+- [main.roc:31-47](../examples/long-list/main.roc#L31-L47): `place`, finding a row's place by
   halving, with `get`.
-- [main.roc:105-118](../examples/long-list/main.roc#L105-L118): a handler that can fail.
+- [main.roc:96-109](../examples/long-list/main.roc#L96-L109): a handler that can fail.
 
 Shows: `QtList` (`update`, `insert`, `move`, `remove`, `replace`), and a UI test that fails when a
 change copies the list ([README](../examples/long-list/README.md)). Measured with the contact list

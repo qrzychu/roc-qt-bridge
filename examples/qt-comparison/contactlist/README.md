@@ -12,7 +12,7 @@ and one missing contact is handled. Five more lines give controls a name for the
 (`.ui.qml` files are renamed to `.qml`, and Qt Design Studio's mock model is left out.)
 
 What differs is the model: 104 lines of C++ (`contactmodel.h`, `contactmodel.cpp`) against
-48 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
+42 lines of Roc. Eleven lines on each side are the contacts themselves, and the Roc count
 includes 7 lines of `main`, which C++ has in a file of its own.
 
 ## What C++ needs to show a list
@@ -50,8 +50,8 @@ do, and moving it needs `beginMoveRows`.
 ## Where C++ does better
 
 - **Sorting text.** `fullName > other.fullName` is one operator, and Qt has
-  `localeAwareCompare`. Roc 0.1.0 has no order for text, so `before` compares bytes: it
-  puts `É` after `Z`.
+  `localeAwareCompare`. Roc 0.1.0 has no order for text; the platform's `Text.compare_exact`
+  compares bytes, which is the order of `>` here too. Neither puts `É` next to `E`.
 - **Control over rows.** Roc finds the rows that changed by comparing the whole old and new list, and
   only keeps the start and end that stayed the same. Moving a contact far updates every row in
   between, and the view can't animate it as a move. A `QtList` has `move` for that (see

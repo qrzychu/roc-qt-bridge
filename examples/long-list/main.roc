@@ -3,6 +3,7 @@ app [main] { pf: platform "../../platform/main.roc" }
 import pf.QtList
 import pf.QtObject
 import pf.QApp
+import pf.Text
 
 # A list of any length that QML shows, as a `QtList`. A call that changes one
 # row costs the same for five rows as for 100,000: the list writes down what is
@@ -23,28 +24,18 @@ row = |id| { id, title: "Row ${id.to_str()}", score: 0 }
 numbered : U64 -> List(Row)
 numbered = |count| List.from_iter((0..<count).iter()).map(row)
 
-## Roc has no order for text, so this compares the bytes.
-before : List(U8), List(U8) -> Bool
-before = |a, b|
-	match (a, b) {
-		(_, []) => Bool.False
-		([], _) => Bool.True
-		([x, .. as rest_a], [y, .. as rest_b]) => if x == y { before(rest_a, rest_b) } else { x < y }
-	}
-
 ## The row of the first one whose title doesn't come before `title`, not
 ## counting row `skip`, in rows that are in the order of their titles: half of
 ## what is left goes at each step, so 10,000 rows take 14 steps. It reads single
 ## rows with `get`: `items` would make a new list of all of them.
 place : QtList(Row), Str, U64 -> U64
 place = |rows, title, skip| {
-	bytes = title.to_utf8()
 	var $from = 0
 	var $to = if skip < rows.len() { rows.len() - 1 } else { rows.len() }
 	while $from < $to {
 		middle = ($from + $to) // 2
 		match rows.get(if middle < skip { middle } else { middle + 1 }) {
-			Ok(old) if before(old.title.to_utf8(), bytes) => {
+			Ok(old) if Text.compare_exact(old.title, title) == Before => {
 				$from = middle + 1
 			}
 			_ => {

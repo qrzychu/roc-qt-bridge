@@ -505,12 +505,13 @@ QtObject(state, props, msg, signal, err, left) := {
 	##         .with_subscriptions(
 	##             |todo| todo.details,
 	##             |details, me| [
-	##                 QtObject.on(details, |shown| shown.state.todo, |todo| Send(Shown(todo == Display(me)))),
+	##                 details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip),
 	##             ],
 	##         )
 	##
 	## The first function picks a key from the state; the second makes the
-	## subscriptions from the key and this object's own address. It runs again
+	## subscriptions from the key and this object's own address. Call it again
+	## for another key: each call has its own. It runs again
 	## only when the key is another one (`==`), as for `with_computed`. Each
 	## subscription lasts for as long as the list has it: one that is new gets
 	## the object's `Changed` with its props at once, so this object starts out

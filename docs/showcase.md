@@ -208,7 +208,7 @@ Read first:
 
 - [main.roc:160-169](../examples/native-windows-apps-comparison/device-configurator/main.roc#L160-L169):
   a row for the log, a `QtList` that keeps the newest 256.
-- [main.roc:208-263](../examples/native-windows-apps-comparison/device-configurator/main.roc#L208-L263):
+- [main.roc:196-251](../examples/native-windows-apps-comparison/device-configurator/main.roc#L196-L251):
   connecting, to the simulation or to `Devices.open!`.
 
 Shows: `Devices`, `QtList`, a simulation that answers with the same messages as a device, so the

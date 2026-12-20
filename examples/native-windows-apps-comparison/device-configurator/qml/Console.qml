@@ -33,6 +33,7 @@ ColumnLayout {
             Layout.preferredWidth: 110
             label: "Format"
             options: ["ASCII", "Hex"]
+            tags: ["Ascii", "Hex"]
             value: Configurator.format
             onPicked: v => Configurator.format = v
         }
@@ -98,7 +99,7 @@ ColumnLayout {
             highlighted: modelData.number === Configurator.selected
             Accessible.name: "row " + modelData.number
             onClicked: Configurator.selectRow(modelData.number)
-            contentItem: Cells { texts: [row.modelData.number, row.modelData.side, row.modelData.count, row.modelData.hex, row.modelData.ascii] }
+            contentItem: Cells { texts: [row.modelData.number, row.modelData.side.toUpperCase(), row.modelData.count, row.modelData.hex, row.modelData.ascii] }
         }
     }
 }

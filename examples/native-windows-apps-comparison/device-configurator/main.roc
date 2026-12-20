@@ -35,19 +35,19 @@ Connection : [Offline, Simulated(Simulation.State), Real]
 
 Busy : [Idle, Opening, Running(Devices.Command)]
 
-Traffic : { number : U64, side : Str, count : U64, hex : Str, ascii : Str }
+Traffic : { number : U64, side : [Tx, Rx], count : U64, hex : Str, ascii : Str }
 
 ## The connection settings and the command, as the user enters them.
 Settings : {
 	saved : Str,
 	baud : Str,
 	bits : Str,
-	parity : Str,
-	stops : Str,
-	flow : Str,
+	parity : [NoParity, Odd, Even],
+	stops : [One, OnePointFive, Two],
+	flow : [NoFlow, RtsCts, XonXoff],
 	dtr : Bool,
 	rts : Bool,
-	format : Str,
+	format : [Ascii, Hex],
 	payload : Str,
 	feature : Str,
 }
@@ -58,7 +58,7 @@ Model : {
 	real : Bool,
 	found : List(Devices.Device),
 	unplugged : List(Str),
-	badge : Str,
+	badge : [Ready, Arrived, Removed],
 	target : Target,
 	connection : Connection,
 	busy : Busy,
@@ -78,7 +78,7 @@ initial = {
 	real: Bool.False,
 	found: [],
 	unplugged: [],
-	badge: "Ready",
+	badge: Ready,
 	target: EchoDevice,
 	connection: Offline,
 	busy: Idle,
@@ -89,12 +89,12 @@ initial = {
 		saved: "",
 		baud: "115200",
 		bits: "8",
-		parity: "None",
-		stops: "1",
-		flow: "None",
+		parity: NoParity,
+		stops: One,
+		flow: NoFlow,
 		dtr: Bool.True,
 		rts: Bool.False,
-		format: "ASCII",
+		format: Ascii,
 		payload: "PING",
 		feature: "01 00 00 00",
 	},
@@ -122,11 +122,11 @@ with_devices = |before, after| {
 	new = available(after).map(|d| d.address)
 	badge =
 		if old.any(|address| !new.contains(address)) {
-			"Removed"
+			Removed
 		} else if new.any(|address| !old.contains(address)) {
-			"Arrived"
+			Arrived
 		} else {
-			"Ready"
+			Ready
 		}
 	match after.target {
 		Picked(device) if !new.contains(device.address) => { ..disconnected(after, if before.connection == Offline { "" } else { "Disconnected · Device removed" }), target: NoTarget, badge }
@@ -157,7 +157,7 @@ is_mistake = |problem|
 		_ => Bool.False
 	}
 
-append : Model, Str, List(U8) -> Model
+append : Model, [Tx, Rx], List(U8) -> Model
 append = |model, side, bytes| {
 	frames = model.frames + 1
 	# Enough to recognise it; a report can have thousands.
@@ -173,21 +173,9 @@ serial_settings = |settings, port| {
 	port,
 	baud: U32.from_str(settings.baud) ?? 0,
 	data_bits: U8.from_str(settings.bits) ?? 0,
-	parity: match settings.parity {
-		"Odd" => Odd
-		"Even" => Even
-		_ => NoParity
-	},
-	stop_bits: match settings.stops {
-		"1.5" => OnePointFive
-		"2" => Two
-		_ => One
-	},
-	flow: match settings.flow {
-		"RTS/CTS" => RtsCts
-		"XON/XOFF" => XonXoff
-		_ => NoFlow
-	},
+	parity: settings.parity,
+	stop_bits: settings.stops,
+	flow: settings.flow,
 	dtr: settings.dtr,
 	rts: settings.rts,
 }
@@ -200,9 +188,9 @@ simulate! = |slots, answer| slots.trigger!(DeviceAnswer({ id: connection_id, ans
 impossible_framing : Settings -> Bool
 impossible_framing = |settings|
 	match settings.stops {
-		"1.5" => settings.bits != "5"
-		"2" => settings.bits == "5"
-		_ => Bool.False
+		OnePointFive => settings.bits != "5"
+		Two => settings.bits == "5"
+		One => Bool.False
 	}
 
 ## The state shows that it is opening; the rest comes with the answer.
@@ -267,7 +255,7 @@ on_answer! = |model, slots, answer| {
 	# What was sent belongs in the list, unless it failed.
 	sent = match (model.busy, answer) {
 		(_, Failed(_)) => idle
-		(Running(Exchange(bytes)), _) | (Running(Write(bytes)), _) | (Running(SetFeature(bytes)), _) => append(idle, "TX", bytes)
+		(Running(Exchange(bytes)), _) | (Running(Write(bytes)), _) | (Running(SetFeature(bytes)), _) => append(idle, Tx, bytes)
 		_ => idle
 	}
 	next = match answer {
@@ -282,7 +270,7 @@ on_answer! = |model, slots, answer| {
 		}
 		Received(bytes) => {
 			status = "Received ${bytes.len().to_str()} bytes"
-			logged = { ..append(sent, "RX", bytes), status }
+			logged = { ..append(sent, Rx, bytes), status }
 			match model.busy {
 				Running(GetFeature(_)) => { ..logged, settings: { ..logged.settings, feature: Protocol.hex(bytes) } }
 				_ => logged
@@ -314,7 +302,10 @@ on_answer! = |model, slots, answer| {
 ## Bytes to send, or why they can't be.
 command_bytes : Settings -> Try(List(U8), Str)
 command_bytes = |settings| {
-	parsed = if settings.format == "Hex" { Protocol.parse_hex(settings.payload) } else { Protocol.parse_ascii(settings.payload) }
+	parsed = match settings.format {
+		Hex => Protocol.parse_hex(settings.payload)
+		Ascii => Protocol.parse_ascii(settings.payload)
+	}
 	parsed.map_err(
 		|problem|
 			match problem {
@@ -373,13 +364,19 @@ connection_state = |model|
 		"Connected"
 	}
 
+side_label = |side|
+	match side {
+		Tx => "TX"
+		Rx => "RX"
+	}
+
 selected_row = |model| model.rows.get(model.rows.find_first_index(|row| row.number == model.selected)?)
 
 ## The selected row of the log, in full.
 detail : Model -> Str
 detail = |model|
 	match selected_row(model) {
-		Ok(row) => "${row.side} · ${row.hex} · ${row.ascii}"
+		Ok(row) => "${side_label(row.side)} · ${row.hex} · ${row.ascii}"
 		Err(_) => "Send a command to see the reply here."
 	}
 
@@ -428,7 +425,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 					if state.real {
 						Devices.refresh!(watch_id)
 					}
-					{ ..state, badge: "Ready" }
+					{ ..state, badge: Ready }
 				}
 				DevicesFound({ answer: found, .. }) => {
 					listed = with_devices(state, { ..state, found })
@@ -504,18 +501,18 @@ expect allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 1, usage_page: 0x
 # 1.5 stop bits only go with 5 data bits, and 2 only with more.
 expect !impossible_framing(initial.settings)
 
-expect impossible_framing({ ..initial.settings, stops: "1.5" }) and !impossible_framing({ ..initial.settings, stops: "1.5", bits: "5" })
+expect impossible_framing({ ..initial.settings, stops: OnePointFive }) and !impossible_framing({ ..initial.settings, stops: OnePointFive, bits: "5" })
 
-expect impossible_framing({ ..initial.settings, stops: "2", bits: "5" }) and !impossible_framing({ ..initial.settings, stops: "2" })
+expect impossible_framing({ ..initial.settings, stops: Two, bits: "5" }) and !impossible_framing({ ..initial.settings, stops: Two })
 
 # Only the newest rows are kept, but all are counted.
 expect {
-	model = List.repeat([65], 300).fold(initial, |m, bytes| append(m, "RX", bytes))
+	model = List.repeat([65], 300).fold(initial, |m, bytes| append(m, Rx, bytes))
 	model.frames == 300 and model.rows.len() == 256 and model.rows.get(0).map_ok(|row| row.number) == Ok(300)
 }
 
 # Long ones are cut.
-expect append(initial, "TX", List.repeat(65, 40)).rows.items().map(|row| (row.count, row.ascii)) == [(40, "${Str.repeat("A", 32)}…")]
+expect append(initial, Tx, List.repeat(65, 40)).rows.items().map(|row| (row.count, row.ascii)) == [(40, "${Str.repeat("A", 32)}…")]
 
 # Unplugging the device in use closes it; unplugging another doesn't.
 expect {
@@ -523,12 +520,12 @@ expect {
 	without = |address| with_devices(using, { ..using, unplugged: [address] })
 	in_use = without("COM7")
 	another = without("other")
-	in_use.connection == Offline and in_use.target == NoTarget and in_use.problem == "Disconnected · Device removed" and another.connection != Offline and another.badge == "Removed"
+	in_use.connection == Offline and in_use.target == NoTarget and in_use.problem == "Disconnected · Device removed" and another.connection != Offline and another.badge == Removed
 }
 
 # The detail line follows the selected row.
 expect detail(initial) == "Send a command to see the reply here."
 
-expect detail(append(initial, "RX", "PONG".to_utf8())) == "RX · 50 4F 4E 47 · PONG"
+expect detail(append(initial, Rx, "PONG".to_utf8())) == "RX · 50 4F 4E 47 · PONG"
 
-expect command_bytes({ ..initial.settings, format: "Hex", payload: "50 4" }) == Err("Enter complete hex pairs such as 50 49 4E 47.")
+expect command_bytes({ ..initial.settings, format: Hex, payload: "50 4" }) == Err("Enter complete hex pairs such as 50 49 4E 47.")

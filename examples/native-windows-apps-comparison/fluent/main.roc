@@ -344,7 +344,7 @@ qt_samples = QtObject.create(samples, "/samples")
 			range_note: "Selected window: ${model.low.to_str()}% to ${model.high.to_str()}%",
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((change_samples(state, slot), [])))
+	.with_update(change_samples)
 
 # ---- Basic Input
 
@@ -906,7 +906,7 @@ qt_layouts = QtObject.create(layouts, "/layouts")
 			}
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((change_layouts(state, slot), [])))
+	.with_update(change_layouts)
 
 # ---- Status & Overlays
 
@@ -1034,7 +1034,7 @@ qt_graphics = QtObject.create(graphics, "/graphics")
 			}
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((change_graphics(state, slot), [])))
+	.with_update(change_graphics)
 
 main = |{}|
 	QApp.new({})

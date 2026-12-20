@@ -162,7 +162,7 @@ qt_people = QtObject.create(people_object, "/people")
 		},
 	)
 	.with_view(people_view, |rows, info| { rows, total: info.total })
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})

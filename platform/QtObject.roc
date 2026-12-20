@@ -15,7 +15,8 @@ import Slots
 ## - `props`  : what QML sees; the whole `state` unless `with_public_props` is used.
 ##              `(props, more)` after `with_computed`
 ## - `msg`    : the object's slots, one tag per slot carrying its message
-##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_slots`
+##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_update`
+##              or `with_slots`
 ## - `signal` : every signal the handler emits, and `NoSignals`, which is never
 ##              sent: it gives the type a tag when there are no signals
 ## - `err`    : every error the handler returns. A message QML sends that isn't
@@ -440,6 +441,24 @@ QtObject(state, props, msg, signal, err, left) := {
 				},
 		),
 	}
+
+	## All slots in one pure function, for an object whose slots only change the
+	## state: no effects, no signals, no errors.
+	##
+	##     .with_update(update)
+	##
+	##     update = |model, slot|
+	##         match slot {
+	##             Increment => { ..model, count: model.count + 1 }
+	##             SetName(name) => { ..model, name }
+	##         }
+	##
+	## The `match` defines the slot union, as in `with_slots`, which is the
+	## general form. A pure `update` is easy to test with `expect`.
+	with_update :
+		QtObject(state, props, msg, signal, err, left), (state, msg -> state) -> QtObject(state, props, msg, signal, err, left)
+			where [msg.QtValue.Parseable]
+	with_update = |builder, update| builder.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 	## All slots in one handler, Elm-style: `|ctx, slot| match slot { ... }`.
 	## The `match` defines the slot union, each tag's payload is that slot's

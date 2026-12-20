@@ -52,11 +52,11 @@ shapes = |{ scene, step }|
 
 qt_bench = QtObject.create(bench, "/bench")
 	.with_public_props(|state| { shapes: shapes(state) })
-	.with_slots(
-		|{ state, .. }, slot|
+	.with_update(
+		|state, slot|
 			match slot {
-				Choose(scene) => Ok(({ ..state, scene }, []))
-				Step => Ok(({ ..state, step: state.step + 1 }, []))
+				Choose(scene) => { ..state, scene }
+				Step => { ..state, step: state.step + 1 }
 			},
 	)
 

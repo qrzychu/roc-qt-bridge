@@ -42,7 +42,7 @@ Read first:
 - [main.roc:146-178](../examples/qt-comparison/calculator/main.roc#L146-L178): tests that press
   keys and read the display.
 
-Shows: `with_public_props`, `with_slots`, a `Try` per operation, `expect` tests of the logic.
+Shows: `with_public_props`, `with_update`, a `Try` per operation, `expect` tests of the logic.
 
 Against C++: 108 lines of Roc against 188 of C++, of which 53 are the header
 ([README](../examples/qt-comparison/calculator/README.md)). The C++ is easy to read too; most of
@@ -267,7 +267,7 @@ Read first:
   graph as a list of shapes.
 
 Shows: `Drawing`, `with_computed`, `Drawing.navigate`, `Drawing.to_svg`. Against the original:
-1,230 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
+1,220 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
 platform ([README](../examples/native-windows-apps-comparison/graphics/README.md)). Measured in
 that README: 500 circles that all change take 15 ms a frame with `Drawing`, 28 with QML's `Canvas`
 and 84 with QML items.

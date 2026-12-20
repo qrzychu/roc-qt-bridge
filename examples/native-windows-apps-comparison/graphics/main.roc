@@ -153,14 +153,12 @@ qt_stages = QtObject.create(stages, "/stages")
 			readout: "Graph: ${Format.view(view)}",
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot| {
-			next = match slot {
+	.with_update(
+		|state, slot|
+			match slot {
 				Canvas(event) => stages_event(state, event)
 				Reset => { ..state, view: Drawing.at_rest }
-			}
-			Ok((next, []))
-		},
+			},
 	)
 
 # ---- Region map ----
@@ -308,7 +306,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 		|{ selected, low, high, gesture, size, view, .. }| { selected, low, high, gesture, size, view },
 		|key| { shapes: Regions.shapes(key) },
 	)
-	.with_slots(|{ state, .. }, slot| Ok((map_update(state, slot), [])))
+	.with_update(map_update)
 
 # ---- Analytics ----
 
@@ -329,18 +327,16 @@ qt_report = QtObject.create(report, "/report")
 			heatmap: Charts.heatmap,
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot| {
-			next = match slot {
+	.with_update(
+		|state, slot|
+			match slot {
 				ToggleLine(name) => {
 					hidden = if state.hidden.contains(name) { state.hidden.drop_if(|other| other == name) } else { state.hidden.append(name) }
 					{ ..state, hidden }
 				}
 				ToggleTable => { ..state, table_shown: !state.table_shown }
 				SelectRow(row) => { ..state, row }
-			}
-			Ok((next, []))
-		},
+			},
 	)
 
 main = |{}|

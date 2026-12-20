@@ -58,7 +58,7 @@ qt_subscription = QtObject.create(subscription, "/subscription")
 			valid: is_valid(model),
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})

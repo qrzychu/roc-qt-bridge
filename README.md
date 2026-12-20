@@ -375,9 +375,9 @@ for tests of what only such a build does: see [Long lists: `QtList`](#long-lists
 ## Writing an app
 
 An object is a `QtObject(state, props, slots, signals, errors, left)`, `left` being the
-errors its `handle_errors` leaves for the app's. They
-are inferred, so the object needs no annotation: the slots are the tags `with_slots`
-matches on, and QML that uses a slot or prop the Roc code doesn't have fails
+errors its `handle_errors` leaves for the app's. They are inferred, so the object
+needs no annotation: the slots are the tags `with_update` or `with_slots` matches
+on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
 integer write `0.I64`, or annotate the state (`initial : Model`).
 
@@ -446,12 +446,32 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The row types come from the app's types (`build/roc.types.json`), so a list that
   starts empty is typed too, and so is a group that starts without objects.
-- **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
+- **slots** (`with_update`, `with_slots`): a tag union of messages. Each is a method in QML:
   `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
   union. Anything else never reaches the handler: the platform logs
   `[Counter] bad message <the message>` and the state stays (see errors below).
+
+  When the slots only change the state, give a pure `update`; it is easy to test
+  with `expect`:
+
+  ```roc
+  update = |model, slot|
+  	match slot {
+  		Increase => { ..model, count: model.count + 1 }
+  		SetName(name) => { ..model, name }
+  	}
+
+  qt_counter = QtObject.create(counter, "/counter").with_update(update)
+
+  expect update({ count: 1, name: "" }, Increase).count == 2
+  ```
+
+  `with_slots` is the general form, for slots that run effects, emit signals or
+  fail. Its handler gets `{ state, slots, logger, id }` and the slot, and returns
+  `Ok((state, signals))` or `Err(e)`:
+  `.with_slots(|{ state, .. }, slot| match slot { Save => Ok((state, [Saved(state.count)])) })`.
 - **signals**: each tag of the object's signal type is a QML signal with a
   lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
   A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
@@ -680,7 +700,7 @@ people_view =
 qt_people = QtObject.create(people, "/people")
 	.with_public_props(|model| { search: model.search, column: model.column })
 	.with_view(people_view, |rows, info| { rows, total: info.total })
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 ```
 
 In QML `People.rows` is a list model with all the rows that pass the filter, and `total` is a

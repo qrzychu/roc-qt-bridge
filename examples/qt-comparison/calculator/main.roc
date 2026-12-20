@@ -135,7 +135,7 @@ update = |model, key| {
 
 qt_calculator = QtObject.create(calculator, "/calculator")
 	.with_public_props(|model| { display: model.display })
-	.with_slots(|{ state, .. }, key| Ok((update(state, key), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})

@@ -59,7 +59,7 @@ update = |list, slot|
 
 qt_contacts = QtObject.create(contacts, "/contacts")
 	.with_public_props(|list| { items: list })
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})

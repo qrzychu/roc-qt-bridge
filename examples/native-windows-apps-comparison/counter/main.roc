@@ -25,7 +25,7 @@ badge = |count|
 
 qt_counter = QtObject.create(counter, "/counter")
 	.with_public_props(|state| { count: state.count, badge: badge(state.count) })
-	.with_slots(|{ state, .. }, slot| Ok(({ count: update(state.count, slot) }, [])))
+	.with_update(|state, slot| { count: update(state.count, slot) })
 
 main = |{}|
 	QApp.new({})

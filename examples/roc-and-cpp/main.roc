@@ -64,7 +64,7 @@ qt_savings = QtObject.create(savings, "/savings")
 			}
 		},
 	)
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})

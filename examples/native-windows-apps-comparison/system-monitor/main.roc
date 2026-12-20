@@ -3,6 +3,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 import pf.QtObject
 import pf.QApp
 import pf.Telemetry
+import pf.Text
 import Monitor
 
 # roc-native-windows' system monitor on Qt. The host measures in another thread
@@ -58,7 +59,7 @@ qt_computer = QtObject.create(computer, "/computer")
 					Ok(sample) => "${name} · ${values(sample)}"
 					Err(_) => name
 				}
-			of = |used, total| "${Monitor.bytes(used)} of ${Monitor.bytes(total)}"
+			of = |used, total| "${Text.bytes(used)} of ${Text.bytes(total)}"
 			cores = now.map_ok(|s| s.cores) ?? []
 			found = model.processes.keep_if(|p| Monitor.matches(p, model.query))
 			{
@@ -83,15 +84,15 @@ qt_computer = QtObject.create(computer, "/computer")
 				disk_end: Monitor.axis_end(disk_read.concat(disk_write)),
 				disk_read,
 				disk_write,
-				disk_heading: heading("Disk", |s| "Read ${Monitor.bytes(s.disk_read)}/s · Write ${Monitor.bytes(s.disk_write)}/s"),
+				disk_heading: heading("Disk", |s| "Read ${Text.bytes(s.disk_read)}/s · Write ${Text.bytes(s.disk_write)}/s"),
 				net_end: Monitor.axis_end(net_in.concat(net_out)),
 				net_in,
 				net_out,
-				net_heading: heading("Network", |s| "In ${Monitor.bytes(s.net_in)}/s · Out ${Monitor.bytes(s.net_out)}/s"),
+				net_heading: heading("Network", |s| "In ${Text.bytes(s.net_in)}/s · Out ${Text.bytes(s.net_out)}/s"),
 				gpus: (now.map_ok(|s| s.gpus) ?? []).map_with_index(
 					|gpu, i| {
 						name: gpu.name,
-						memory: "Dedicated memory · ${Monitor.bytes(gpu.used)} in use · ${Monitor.bytes(gpu.budget)} app budget",
+						memory: "Dedicated memory · ${Text.bytes(gpu.used)} in use · ${Text.bytes(gpu.budget)} app budget",
 						# Its line: the samples in which this card was in this place.
 						used: model.history.keep_oks(
 							|sample|
@@ -111,8 +112,8 @@ qt_computer = QtObject.create(computer, "/computer")
 						name: p.name,
 						pid: p.pid,
 						cpu: Monitor.percent(p.cpu),
-						working_set: Monitor.bytes(p.working_set),
-						private_bytes: Monitor.bytes(p.private_bytes),
+						working_set: Text.bytes(p.working_set),
+						private_bytes: Text.bytes(p.private_bytes),
 						threads: p.threads,
 						handles: p.handles,
 					},

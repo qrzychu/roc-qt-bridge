@@ -4,6 +4,7 @@ import pf.QtObject
 import pf.QApp
 import pf.Http
 import pf.Clipboard
+import pf.Text
 import Show
 
 # roc-native-windows' HTTP client on Qt. A request runs in the background and
@@ -90,7 +91,7 @@ show_response = |model, { status, headers, body, size, ms }| {
 	{
 		..model,
 		status: "${summary} · ${ms.to_str()} ms",
-		metrics: "Transfer: ${Show.bytes(size)} in ${Show.duration(ms)}",
+		metrics: "Transfer: ${Text.bytes(size)} in ${Show.duration(ms)}",
 		badge: Status(status),
 		body: Show.start(body, preview_bytes),
 		headers,

@@ -1,4 +1,5 @@
 import pf.Telemetry
+import pf.Text
 
 ## What the system monitor knows about its measurements. `append_sample`,
 ## `matches` and the sorting are like the original's logic/Monitor.roc.
@@ -44,17 +45,7 @@ Monitor := [].{
 	}
 
 	percent : F64 -> Str
-	percent = |value| "${decimal(value)}%"
-
-	bytes : U64 -> Str
-	bytes = |count| {
-		scale = |value, units|
-			match units {
-				[unit, .. as larger] => if value >= 1024 and !larger.is_empty() { scale(value / 1024, larger) } else { "${decimal(value)} ${unit}" }
-				[] => ""
-			}
-		scale(count.to_f64(), ["B", "KiB", "MiB", "GiB", "TiB"])
-	}
+	percent = |value| "${Text.rounded(value, 1)}%"
 
 	gib : U64 -> F64
 	gib = |count| count.to_f64() / 1073741824
@@ -90,13 +81,6 @@ Monitor := [].{
 hundredths : F64 -> U64
 hundredths = |value| (value * 100).round_to_u64_try() ?? 0
 
-## At most one decimal: 12.5, 40.
-decimal : F64 -> Str
-decimal = |value| {
-	tenths = (value * 10).round_to_u64_try() ?? 0
-	if tenths % 10 == 0 { (tenths // 10).to_str() } else { "${(tenths // 10).to_str()}.${(tenths % 10).to_str()}" }
-}
-
 # The 61st sample pushes out the oldest.
 expect Monitor.append_sample([0.I64].concat(List.repeat(1, 59)), 2) == List.repeat(1, 59).append(2)
 
@@ -115,7 +99,6 @@ expect {
 	pids(Cpu, Bool.True) == [2, 1, 3] and pids(Cpu, Bool.False) == [1, 3, 2] and pids(Pid, Bool.True) == [3, 2, 1]
 }
 
-expect [0, 512, 1024, 1610612736, 5 * 1099511627776].map(Monitor.bytes) == ["0 B", "512 B", "1 KiB", "1.5 GiB", "5 TiB"]
 expect [0, 25, 12.54, 99.96].map(Monitor.percent) == ["0%", "25%", "12.5%", "100%"]
 expect [[], [1.5], [4.9], [5.1], [130]].map(Monitor.axis_end).map(|end| end.to_i64_wrap()) == [1, 2, 5, 10, 200]
 expect Monitor.duration(90 * 60000) == "1 h 30 min"

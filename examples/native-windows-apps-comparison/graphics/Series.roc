@@ -1,4 +1,5 @@
 import pf.Drawing
+import pf.Text
 import Format
 
 ## 12,000 made-up sensor readings, and how the part on screen is drawn.
@@ -106,7 +107,7 @@ Series := [].{
 		numbers = Series.ticks(view).join_map(
 			|{ sample, x }| [
 				Rect({ x, y: top - 6, w: 1, h: 6 }, [Fill("axis"), Fixed]),
-				Text({ x, y: top - 12, text: Format.commas(sample.to_i64_wrap()) }, [Fill("label"), Size(11), Anchor(Left), Offset(4, 0), Fixed]),
+				Text({ x, y: top - 12, text: Text.grouped(sample.to_i64_wrap()) }, [Fill("label"), Size(11), Anchor(Left), Offset(4, 0), Fixed]),
 			],
 		)
 		grid
@@ -134,7 +135,7 @@ Series := [].{
 		{
 			x: world_x(index) * view.scale_x + view.x,
 			y: world_y(value),
-			text: "Sample #${Format.commas(index.to_i64_wrap())} · ${Format.fixed1(value)} (${sign}${Format.fixed1(difference)})",
+			text: "Sample #${Text.grouped(index.to_i64_wrap())} · ${Text.fixed(value, 1)} (${sign}${Text.fixed(difference, 1)})",
 		}
 	}
 

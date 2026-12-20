@@ -1,3 +1,5 @@
+import pf.Text
+
 ## The studies, and when they move. Like the original's logic/Studio.roc, plus
 ## the clock and the frame meter, which the original's platform provides.
 Studio := [].{
@@ -97,15 +99,7 @@ Studio := [].{
 	rate_label : U64, F64 -> Str
 	rate_label = |frames, ms| {
 		count = frames.to_f64()
-		"Render rate: ${decimals(count * 1000 / ms, 1)} fps · ${decimals(ms / count, 2)} ms/frame"
-	}
-
-	## At most `places` decimals, without zeros at the end.
-	decimals : F64, U64 -> Str
-	decimals = |value, places| {
-		scale = 10.U64.pow(places).to_f64()
-		rounded = (value * scale).round_to_u64_try() ?? 0
-		(rounded.to_f64() / scale).to_str()
+		"Render rate: ${Text.rounded(count * 1000 / ms, 1)} fps · ${Text.rounded(ms / count, 2)} ms/frame"
 	}
 }
 
@@ -118,8 +112,6 @@ expect [-5, 0, 25, 100, 400].map(Studio.percent) == [0, 0, 0.25, 1, 1]
 
 expect Studio.rate_label(1, 500) == "Render rate: 2 fps · 500 ms/frame"
 expect Studio.rate_label(1250, 1000) == "Render rate: 1250 fps · 0.8 ms/frame"
-expect Studio.decimals(59.94, 1) == "59.9"
-expect Studio.decimals(16.05, 2) == "16.05"
 
 ## `count` frames of a display at `hertz`, and how many of them moved the shader.
 drawn = |pacing, hertz, count| {

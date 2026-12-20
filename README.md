@@ -36,7 +36,7 @@ rows that changed, and of a group of objects only the one that changed. See
 
 | Path | What |
 | --- | --- |
-| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, `Text`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
@@ -563,6 +563,11 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **sound**: Qt Multimedia plays, from QML. `import RocQt.Audio` adds what it has only for C++:
   `Listener`, the samples of what is playing, and `Synth`, a tone. It is a DLL of its own
   (`host/audio`), so only apps that import it need Qt Multimedia. See `.../media-player`.
+- **text for people**: `Text.fixed(2.345, 1)` is `"2.3"`, `Text.rounded(2.50, 2)` is `"2.5"`,
+  `Text.padded(7, 2)` is `"07"`, `Text.grouped(12000)` is `"12,000"` and `Text.bytes(1536)` is
+  `"1.5 KiB"`. `Text.compare(a, b)` orders two texts, capital or not (ASCII letters only; the rest by
+  its bytes), and `Text.compare_exact` by their bytes; both give `[Before, Same, After]`, as
+  `List.sort_with` takes it. Roc 0.1.0 has neither number formatting nor an order for `Str`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.

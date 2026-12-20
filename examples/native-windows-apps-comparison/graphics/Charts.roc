@@ -1,4 +1,5 @@
 import pf.Drawing
+import pf.Text
 import Format
 
 ## Six charts, each a function from data to shapes. The data is that of the
@@ -24,7 +25,7 @@ Charts := [].{
 				Ok({ values, .. }) => values.get(index) ?? 0
 				Err(_) => 0
 			}
-			{ month, requests: "${Format.whole(requests)}K", hits: "${Format.fixed1(rate * 100)}%" }
+			{ month, requests: "${Format.whole(requests)}K", hits: "${Text.fixed(rate * 100, 1)}%" }
 		},
 	)
 
@@ -104,7 +105,7 @@ Charts := [].{
 			.concat(columns)
 			.concat([
 				Polyline({ xs: [mean_x, mean_x], ys: [up(frame, 0), up(frame, 20)] }, [Stroke("viz6", 1.5), Dash([5, 3])]),
-				Text({ x: mean_x, y: up(frame, 20), text: "Mean ${Format.fixed1(mean)} ms" }, [Fill("label"), Size(10), Anchor(Left), Offset(6, 6)]),
+				Text({ x: mean_x, y: up(frame, 20), text: "Mean ${Text.fixed(mean, 1)} ms" }, [Fill("label"), Size(10), Anchor(Left), Offset(6, 6)]),
 			])
 	}
 

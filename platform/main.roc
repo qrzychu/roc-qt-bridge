@@ -109,6 +109,7 @@ import WindowFrame
 import Motion
 import Taskbar
 import SQLite
+import Text
 import Bridge
 
 # Everything provided lives in Bridge.roc, shared with the dev header (dev.roc).

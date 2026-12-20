@@ -1,4 +1,5 @@
 import pf.Files
+import pf.Text
 
 ## The files that were picked, and the rows that show them: a list, or a tree
 ## with a group for every kind of file. And how a file is shown as text.
@@ -20,7 +21,7 @@ Queue := [].{
 				key = Queue.group_key(kind)
 				members = items.keep_if(|item| Queue.extension(item.file.name) == kind)
 				open = expanded.contains(key)
-				group = { key, title: title_of(kind, members.len()), size: Queue.bytes(total(members)), depth: 0, group: Bool.True, expanded: open }
+				group = { key, title: title_of(kind, members.len()), size: Text.bytes(total(members)), depth: 0, group: Bool.True, expanded: open }
 				found.append(group).concat(if open { members.map(|item| file_row(item, 1)) } else { [] })
 			},
 		)
@@ -39,7 +40,7 @@ Queue := [].{
 	count = |items| if items.len() == 1 { "1 file" } else { "${items.len().to_str()} files" }
 
 	total_size : List(Queue.Item) -> Str
-	total_size = |items| Queue.bytes(total(items))
+	total_size = |items| Text.bytes(total(items))
 
 	## In lower case, without the dot; `""` for `.profile` and `LICENSE`.
 	extension : Str -> Str
@@ -51,19 +52,6 @@ Queue := [].{
 
 	is_photo : Str -> Bool
 	is_photo = |name| ["png", "jpg", "jpeg", "bmp"].contains(Queue.extension(name))
-
-	## `72 B`, `1.5 KB`
-	bytes : U64 -> Str
-	bytes = |size|
-		if size < 1024 {
-			"${size.to_str()} B"
-		} else if size < 1024 * 1024 {
-			scaled(size, 1024, "KB")
-		} else if size < 1024 * 1024 * 1024 {
-			scaled(size, 1024 * 1024, "MB")
-		} else {
-			scaled(size, 1024 * 1024 * 1024, "GB")
-		}
 
 	## What the text area shows for the text of a file.
 	display : Str -> Str
@@ -82,7 +70,7 @@ Queue := [].{
 	}
 }
 
-file_row = |{ key, file }, depth| { key: key.to_str(), title: file.name, size: Queue.bytes(file.size), depth, group: Bool.False, expanded: Bool.False }
+file_row = |{ key, file }, depth| { key: key.to_str(), title: file.name, size: Text.bytes(file.size), depth, group: Bool.False, expanded: Bool.False }
 
 title_of = |kind, members| "${if kind.is_empty() { "No extension" } else { ".${kind}" }} (${members.to_str()})"
 
@@ -98,12 +86,6 @@ kinds = |items|
 		},
 	)
 
-## One decimal, rounded down.
-scaled = |size, unit, name| {
-	tenths = size * 10 // unit
-	"${(tenths // 10).to_str()}.${(tenths % 10).to_str()} ${name}"
-}
-
 file = |name, size| { name, path: name, size, url: "" }
 
 items = [{ key: 1.U64, file: file("a.txt", 23) }, { key: 2, file: file("b.md", 43) }, { key: 3, file: file("C.TXT", 6) }]
@@ -111,9 +93,6 @@ items = [{ key: 1.U64, file: file("a.txt", 23) }, { key: 2, file: file("b.md", 4
 expect Queue.extension("User.Guide.TxT") == "txt"
 expect Queue.extension(".profile") == ""
 expect Queue.extension("LICENSE") == ""
-expect Queue.bytes(72) == "72 B"
-expect Queue.bytes(1536) == "1.5 KB"
-expect Queue.bytes(3 * 1024 * 1024 * 1024) == "3.0 GB"
 expect Queue.hex([0, 15, 255]) == "000fff"
 expect Queue.display("a\r\nb\rc\u(0000)") == "a\nb\nc␀"
 expect Queue.tree(items, ["type:txt"]).map(|row| (row.key, row.title, row.depth)) == [("type:txt", ".txt (2)", 0), ("1", "a.txt", 1), ("3", "C.TXT", 1), ("type:md", ".md (1)", 0)]

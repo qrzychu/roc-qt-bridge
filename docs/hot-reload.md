@@ -57,13 +57,16 @@ Keys, in the app's window:
 5. The new code **restores** all the snapshots, or none:
    - **State kept:** every object parses. Any change that keeps the data shape keeps the state: behaviour, values,
      props, QML, signals, and fields added with a default.
-   - **New fields:** if some do not parse, the host adds the fields that only the new code has, with the values of the
-     fresh object (an object of a kind takes them from the fresh one with the same id, or else from the first; a kind
+   - **New fields:** if some do not parse, the new build's `init_with!` functions run (not `init!`: no services), and
+     the host adds the fields that only the new code has, with the values of the
+     fresh object: its first state (an object of a kind takes them from the fresh one with the same id, or else from the first; a kind
      starts without objects, so a new field in the state of a kind can't get a value this way), and
-     tries once more. This only goes for fields of the state itself, not for records in it.
+     tries once more. This only goes for fields of the state itself, not for records in it. The objects the fresh
+     first states made go with them, at once, and are never made, but for those in a new field, which the restored
+     state keeps.
    - **Fresh state:** if it still fails, *every* object starts again from the new `init`, and services that need state
-     are stopped. Then the `init!` functions run, as at the first start; they don't run when the
-     state is kept. The log says `FRESH STATE (an object's state doesn't parse into its new state type)`.
+     are stopped. Then the `init!` functions run, as at the first start (the `init_with!` ones ran in the step
+     before, and their objects are kept); neither runs when the state is kept. The log says `FRESH STATE (an object's state doesn't parse into its new state type)`.
 6. The old DLL is **unloaded** and deleted. Nothing points into it any more: the state was copied out, the waiting
    messages were copied, and the old code freed its app. (Tested with 20 reloads while a message was always waiting:
    memory stayed the same.)

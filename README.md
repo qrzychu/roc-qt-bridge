@@ -623,13 +623,26 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
 - **messages between objects**: `todos.send!(Remove(3))` sends to the object at that
   address, and Roc checks that it has the slot. `slots.trigger!` sends to the object
   itself. Messages are queued.
-- **at the start** (`init!`): `.register(qt_todos.init!(QtSingleton(initial), start!))` runs
-  `start!` once when the app starts, before the QML loads. It gets what a handler gets, with
-  `initial` as the state, and returns the state to start with, so it can make the first objects
-  and start services (`Motion.watch!`, `Telemetry.watch!`). Not after a hot reload, whose state
-  comes from the snapshot (only when the state starts fresh does it run again). `initial` is
-  also where a hot reload takes the value of a new field from. Objects that need nothing use
-  `init(QtSingleton(initial))`. See `examples/todos`.
+- **at the start**: a first state that is a value: `.register(qt_board.init(QtSingleton(initial)))`.
+  One that holds objects is made by a function, which gets the object's own `slots` (as its
+  handler does, so a helper like `add!` works in both):
+
+  ```roc
+  .register(qt_todos.init_with!(|slots| {
+  	details = Slots.create!(slots, qt_details.new({ todo: None }))
+  	{ entries: QtList.from_list([]), draft: "", details }
+  }))
+  ```
+
+  It runs when the app starts, before the QML loads, and not after a hot reload that keeps the
+  state. When a hot reload adds a field to the state, it runs on the new build and the new field
+  takes its value from what it returns; the objects it made into the other fields are dropped at
+  once, and never made. So it may only make objects: no messages, no services. Services start in
+  `init!` (until they are subscriptions): `.register(qt_clips.init!(QtSingleton(initial), start!))` runs `start!` once when the app
+  starts, with what a handler gets and `initial` as the state, and it returns the state to start
+  with (`Clipboard.watch_all!`, `Motion.watch!`). Not after a hot reload: only when the state starts
+  fresh does it run again, and a new field takes its value from `initial`. See `examples/todos` and
+  `examples/native-windows-apps-comparison/clipboard-history`.
 - **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
   `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
   `slots.create!(qt_todo_item.new(state))`. The platform picks the object's id. The

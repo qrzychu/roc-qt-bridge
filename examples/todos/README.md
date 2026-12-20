@@ -10,7 +10,7 @@ are three kinds of objects:
 | Knows | `id`, `title`, `done`, `item` (keeps the object), and `details` (keeps the details) | `title`, `description`, `done`, `showing`, and the details' address | `todo`: the todo shown, or `None` |
 | For | the count, finding duplicates, "Clear done" | its own row, highlighted while shown | the details pane |
 
-`TodoDetails` is not a singleton: `Todos` makes it in `start!`, keeps it, and gives its address to
+`TodoDetails` is not a singleton: `Todos` makes it with its first state, keeps it, and gives its address to
 every todo it makes. A todo asks to be shown with `details.send!(Show(slots.me()))` (a push: it knows
 whom to tell). The details don't know who wants to know which todo they show: each todo listens to
 them instead (a pull), and hears when the shown todo is another one:
@@ -35,8 +35,23 @@ todos.send!(Changed({ id, done }))
 ```
 
 The list makes each todo with `slots.create!(qt_todo_item.new(...))` and keeps what that returns in
-the entry: when the entry goes, so does the object. The first two todos are made by `start!`, which
-the platform runs once when the app starts (`init!`).
+the entry: when the entry goes, so does the object. Its first state holds objects (the details and
+the first two todos), so a function makes it, which the platform runs when the app starts:
+
+```roc
+.register(qt_todos.init_with!(|slots| {
+	details = Slots.create!(slots, qt_details.new({ todo: None }))
+	var $model = { entries: QtList.from_list([]), draft: "", details }
+	for item in first_items {
+		$model = add!(slots, $model, item)
+	}
+	$model
+}))
+```
+
+`add!` is the one the `Add` slot uses. After a hot reload that adds a field to this state, the
+function runs on the new build for the new field's value; the objects it made for the rest are
+dropped and never made (the tests check that by the objects' ids).
 
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
 of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects

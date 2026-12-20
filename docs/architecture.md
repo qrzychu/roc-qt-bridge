@@ -31,9 +31,13 @@
 1. `roc_qt_init` runs the app's `main`, which builds the `QApp`: the objects it registers, then the
    kinds of objects they make (`.creates`), without objects. It returns a
    box with the entities and the QML path.
-   Then `roc_qt_start` runs the functions given to `QtObject.init!`, once, in the order of the
-   registrations: they can make objects and start services, and their states are the ones QML
-   sees first. Not after a hot reload, whose states come from the snapshots.
+   Then `roc_qt_start` runs the functions given to `QtObject.init_with!` (they make the first
+   state, with its objects) and `QtObject.init!` (they start services), once, in the order of the
+   registrations; their states are the ones QML sees first. An `init_with!` object has no state
+   before that. Not after a hot reload, whose states come from the snapshots (see
+   [hot reload](hot-reload.md) for new fields and a fresh state). The types-only run
+   (`roc-qt types`) runs only the `init_with!` functions: the objects they ask for are never made,
+   as it has no event loop to make them in.
 2. `roc_qt_describe` lists each object's name, URI, whether it is a group, its initial props
    (as nodes) and its writable props.
 3. The host reads the app's Roc types (`roc.types.json`, next to the exe or in the app's `build`

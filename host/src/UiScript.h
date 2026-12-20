@@ -29,7 +29,7 @@
 //   "15 85", of a progress bar also "indeterminate"), expect-status "text" "text" ... (all are visible).
 //   expect-checked and expect-disabled take true or false, expect-checked also mixed.
 //   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot
-//   reload; the file is put back afterwards.
+//   reload; the file is put back afterwards, and the app built again before the next test.
 //   In lists, trees, tabs and radio groups, a row or choice is known by the `objectName` of its
 //   delegate, else by a property `key`, else by its text, and is selected if `checked` or `highlighted`: select (or select-row) <list> "key",
 //   expect-selection <list> "key" ("" for none), expect-list-rows <list-view> "key" "key" ...

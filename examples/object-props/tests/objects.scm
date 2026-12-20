@@ -47,17 +47,19 @@
     (expect-visible (text "row 0: book2 read #3"))))
 
 ; with_setters_for, with_update and with_effects on a kind: QML assigns an object's prop;
-; the effects run after a slot, not after a write.
-(test "an object's prop is assigned from QML, and its effects reach the shelf"
+; the effects run after a slot, not after a write; the maker's watch (when_changed) hears both.
+(test "an object's prop is assigned from QML, and its effects and changes reach the shelf"
   (steps
     (click (button "Add"))
     (click (button "Mark book0 read"))
     (expect-visible (text "row 0: book0 read #1"))
     (expect-visible (text "selected: book0"))
+    (expect-visible (text "read changes: 1"))
     (expect-visible (text "toggles: 0"))
     (click (button "Toggle book0"))
     (expect-visible (text "row 0: book0 #1"))
-    (expect-visible (text "toggles: 1"))))
+    (expect-visible (text "toggles: 1"))
+    (expect-visible (text "read changes: 2"))))
 
 (test "an object prop is assigned from QML: an object, or null"
   (steps

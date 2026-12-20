@@ -41,19 +41,21 @@ qt_book = QtObject.create_many(books, "/book")
 # The shelf holds the strong handles; QML gets the addresses, as objects.
 Row : { book : Slots.Owned(BookMsg) }
 
-Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg))], added : U64, toggles : U64 }
+Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg))], added : U64, toggles : U64, read_changes : U64 }
 
-ShelfMsg : [Add, Select(Slots.Address(BookMsg)), SelectNone, RemoveSelected, MoveLastFirst, Toggled]
+ShelfMsg : [Add, Select(Slots.Address(BookMsg)), SelectNone, RemoveSelected, MoveLastFirst, Toggled, ReadChanged]
 
 
 qt_shelf = QtObject.create(shelf, "/shelf")
-	.creates(qt_book)
+	# The shelf hears of a book's `read`, however it changed: a slot, or QML's write.
+	.creates_with(qt_book, [QtObject.when_changed(|book| book.read, |_, _| Send(ReadChanged))])
 	.with_public_props(
 		|model| {
 			books: QtObject.shown(model.rows, |row| row.book.address()),
 			selected: model.selected,
 			count: model.rows.len(),
 			toggles: model.toggles,
+			read_changes: model.read_changes,
 		},
 	)
 	# An object prop QML may assign, like C++'s writable `Todo *selected`:
@@ -86,6 +88,8 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 					MoveLastFirst => { ..state, rows: state.rows.move(state.rows.len() - 1, 0) ?? state.rows }
 					# Sent by a book's effects.
 					Toggled => { ..state, toggles: state.toggles + 1 }
+					# Sent by the watch of `creates_with`.
+					ReadChanged => { ..state, read_changes: state.read_changes + 1 }
 				}
 			Ok((next, []))
 		},
@@ -98,4 +102,4 @@ main = |{}|
 		.run()
 
 initial : Shelf
-initial = { rows: QtList.from_list([]), selected: None, added: 0, toggles: 0 }
+initial = { rows: QtList.from_list([]), selected: None, added: 0, toggles: 0, read_changes: 0 }

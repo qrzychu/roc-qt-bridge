@@ -29,6 +29,7 @@ ApplicationWindow {
         Label { text: "books: " + Shelf.count; Accessible.name: text }
         Label { text: "objects: " + BookModel.count; Accessible.name: text }
         Label { text: "toggles: " + Shelf.toggles; Accessible.name: text }
+        Label { text: "read changes: " + Shelf.read_changes; Accessible.name: text }
         Label { text: "delegates made: " + window.delegatesMade; Accessible.name: text }
         ListView {
             Layout.fillWidth: true

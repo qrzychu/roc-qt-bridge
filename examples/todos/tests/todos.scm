@@ -95,7 +95,7 @@
     ; The new build makes its first state: new details (1000003), the spare
     ; (1000004) and two todos (1000005, 1000006). Only the spare is new, so only
     ; it is kept; the others were never made, and the old ones stay.
-    (edit-file "main.roc" "var $model = { entries: QtList.from_list([]), draft: \"\", details }" "var $model = { entries: QtList.from_list([]), draft: \"\", details, spare: Slots.create!(slots, qt_details.new({ todo: None })) }")
+    (edit-file "main.roc" "var $model = { entries: QtList.from_list([]), draft: \"\", details }" "var $model = { entries: QtList.from_list([]), draft: \"\", details, spare: objects.create!(qt_details.new({ todo: None })) }")
     (edit-file "main.roc" "can_add: can_add(model)," "can_add: can_add(model), spare: model.spare.address(),")
     (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + (Todos.spare ? \": spare\" : \": none\") }")
     (expect-visible (text "Hot reload: spare"))

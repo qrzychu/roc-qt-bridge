@@ -27,6 +27,7 @@ ApplicationWindow {
         Label { text: "selected: " + (Shelf.selected ? Shelf.selected.title : "none"); Accessible.name: text }
         Label { text: "books: " + Shelf.count; Accessible.name: text }
         Label { text: "objects: " + BookModel.count; Accessible.name: text }
+        Label { text: "toggles: " + Shelf.toggles; Accessible.name: text }
         Label { text: "delegates made: " + window.delegatesMade; Accessible.name: text }
         ListView {
             Layout.fillWidth: true
@@ -45,6 +46,8 @@ ApplicationWindow {
                 Button { text: "Toggle " + row.modelData.title; onClicked: row.modelData.toggle() }
                 Button { text: "Rename " + row.modelData.title; onClicked: row.modelData.rename(row.modelData.title + "x") }
                 Button { text: "Select " + row.modelData.title; onClicked: Shelf.select(row.modelData) }
+                // A write to the object's prop, as to a C++ object's.
+                Button { text: "Mark " + row.modelData.title + " read"; onClicked: row.modelData.read = true }
             }
         }
     }

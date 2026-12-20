@@ -18,22 +18,32 @@ Book : { title : Str, read : Bool }
 
 BookMsg : [Toggle, Rename(Str)]
 
-qt_book : QtObject(Book, Book, BookMsg, [NoSignals], [BadMessage(Str)])
+qt_book : QtObject(Book, (QtObject.Whole(Book), QtObject.Writable(Book)), BookMsg, [NoSignals], [], [])
 qt_book = QtObject.create_many(books, "/book")
-	.with_slots(
-		|{ state, .. }, slot|
+	# Each field is a prop QML may assign: `book.read = true`.
+	.with_setters_for(|book| book, |_, book| book)
+	.with_update(
+		|state, slot|
 			match slot {
-				Toggle => Ok(({ ..state, read: !state.read }, []))
-				Rename(title) => Ok(({ ..state, title }, []))
+				Toggle => { ..state, read: !state.read }
+				Rename(title) => { ..state, title }
 			},
+	)
+	# Effects next to the update, for an object of a kind too. Not after a write.
+	.with_effects(
+		|_, slot| {
+			if slot == Toggle {
+				shelf.send!(Toggled)
+			}
+		},
 	)
 
 # The shelf holds the strong handles; QML gets the addresses, as objects.
 Row : { book : Slots.Owned(BookMsg) }
 
-Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg))], added : U64 }
+Shelf : { rows : QtList(Row), selected : [None, Some(Slots.Address(BookMsg))], added : U64, toggles : U64 }
 
-ShelfMsg : [Add, Select(Slots.Address(BookMsg)), SelectNone, RemoveSelected, MoveLastFirst]
+ShelfMsg : [Add, Select(Slots.Address(BookMsg)), SelectNone, RemoveSelected, MoveLastFirst, Toggled]
 
 
 qt_shelf = QtObject.create(shelf, "/shelf")
@@ -43,6 +53,7 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 			books: QtObject.shown(model.rows, |row| row.book.address()),
 			selected: model.selected,
 			count: model.rows.len(),
+			toggles: model.toggles,
 		},
 	)
 	.with_slots(
@@ -70,6 +81,8 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 							None => state
 						}
 					MoveLastFirst => { ..state, rows: state.rows.move(state.rows.len() - 1, 0) ?? state.rows }
+					# Sent by a book's effects.
+					Toggled => { ..state, toggles: state.toggles + 1 }
 				}
 			Ok((next, []))
 		},
@@ -79,13 +92,7 @@ main = |{}|
 	QApp.new({})
 		.register(qt_shelf.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 initial : Shelf
-initial = { rows: QtList.from_list([]), selected: None, added: 0 }
+initial = { rows: QtList.from_list([]), selected: None, added: 0, toggles: 0 }

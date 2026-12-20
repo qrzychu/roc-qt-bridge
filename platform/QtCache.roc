@@ -32,7 +32,7 @@ import QtValue
 ## tells QML about the rows of its page that came, went, moved or changed.
 ##
 ## The functions are pure, so they work in any helper. Every change gives the
-## cache a new version and is written down with the row as it was before; a view
+## cache a new version and is written down (which slot, not the row); a view
 ## remembers the version it has seen. After more than 64 changes since then
 ## (`change_threshold_for_full_reset` sets another number) the view is worked
 ## out anew from all rows.
@@ -57,13 +57,15 @@ QtCache(key, row) := {
 	count : U64,
 	number : U64,
 	stamp : U64,
-	log : List({ kind : U8, slot : U64, before : U64, old : [Was(row), Fresh] }),
+	log : List({ kind : U8, slot : U64, before : U64 }),
 	limit : U64,
 }.{
 
-	## One change: `slot` is where the row is, `old` the row before the change
-	## (`Fresh` for a row that was not there), `before` the cache's stamp before it.
-	Change(row) : { kind : U8, slot : U64, before : U64, old : [Was(row), Fresh] }
+	## One change: `slot` is where the row is or was, `before` the cache's stamp
+	## before it. The row from before is not kept: nothing here holds a row that
+	## left the cache, so what the row holds (the handle of an object) goes when
+	## the row does, in the same call.
+	Change : { kind : U8, slot : U64, before : U64 }
 
 	kind_add : U8
 	kind_add = 0
@@ -249,15 +251,14 @@ QtCache(key, row) := {
 		{ slots, index, spare, count, number, stamp, log, limit } = self
 		match index.get(key) {
 			Ok(slot) => {
-				prev = QtCache.slot_get(slots, slot) ?? Free
-				QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, QtCache.old_of(prev))
+				QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot)
 			}
 			Err(_) =>
 				match spare.last() {
-					Ok(slot) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index.insert(key, slot), spare.drop_last(1), count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
+					Ok(slot) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, row)), index.insert(key, slot), spare.drop_last(1), count + 1, number, stamp, log, limit, QtCache.kind_add, slot)
 					Err(_) => {
 						slot = QtCache.slot_total(slots)
-						QtCache.changed(QtCache.slot_append(slots, Used(key, row)), index.insert(key, slot), spare, count + 1, number, stamp, log, limit, QtCache.kind_add, slot, Fresh)
+						QtCache.changed(QtCache.slot_append(slots, Used(key, row)), index.insert(key, slot), spare, count + 1, number, stamp, log, limit, QtCache.kind_add, slot)
 					}
 				}
 		}
@@ -279,7 +280,7 @@ QtCache(key, row) := {
 				Err(_) => Err(KeyNotFound)
 			}
 		match found {
-			Ok((slot, old)) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, change(old))), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot, Was(old))
+			Ok((slot, old)) => QtCache.changed(QtCache.slot_put(slots, slot, Used(key, change(old))), index, spare, count, number, stamp, log, limit, QtCache.kind_update, slot)
 			Err(KeyNotFound) => { slots, index, spare, count, number, stamp, log, limit }
 		}
 	}
@@ -290,8 +291,7 @@ QtCache(key, row) := {
 		{ slots, index, spare, count, number, stamp, log, limit } = self
 		match index.get(key) {
 			Ok(slot) => {
-				prev = QtCache.slot_get(slots, slot) ?? Free
-				QtCache.changed(QtCache.slot_put(slots, slot, Free), index.remove(key), spare.append(slot), count - 1, number, stamp, log, limit, QtCache.kind_remove, slot, QtCache.old_of(prev))
+				QtCache.changed(QtCache.slot_put(slots, slot, Free), index.remove(key), spare.append(slot), count - 1, number, stamp, log, limit, QtCache.kind_remove, slot)
 			}
 			Err(_) => { slots, index, spare, count, number, stamp, log, limit }
 		}
@@ -322,7 +322,7 @@ QtCache(key, row) := {
 	clear : QtCache(key, row) -> QtCache(key, row)
 	clear = |self| {
 		{ slots: _, index: _, spare: _, count: _, number, stamp, log, limit } = self
-		QtCache.changed([], Dict.empty(), [], 0, number, stamp, log, limit, QtCache.kind_reset, 0, Fresh)
+		QtCache.changed([], Dict.empty(), [], 0, number, stamp, log, limit, QtCache.kind_reset, 0)
 	}
 
 	## Make the cache hold exactly the rows of a list, as a fresh list from a server or a
@@ -355,8 +355,8 @@ QtCache(key, row) := {
 	}
 
 	## The cache after a change of `kind` to the row in `slot`.
-	changed : List(List([Used(key, row), Free])), Dict(key, U64), List(U64), U64, U64, U64, List(Change(row)), U64, U8, U64, [Was(row), Fresh] -> QtCache(key, row)
-	changed = |slots, index, spare, count, number, stamp, log, limit, kind, slot, old| {
+	changed : List(List([Used(key, row), Free])), Dict(key, U64), List(U64), U64, U64, U64, List(Change), U64, U8, U64 -> QtCache(key, row)
+	changed = |slots, index, spare, count, number, stamp, log, limit, kind, slot| {
 		recent = if log.len() >= limit * 2 { log.take_last(limit) } else { log }
 		{
 			slots,
@@ -367,17 +367,10 @@ QtCache(key, row) := {
 			# Depends on every change so far. Two caches with the same version and
 			# the same stamp were, as far as can be told, changed the same way.
 			stamp: stamp.times_wrap(11400714819323198485).plus_wrap(slot.times_wrap(8).plus_wrap(kind.to_u64())),
-			log: recent.append({ kind, slot, before: stamp, old }),
+			log: recent.append({ kind, slot, before: stamp }),
 			limit,
 		}
 	}
-
-	old_of : [Used(key, row), Free] -> [Was(row), Fresh]
-	old_of = |slot|
-		match slot {
-			Used(_, row) => Was(row)
-			Free => Fresh
-		}
 
 	## `list` with `value` at `at`, where the list is. Not `list.set(at, value) ?? list`:
 	## a list that is named again for the case of an error may be copied.
@@ -399,7 +392,7 @@ QtCache(key, row) := {
 	## The changes that lead from the version with this number and stamp to the
 	## cache as it is, if it is one of the last versions of this cache and the
 	## changes can be followed one by one.
-	since : QtCache(key, row), U64, U64 -> Try(List(Change(row)), [AllRows])
+	since : QtCache(key, row), U64, U64 -> Try(List(Change), [AllRows])
 	since = |self, number, stamp| {
 		if number > self.number {
 			return Err(AllRows)
@@ -421,14 +414,12 @@ QtCache(key, row) := {
 		}
 	}
 
-	## A slot that changed since a view last looked: `old` is the row the view
-	## has seen there, and `replaced` says that the row went, so what is there now
-	## is another row.
-	Touched(row) : { slot : U64, old : [Was(row), Fresh], replaced : Bool }
+	## A slot that changed since a view last looked. `replaced` says that the
+	## row went, so what is there now is another row.
+	Touched : { slot : U64, replaced : Bool }
 
-	## The slots that changes were made to, each once, with the row from before
-	## the first of them.
-	touched_slots : List(Change(row)) -> List(Touched(row))
+	## The slots that changes were made to, each once.
+	touched_slots : List(Change) -> List(Touched)
 	touched_slots = |changes| {
 		var $all = []
 		for change in changes {
@@ -436,23 +427,16 @@ QtCache(key, row) := {
 			match $all.find_first_index(|one| one.slot == change.slot) {
 				Ok(at) => {
 					if gone {
-						$all = QtCache.put_at($all, at, { slot: change.slot, old: QtCache.old_at($all, at), replaced: Bool.True })
+						$all = QtCache.put_at($all, at, { slot: change.slot, replaced: Bool.True })
 					}
 				}
 				Err(_) => {
-					$all = $all.append({ slot: change.slot, old: change.old, replaced: gone })
+					$all = $all.append({ slot: change.slot, replaced: gone })
 				}
 			}
 		}
 		$all
 	}
-
-	old_at : List(Touched(row)), U64 -> [Was(row), Fresh]
-	old_at = |all, at|
-		match all.get(at) {
-			Ok(one) => one.old
-			Err(OutOfBounds) => Fresh
-		}
 
 	## What rows are sorted by, as `sort_by` takes it:
 	##
@@ -551,8 +535,9 @@ QtCache(key, row) := {
 	## What a view remembers from call to call: the slots of the rows that pass
 	## its filter, in its order (first to last, also for a view that shows them
 	## last to first), the version of the cache that this is for, what the filter
-	## and the order depended on, and the page QML has.
-	Seen(on) : { shown : List(U64), number : U64, stamp : U64, on : on, first : U64, stop : U64, reversed : Bool, page : U64, pages : U64 }
+	## and the order depended on, and the page QML has. `member` says for each
+	## slot of the cache whether its row is in `shown`.
+	Seen(on) : { shown : List(U64), member : List(Bool), number : U64, stamp : U64, on : on, first : U64, stop : U64, reversed : Bool, page : U64, pages : U64 }
 
 	## All rows of the cache as a view, to say more about with `filter`,
 	## `sort_by`, `page` and `map`. See `QtObject.with_view`.
@@ -715,15 +700,22 @@ QtCache(key, row) := {
 			}
 
 		## What to remember of the view, for rows in this order.
-		seen_as : View(key, row, out, on), List(U64) -> Seen(on)
-		seen_as = |self, shown| {
+		seen_as : View(key, row, out, on), List(U64), List(Bool) -> Seen(on)
+		seen_as = |self, shown, member| {
 			at = View.window(self.number, self.size, shown.len())
-			{ shown, number: self.source.number, stamp: self.source.stamp, on: self.on, first: at.first, stop: at.stop, reversed: self.reversed, page: at.page, pages: at.pages }
+			{ shown, member, number: self.source.number, stamp: self.source.stamp, on: self.on, first: at.first, stop: at.stop, reversed: self.reversed, page: at.page, pages: at.pages }
 		}
 
 		## The view worked out from all rows.
 		begin : View(key, row, out, on) -> Seen(on)
-		begin = |self| View.seen_as(self, View.arrange(self))
+		begin = |self| {
+			shown = View.arrange(self)
+			var $member = List.repeat(Bool.False, QtCache.slot_total(self.source.slots))
+			for slot in shown {
+				$member = QtCache.put_at($member, slot, Bool.True)
+			}
+			View.seen_as(self, shown, $member)
+		}
 
 		info : Seen(on) -> Info
 		info = |seen| { total: seen.shown.len(), page: seen.page, pages: seen.pages }
@@ -768,10 +760,16 @@ QtCache(key, row) := {
 		## `Whole` when what the filter and the order depend on changed, when the
 		## cache can't say what happened since (see `since`), and when QML is to
 		## see another page, another page size or the other direction.
+		##
+		## The cache does not say what a row was before a change: it keeps no row
+		## that left it. So the view goes by what it remembers itself. `member`
+		## says whether a slot's row was in the view. Where it was is found with
+		## the row as it is now, which is right when its place did not change, and
+		## else by looking through `shown` for the slot.
 		follow : View(key, row, out, on), Seen(on) -> { seen : Seen(on), step : [Whole, Ops(List(Op(out)))] }
 			where [on.is_eq : on, on -> Bool]
 		follow = |self, seen| {
-			{ shown, number, stamp, on, first, stop, reversed, page: _, pages: _ } = seen
+			{ shown, member, number, stamp, on, first, stop, reversed, page: _, pages: _ } = seen
 			if self.on != on {
 				return { seen: View.begin(self), step: Whole }
 			}
@@ -780,28 +778,63 @@ QtCache(key, row) := {
 				Ok(changes) => {
 					touched = QtCache.touched_slots(changes)
 					var $shown = shown
+					var $member = View.grown(member, QtCache.slot_total(self.source.slots))
 					var $ops = []
 					var $lost = Bool.False
+
+					# First the rows that left the cache, from the last one QML shows
+					# to the first: then the row that comes into the page from behind
+					# it is never one of them, and there is a row to show.
+					went = View.leaving(self, touched, $member)
+					if !went.is_empty() {
+						places = View.find_all($shown, went, $member.len())
+						if places.len() != went.len() {
+							$lost = Bool.True
+						}
+						ordered = places.sort_with(|a, b| if a.at == b.at { Same } else if (a.at < b.at) == reversed { Before } else { After })
+						var $done = 0
+						for one in ordered {
+							if !$lost {
+								# With `reversed` the rows before this one in `shown` went already.
+								at = if reversed { one.at - $done } else { one.at }
+								count = $shown.len()
+								match View.ops_remove(self, $shown, if reversed { count - 1 - at } else { at }, first, stop, reversed, $ops) {
+									Ok(ops) => {
+										$ops = ops
+										$shown = View.taken_out($shown, at)
+										$member = QtCache.put_at($member, one.slot, Bool.False)
+									}
+									Err(Lost) => {
+										$lost = Bool.True
+									}
+								}
+								$done = $done + 1
+							}
+						}
+					}
+
 					var $next = 0
 					while !$lost and $next < touched.len() {
-						match View.settle(self, $shown, touched, $next, first, stop, reversed, $ops) {
+						match View.settle(self, $shown, $member, touched, $next, first, stop, reversed, $ops) {
 							Ok(done) => {
 								$shown = done.shown
+								$member = done.member
 								$ops = done.ops
 							}
 							Err(Lost) => {
 								$shown = []
+								$member = []
 								$lost = Bool.True
 							}
 						}
 						$next = $next + 1
 					}
 					if $lost {
-						# The rows are not in the order this view gives them: its
-						# functions don't always say the same of a row.
+						# What the view remembers is not what its functions say of the
+						# rows: they don't always say the same of a row.
 						return { seen: View.begin(self), step: Whole }
 					}
-					now = View.seen_as(self, $shown)
+					now = View.seen_as(self, $shown, $member)
 					if now.first != first or now.stop != stop or now.reversed != reversed {
 						{ seen: now, step: Whole }
 					} else {
@@ -811,129 +844,234 @@ QtCache(key, row) := {
 			}
 		}
 
-		## The row in `slot` as this view has seen it: a slot that changed and was
-		## not gone into yet (`touched` from `from` on) still counts with its old row.
-		seen_row : View(key, row, out, on), List(Touched(row)), U64, U64 -> Try(row, [Free])
-		seen_row = |self, touched, from, slot| {
+		## `member` with a place for each of `total` slots.
+		grown : List(Bool), U64 -> List(Bool)
+		grown = |member, total| {
+			var $member = member
+			while $member.len() < total {
+				$member = $member.append(Bool.False)
+			}
+			$member
+		}
+
+		## The slots that changed whose rows were in the view and left the cache.
+		leaving : View(key, row, out, on), List(Touched), List(Bool) -> List(U64)
+		leaving = |self, touched, member| {
+			var $slots = []
+			for one in touched {
+				if member.get(one.slot) ?? Bool.False {
+					match QtCache.row_at(self.source, one.slot) {
+						Ok(_) => {}
+						Err(Free) => {
+							$slots = $slots.append(one.slot)
+						}
+					}
+				}
+			}
+			$slots
+		}
+
+		## Where `slot` is in `shown`: every slot before it is looked at.
+		find : List(U64), U64 -> Try(U64, [Lost])
+		find = |shown, slot|
+			match shown.find_first_index(|other| other == slot) {
+				Ok(at) => Ok(at)
+				Err(_) => Err(Lost)
+			}
+
+		## Where each of `slots` is in `shown`, in one pass for all of them. `total`:
+		## how many slots the cache has.
+		find_all : List(U64), List(U64), U64 -> List({ slot : U64, at : U64 })
+		find_all = |shown, slots, total|
+			match slots {
+				[only] =>
+					match View.find(shown, only) {
+						Ok(at) => [{ slot: only, at }]
+						Err(Lost) => []
+					}
+				_ => {
+					# A mark for each slot: looking a slot up in `slots` for every row
+					# took 4 ms for 60 of 100,000 rows.
+					var $wanted = List.repeat(Bool.False, total)
+					for slot in slots {
+						$wanted = QtCache.put_at($wanted, slot, Bool.True)
+					}
+					var $found = List.with_capacity(slots.len())
+					var $at = 0
+					for slot in shown {
+						if $wanted.get(slot) ?? Bool.False {
+							$found = $found.append({ slot, at: $at })
+						}
+						$at = $at + 1
+					}
+					$found
+				}
+			}
+
+		## Whether `slot` is one that changed and was not gone into yet (`touched`
+		## from `from` on): its place in `shown` is by what its row was, which
+		## nobody knows any more.
+		unsettled : List(Touched), U64, U64 -> Bool
+		unsettled = |touched, from, slot| {
 			var $next = from
 			while $next < touched.len() {
 				match touched.get($next) {
 					Ok(one) =>
 						if one.slot == slot {
-							match one.old {
-								Was(row) => {
-									return Ok(row)
-								}
-								Fresh => {}
-							}
+							return Bool.True
 						}
 					Err(OutOfBounds) => {}
 				}
 				$next = $next + 1
 			}
-			QtCache.row_at(self.source, slot)
+			Bool.False
 		}
 
 		## Where in `shown` a row with this rank in this slot belongs: before the
-		## first row that doesn't come before it.
-		place_of : View(key, row, out, on), List(U64), List(Touched(row)), U64, Rank, U64 -> U64
+		## first row that doesn't come before it. Slots that are `unsettled` are
+		## passed over: they are compared with no one, and go to their own places
+		## when their turn comes.
+		place_of : View(key, row, out, on), List(U64), List(Touched), U64, Rank, U64 -> U64
 		place_of = |self, shown, touched, from, rank, slot| {
 			var $low = 0
 			var $high = shown.len()
 			while $low < $high {
 				middle = ($low + $high) // 2
-				other = shown.get(middle) ?? 0
-				first =
-					if self.sorted {
-						match View.seen_row(self, touched, from, other) {
-							Ok(row) => QtCache.comes_before((self.rank)(row), other, rank, slot)
-							Err(Free) => other < slot
-						}
-					} else {
-						other < slot
-					}
-				if first {
-					$low = middle + 1
-				} else {
+				# The first row from the middle on that has its place.
+				var $probe = middle
+				while $probe < $high and View.unsettled(touched, from, shown.get($probe) ?? 0) {
+					$probe = $probe + 1
+				}
+				if $probe == $high {
 					$high = middle
+				} else {
+					other = shown.get($probe) ?? 0
+					first =
+						if self.sorted {
+							match QtCache.row_at(self.source, other) {
+								Ok(row) => QtCache.comes_before((self.rank)(row), other, rank, slot)
+								Err(Free) => other < slot
+							}
+						} else {
+							other < slot
+						}
+					if first {
+						$low = $probe + 1
+					} else {
+						$high = middle
+					}
 				}
 			}
 			$low
 		}
 
+		## Where `slot` is in `shown`, if it is at `spot` or with only unsettled
+		## slots between it and `spot`: then it is where its row belongs.
+		near : List(U64), List(Touched), U64, U64, U64 -> Try(U64, [NotNear])
+		near = |shown, touched, from, spot, slot| {
+			var $at = spot
+			var $on = Bool.True
+			while $on and $at < shown.len() {
+				other = shown.get($at) ?? U64.highest
+				if other == slot {
+					return Ok($at)
+				}
+				$on = View.unsettled(touched, from, other)
+				$at = $at + 1
+			}
+			$at = spot
+			$on = Bool.True
+			while $on and $at > 0 {
+				other = shown.get($at - 1) ?? U64.highest
+				if other == slot {
+					return Ok($at - 1)
+				}
+				$on = View.unsettled(touched, from, other)
+				$at = $at - 1
+			}
+			Err(NotNear)
+		}
+
 		## Slot `touched[next]` taken to its new place in `shown`, and what that
 		## does to the page from `first` to before `stop`.
-		settle : View(key, row, out, on), List(U64), List(Touched(row)), U64, U64, U64, Bool, List(Op(out)) -> Try({ shown : List(U64), ops : List(Op(out)) }, [Lost])
-		settle = |self, shown, touched, next, first, stop, reversed, ops| {
+		settle : View(key, row, out, on), List(U64), List(Bool), List(Touched), U64, U64, U64, Bool, List(Op(out)) -> Try({ shown : List(U64), member : List(Bool), ops : List(Op(out)) }, [Lost])
+		settle = |self, shown, member, touched, next, first, stop, reversed, ops| {
 			me =
 				match touched.get(next) {
 					Ok(one) => one
 					Err(OutOfBounds) => {
-						return Ok({ shown, ops })
+						return Ok({ shown, member, ops })
 					}
 				}
 			now = QtCache.row_at(self.source, me.slot)
-			was =
-				match me.old {
-					Was(row) => (self.keep)(row)
-					Fresh => Bool.False
-				}
+			was = member.get(me.slot) ?? Bool.False
 			is =
 				match now {
 					Ok(row) => (self.keep)(row)
 					Err(Free) => Bool.False
 				}
 			count = shown.len()
-			from =
-				match me.old {
-					Was(row) if was => View.place_of(self, shown, touched, next, (self.rank)(row), me.slot)
-					_ => count
-				}
-			if was and (shown.get(from) ?? U64.highest) != me.slot {
-				return Err(Lost)
-			}
 			match now {
 				Ok(row) if was and is and !me.replaced => {
 					# The same row, before and after: it stays, or moves.
-					found = View.place_of(self, shown, touched, next, (self.rank)(row), me.slot)
-					to = if found > from { found - 1 } else { found }
-					old_place = if reversed { count - 1 - from } else { from }
-					new_place = if reversed { count - 1 - to } else { to }
-					if from == to {
-						if old_place >= first and old_place < stop {
-							Ok({ shown, ops: ops.append(Set(old_place - first, (self.shape)(row))) })
-						} else {
-							Ok({ shown, ops })
+					spot = View.place_of(self, shown, touched, next, (self.rank)(row), me.slot)
+					match View.near(shown, touched, next, spot, me.slot) {
+						Ok(from) => {
+							place = if reversed { count - 1 - from } else { from }
+							if place >= first and place < stop {
+								Ok({ shown, member, ops: ops.append(Set(place - first, (self.shape)(row))) })
+							} else {
+								Ok({ shown, member, ops })
+							}
 						}
-					} else if old_place >= first and old_place < stop and new_place >= first and new_place < stop {
-						Ok({ shown: View.shifted(shown, from, to, me.slot), ops: ops.append(Move(old_place - first, new_place - first)).append(Set(new_place - first, (self.shape)(row))) })
-					} else if (old_place < first and new_place < first) or (old_place >= stop and new_place >= stop) {
-						# From one place outside the page to another on the same side.
-						Ok({ shown: View.shifted(shown, from, to, me.slot), ops })
-					} else {
-						left = View.ops_remove(self, shown, touched, next, old_place, first, stop, reversed, ops)?
-						moved = View.shifted(shown, from, to, me.slot)
-						both = View.ops_insert(self, moved, touched, next + 1, new_place, count - 1, first, stop, reversed, left)?
-						Ok({ shown: moved, ops: both })
+						Err(NotNear) => {
+							from = View.find(shown, me.slot)?
+							to = if spot > from { spot - 1 } else { spot }
+							old_place = if reversed { count - 1 - from } else { from }
+							new_place = if reversed { count - 1 - to } else { to }
+							if from == to {
+								if old_place >= first and old_place < stop {
+									Ok({ shown, member, ops: ops.append(Set(old_place - first, (self.shape)(row))) })
+								} else {
+									Ok({ shown, member, ops })
+								}
+							} else if old_place >= first and old_place < stop and new_place >= first and new_place < stop {
+								Ok({ shown: View.shifted(shown, from, to, me.slot), member, ops: ops.append(Move(old_place - first, new_place - first)).append(Set(new_place - first, (self.shape)(row))) })
+							} else if (old_place < first and new_place < first) or (old_place >= stop and new_place >= stop) {
+								# From one place outside the page to another on the same side.
+								Ok({ shown: View.shifted(shown, from, to, me.slot), member, ops })
+							} else {
+								left = View.ops_remove(self, shown, old_place, first, stop, reversed, ops)?
+								moved = View.shifted(shown, from, to, me.slot)
+								both = View.ops_insert(self, moved, new_place, count - 1, first, stop, reversed, left)?
+								Ok({ shown: moved, member, ops: both })
+							}
+						}
 					}
 				}
 				_ => {
 					var $shown = shown
+					var $member = member
 					var $ops = ops
 					if was {
-						$ops = View.ops_remove(self, $shown, touched, next, if reversed { count - 1 - from } else { from }, first, stop, reversed, $ops)?
+						# A row that left the cache went before (see `follow`): this is
+						# a row the filter no longer lets in, or another row in the slot.
+						from = View.find($shown, me.slot)?
+						$ops = View.ops_remove(self, $shown, if reversed { count - 1 - from } else { from }, first, stop, reversed, $ops)?
 						$shown = View.taken_out($shown, from)
+						$member = QtCache.put_at($member, me.slot, Bool.False)
 					}
 					match now {
 						Ok(row) if is => {
 							before = $shown.len()
 							to = View.place_of(self, $shown, touched, next + 1, (self.rank)(row), me.slot)
 							$shown = View.put_in($shown, to, me.slot)
-							$ops = View.ops_insert(self, $shown, touched, next + 1, if reversed { before - to } else { to }, before, first, stop, reversed, $ops)?
+							$member = QtCache.put_at($member, me.slot, Bool.True)
+							$ops = View.ops_insert(self, $shown, if reversed { before - to } else { to }, before, first, stop, reversed, $ops)?
 						}
 						_ => {}
 					}
-					Ok({ shown: $shown, ops: $ops })
+					Ok({ shown: $shown, member: $member, ops: $ops })
 				}
 			}
 		}
@@ -941,8 +1079,8 @@ QtCache(key, row) := {
 		## What the page gets when the row QML shows as row `place` of all goes:
 		## that row or, if it is before the page, the page's first row goes, and the
 		## row behind the page comes in as its last. `shown` still has the row.
-		ops_remove : View(key, row, out, on), List(U64), List(Touched(row)), U64, U64, U64, U64, Bool, List(Op(out)) -> Try(List(Op(out)), [Lost])
-		ops_remove = |self, shown, touched, from, place, first, stop, reversed, ops| {
+		ops_remove : View(key, row, out, on), List(U64), U64, U64, U64, Bool, List(Op(out)) -> Try(List(Op(out)), [Lost])
+		ops_remove = |self, shown, place, first, stop, reversed, ops| {
 			at = place.max(first)
 			if place >= stop or at >= shown.len() {
 				return Ok(ops)
@@ -951,7 +1089,7 @@ QtCache(key, row) := {
 			if shown.len() > stop {
 				match View.slot_at(shown, reversed, stop) {
 					Ok(slot) =>
-						match View.seen_row(self, touched, from, slot) {
+						match QtCache.row_at(self.source, slot) {
 							Ok(row) => Ok(gone.append(Insert(stop - 1 - first, (self.shape)(row))))
 							Err(Free) => Err(Lost)
 						}
@@ -966,8 +1104,8 @@ QtCache(key, row) := {
 		## page was full (`before` rows were there), its last row goes, and the new
 		## row comes in or, if its place is before the page, the row that is now
 		## the page's first. `shown` already has the row.
-		ops_insert : View(key, row, out, on), List(U64), List(Touched(row)), U64, U64, U64, U64, U64, Bool, List(Op(out)) -> Try(List(Op(out)), [Lost])
-		ops_insert = |self, shown, touched, from, place, before, first, stop, reversed, ops| {
+		ops_insert : View(key, row, out, on), List(U64), U64, U64, U64, U64, Bool, List(Op(out)) -> Try(List(Op(out)), [Lost])
+		ops_insert = |self, shown, place, before, first, stop, reversed, ops| {
 			if place >= stop {
 				return Ok(ops)
 			}
@@ -978,7 +1116,7 @@ QtCache(key, row) := {
 			}
 			match View.slot_at(shown, reversed, at) {
 				Ok(slot) =>
-					match View.seen_row(self, touched, from, slot) {
+					match QtCache.row_at(self.source, slot) {
 						Ok(row) => Ok(room.append(Insert(at - first, (self.shape)(row))))
 						Err(Free) => Err(Lost)
 					}
@@ -1177,7 +1315,7 @@ expect test_cache.since(0, 6) == Err(AllRows)
 expect {
 	changed = test_cache.update(4, |row| { ..row, n: 20 }).remove(1)
 	match changed.since(0, 5) {
-		Ok([first, second]) => first.kind == QtCache.kind_update and first.old == Was({ id: 4, name: "bravo", n: 2 }) and second.kind == QtCache.kind_remove and second.slot == 0
+		Ok([first, second]) => first.kind == QtCache.kind_update and first.slot == 3 and second.kind == QtCache.kind_remove and second.slot == 0
 		_ => Bool.False
 	}
 }
@@ -1196,7 +1334,7 @@ expect test_again(test_cache.change_threshold_for_full_reset(2), 3).since(0, 5) 
 expect {
 	changed = test_cache.update(4, |row| { ..row, n: 20 }).update(4, |row| { ..row, n: 30 }).remove(2).insert(9, { id: 9, name: "india", n: 9 })
 	QtCache.touched_slots(changed.since(0, 5) ?? [])
-	== [{ slot: 3, old: Was({ id: 4, name: "bravo", n: 2 }), replaced: Bool.False }, { slot: 1, old: Was({ id: 2, name: "Alpha", n: 1 }), replaced: Bool.True }]
+	== [{ slot: 3, replaced: Bool.False }, { slot: 1, replaced: Bool.True }]
 }
 
 # A snapshot for a hot reload has the keys and the threshold, and comes back.
@@ -1394,4 +1532,50 @@ expect {
 		$round = $round + 1
 	}
 	$good
+}
+
+# The cache keeps no row that left it: the changes say which slot, and a view
+# finds the row's old place in its own order. So following never falls back to
+# all rows for want of an old row: views without a page (their page never
+# changes) get the changes for every round of the random test.
+expect {
+	var $cache = test_cache
+	var $seed = 7
+	var $round = 0
+	var $good = Bool.True
+	while $good and $round < 400 {
+		old = $cache
+		var $left = $round % 5 + 1
+		while $left > 0 {
+			$seed = test_dice($seed)
+			$cache = test_change($cache, $seed)
+			$left = $left - 1
+		}
+		new = $cache
+		$good = test_views.take_first(3).all(|make| test_ops(make, old, new) != Err(Whole) and test_follows(make, old, new))
+		$round = $round + 1
+	}
+	$good
+}
+
+# Several rows that leave the cache in one call, next to each other and at the
+# edge of the page: they go from the last to the first, so a row that comes in
+# from behind the page is never one that left too.
+expect test_ops(test_page_of(0, 2), test_cache, test_cache.remove_many([2, 4, 3])) == Ok([Remove(1), Insert(1, "delta"), Remove(0), Insert(1, "echo")])
+expect test_follows(test_page_of(0, 2), test_cache, test_cache.remove_many([2, 4, 3]))
+expect test_follows(|cache| cache.view().sort_by(|row| Text(row.name)).descending(Bool.True).page(0, 2).map(|row| row.name), test_cache, test_cache.remove_many([5, 1, 3]))
+expect test_ops(|cache| cache.view().sort_by(|row| Text(row.name)).descending(Bool.True).page(0, 2).map(|row| row.name), test_cache, test_cache.remove_many([5, 1, 3])) != Err(Whole)
+
+# Two rows change so that each belongs where the other was: both are moved,
+# though neither is where its row says while the other is not placed yet.
+expect {
+	swapped = test_cache.update(2, |row| { ..row, name: "delta" }).update(1, |row| { ..row, name: "Alpha" })
+	test_ops(test_by_name, test_cache, swapped) != Err(Whole) and test_follows(test_by_name, test_cache, swapped)
+}
+
+# What a view remembers of the slots holds no row: a row that left is nowhere.
+expect {
+	seen = test_by_name(test_cache).begin()
+	done = test_by_name(test_cache.remove(4)).follow(seen)
+	done.seen.shown == [1, 2, 0, 4] and done.seen.member == [Bool.True, Bool.True, Bool.True, Bool.False, Bool.True]
 }

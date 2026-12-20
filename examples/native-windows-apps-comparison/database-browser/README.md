@@ -44,3 +44,19 @@ out of the handlers; here a handler does them itself.
 | Saved queries | in the app's own database | the same |
 | Time limit for a query | none, only Cancel | one minute |
 | Sample | 5,000 events | 50,000 events |
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/database-browser
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/database-browser
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/database-browser
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/database-browser
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\database-browser.exe`.
+
+Nothing more. SQLite comes with `qt6-main` (the SQL driver `qsqlite`), and the sample database `assets\sample.db` is in the
+repository.

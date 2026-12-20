@@ -45,3 +45,17 @@ another thread. The original hands around a decoded image, which is simpler to d
 The tests use a clipboard inside the app, never the real one. So these parts only ran as far as the
 compiler: the name of the app a copy came from, skipping private copies, and the tray icon. Without
 a tray, Qt prints that it has no tray icon and the app works on; the window then minimizes as usual.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/clipboard-history
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/clipboard-history
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/clipboard-history
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/clipboard-history
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\clipboard-history.exe`.
+It needs nothing beyond `qt6-main`.

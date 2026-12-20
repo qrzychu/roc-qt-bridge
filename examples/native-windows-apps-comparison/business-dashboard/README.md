@@ -56,3 +56,22 @@ Here each kind is a QML file of its own, which can be changed while the app runs
 - In Finance, the tree of profit drivers, and exports to Excel, Word, PDF and SVG. CSV is there, with
   simpler columns. The tests don't cover saving the file: they can't use the system's file dialog.
 - Arrow keys in charts, and a layout for windows narrower than 1000 pixels
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/business-dashboard
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/business-dashboard
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/business-dashboard
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/business-dashboard
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\business-dashboard.exe`.
+
+**Qt Graphs.** The QML imports `QtGraphs`, so install the conda package `qt6-graphs=6.8.3` as well (in step 3 of the main
+README it already is). It brings Qt Quick 3D, which Qt Graphs loads. Both are GPL-3.0 or commercial, with no LGPL option, which
+matters for a `package` that you give away: see
+[Licences](../../../README.md#licences-before-you-give-a-package-to-anyone). Without the package the QML check of `build` and `dev`
+fails with a missing module.

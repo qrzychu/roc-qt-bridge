@@ -2,6 +2,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 
 import pf.QtObject
 import pf.QApp
+import pf.QtList
 import pf.Tcp
 import Wire
 
@@ -38,7 +39,7 @@ shown_lines = 1000.U64
 # 	streaming : Bool,
 # 	stream_target : Wire.Target,
 # 	stream_bytes : List(U8),
-# 	stream_lines : List(Str),
+# 	stream_lines : QtList(Str),
 # 	stream_count : U64,
 # 	stream_status : Str,
 # 	received : U64,
@@ -61,7 +62,7 @@ initial = {
 	streaming: Bool.False,
 	stream_target: local_server,
 	stream_bytes: [],
-	stream_lines: [],
+	stream_lines: QtList.from_list([]),
 	stream_count: 0.U64,
 	stream_status: "Streams a GET on a connection of its own.",
 	received: 0.U64,
@@ -214,7 +215,7 @@ stream! = |model|
 				streaming: Bool.True,
 				stream_target: target,
 				stream_bytes: [],
-				stream_lines: [],
+				stream_lines: model.stream_lines.replace([]),
 				stream_count: 0,
 				stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
 			}
@@ -223,9 +224,11 @@ stream! = |model|
 		Err(_) => model
 	}
 
+## The newest `shown_lines` lines. For each new line past that the oldest goes:
+## QML hears of one line that came and one that went.
 add_lines = |model, found| {
 	..model,
-	stream_lines: model.stream_lines.concat(found).take_last(shown_lines),
+	stream_lines: found.fold(model.stream_lines, |lines, line| if lines.len() < shown_lines { lines.append(line) } else { lines.remove(0).append(line) }),
 	stream_count: model.stream_count + found.len(),
 }
 
@@ -402,4 +405,10 @@ expect {
 expect {
 	model = lost({ ..initial, session: Connected, answer_status: "HTTP/1.1 200 OK: request 1 on this connection." }, "", "")
 	model.answer_status == "HTTP/1.1 200 OK: request 1 on this connection."
+}
+
+# Only the newest lines are shown, but all are counted.
+expect {
+	model = add_lines(add_lines(initial, List.repeat("old", 999)), ["b", "c"])
+	model.stream_count == 1001 and model.stream_lines.len() == 1000 and model.stream_lines.get(998) == Ok("b")
 }

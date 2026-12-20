@@ -58,3 +58,17 @@ lost without any test of the app's behaviour failing, so there is a test for it:
 It fills the list, makes one change of each kind, and fails if Roc asked for a block of memory
 anywhere near the size of the list. It needs the optimised build: a build with `--opt=dev`,
 which `dev` and plain `ui-test` use, copies the list at every change.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/long-list
+    roc cli/roc-qt.roc -- dev examples/long-list
+    roc cli/roc-qt.roc -- build examples/long-list
+    roc cli/roc-qt.roc -- package examples/long-list
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\long-list.exe`.
+It needs nothing beyond `qt6-main`.

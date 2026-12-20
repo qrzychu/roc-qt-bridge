@@ -132,3 +132,24 @@ $qt = "..\..\..\..\tools\qtenv\Library"   # where Qt is
 $env:PATH = "$qt\bin;$env:PATH"
 & "$qt\lib\qt6\bin\qsb.exe" --glsl "100 es,120,150" --hlsl 50 --msl 12 -o assets\shaders\aurora.frag.qsb shaders\aurora.frag
 ```
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/media-player
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/media-player
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/media-player
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/media-player
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\media-player.exe`.
+
+**Qt Multimedia.** The QML imports `QtMultimedia` and `RocQt.Audio`, so you need the conda package `qt6-multimedia=6.8.3` (in
+step 3 of the main README it already is; it brings a GPL build of ffmpeg). `RocQt.Audio` is C++ in `host/audio`, built by
+`roc cli/roc-qt.roc -- host` only if Qt Multimedia is installed at that time: if you installed it later, run `host` again.
+`package` adds about 120 MB for Qt Multimedia with ffmpeg; `package --no-ffmpeg` leaves ffmpeg out (see the notes above and
+[Licences](../../../README.md#licences-before-you-give-a-package-to-anyone)).
+
+To rebuild the shader, see "Rebuilding the shader" above: it uses `qsb.exe` from `qt6-main`.

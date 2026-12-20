@@ -5,6 +5,9 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
+   RocGroup       the objects of a `create_many` group, as a list model
+   TypeInfo,      the app's Roc types (build/roc.types.json): slot methods, signals, row
+   RowType        types, the shape of an empty group; DocsProbe reads them with `roc docs`
    RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved,
                   and makes Qt values of the rows QML reads
    Host           objects ↔ entity index, invoke, post queue, reload
@@ -27,11 +30,17 @@
 
 1. `roc_qt_init` runs the app's `main`, which builds the `QApp`. It returns a
    box with the entities and the QML path.
-2. `roc_qt_describe` lists each object's name, URI, initial props (as nodes)
-   and declared signals (tag and payload count).
-3. The host builds a `RocObject` per object. Its metaobject is built at
-   runtime with `QMetaObjectBuilder`. The host sets the object as a context
-   property under its name, then loads the QML.
+2. `roc_qt_describe` lists each object's name, URI, whether it is a group, its initial props
+   (as nodes) and its writable props.
+3. The host reads the app's Roc types (`roc.types.json`, next to the exe or in the app's `build`
+   folder; `roc-qt` writes it with `roc docs`, see `host/src/DocsProbe.h`). The signals, the
+   row types of list props, the slot methods and the shape of a group without objects come from
+   there, so an object without types is an error.
+4. The host builds a `RocObject` per object (a `RocGroup` per group). Its metaobject is built at
+   runtime with `QMetaObjectBuilder`. Each becomes a singleton type of the QML module `Roc`
+   under its name (`qmlRegisterSingletonType`), and the app's `qmldir` has `import Roc`. The
+   host also sets it as a context property, for QML in a folder whose `qmldir` doesn't import
+   `Roc` (slower: QML looks that up by name each time). Then it loads the QML.
 
 ## A call from QML
 

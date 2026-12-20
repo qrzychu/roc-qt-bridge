@@ -65,6 +65,10 @@ a change 3 times faster. C++ code can have the same mistake, but there a list is
 
 #### With a `QtList`
 
+> Note: the contact list in the repository is a plain `List` again (commit 824a254); the sorted insert and the rename that
+> moves a row are now in [examples/long-list](../examples/long-list), which uses a `QtList`. The `QtList` columns below were
+> measured with the contact list written with a `QtList`, which is no longer in the repository. The numbers are unchanged.
+
 Measured on 19 December 2026 with the contact list, which uses a `QtList`, built with `roc-qt build` (optimised,
 not packaged), against Qt's C++ with the same QML and the same script in it, both without a window. The time of one
 call in µs, medians of three runs.

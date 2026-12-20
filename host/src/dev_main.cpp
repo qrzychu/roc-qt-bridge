@@ -86,6 +86,8 @@ const RocQtHostApi g_hostApi = {
     roc_qt_service_start,
     roc_qt_service_tell,
     roc_qt_service_stop,
+    roc_qt_host_token,
+    roc_qt_host_token_stat,
 };
 
 struct Options

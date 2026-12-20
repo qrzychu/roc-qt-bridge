@@ -38,3 +38,17 @@ tooltips on the buttons, and buttons that stack in a narrow window.
 
 `package` makes `examples\native-windows-apps-comparison\counter\build\package\counter\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/counter
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/counter
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/counter
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/counter
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\counter.exe`.
+It needs nothing beyond `qt6-main`.

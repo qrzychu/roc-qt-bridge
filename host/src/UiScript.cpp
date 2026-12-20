@@ -793,6 +793,31 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
                    ? QString()
                    : QString("the largest block Roc asked for had %1 bytes").arg(largest);
     }
+    // EXPERIMENT (tokens-research): what the host knows of the tokens. The ids that
+    // have a block, the ids that are gone (both in order of id), or only how many
+    // (live, gone, and blocks if given). They wait, as expectations do; with
+    // "-now" they don't.
+    if (verb.startsWith("expect-token")) {
+        const auto joined = [](std::vector<uint64_t> ids) {
+            std::sort(ids.begin(), ids.end());
+            QStringList texts;
+            for (uint64_t id : ids)
+                texts.append(QString::number(id));
+            return texts.join(' ');
+        };
+        roc::tokens::flush();
+        retry = !verb.endsWith("-now");
+        const QString live = joined(roc::tokens::liveIds()), gone = joined(roc::tokens::goneIds());
+        if (verb.startsWith("expect-token-counts")) {
+            const size_t lives = roc::tokens::liveIds().size(), gones = roc::tokens::goneIds().size(), blocks = roc::tokens::blocks();
+            const bool same = lives == argument(1).text.toULongLong() && gones == argument(2).text.toULongLong()
+                && (step.items.size() < 4 || blocks == argument(3).text.toULongLong());
+            return same ? QString() : QString("%1 ids have a block, %2 are gone, %3 blocks").arg(lives).arg(gones).arg(blocks);
+        }
+        if (verb.startsWith("expect-tokens-gone"))
+            return gone == argument(1).text ? QString() : "the tokens that are gone: " + gone;
+        return live == argument(1).text ? QString() : "the tokens that have a block: " + live + " (gone: " + gone + ")";
+    }
     if (verb == "set-animations") {
         setAnimationsForTest(argument(1).text != "false");
         return {};

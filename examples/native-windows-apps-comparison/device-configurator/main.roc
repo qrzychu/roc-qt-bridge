@@ -2,6 +2,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 
 import pf.Devices
 import pf.QApp
+import pf.QtList
 import pf.QtObject
 import Protocol
 import Simulation
@@ -62,7 +63,7 @@ Model : {
 	feature : Str,
 	# The newest row first. `frames` counts all there were.
 	frames : U64,
-	rows : List(Traffic),
+	rows : QtList(Traffic),
 	selected : U64,
 }
 
@@ -90,7 +91,7 @@ initial = {
 	payload: "PING",
 	feature: "01 00 00 00",
 	frames: 0,
-	rows: [],
+	rows: QtList.from_list([]),
 	selected: 0,
 }
 
@@ -155,7 +156,8 @@ append = |model, side, bytes| {
 	shown = bytes.take_first(32)
 	more = if bytes.len() > 32 { "…" } else { "" }
 	row = { number: frames, side, count: bytes.len(), hex: "${Protocol.hex(shown)}${more}", ascii: "${Protocol.ascii(shown)}${more}" }
-	{ ..model, frames, rows: [row].concat(model.rows.take_first(255)), selected: frames }
+	# The 257th row goes: QML hears of one row that came and one that went.
+	{ ..model, frames, rows: model.rows.prepend(row).remove(256), selected: frames }
 }
 
 serial_settings : Model, Str -> Devices.SerialSettings
@@ -361,10 +363,12 @@ connection_state = |model|
 		"Connected"
 	}
 
+selected_row = |model| model.rows.get(model.rows.find_first_index(|row| row.number == model.selected)?)
+
 ## The selected row of the log, in full.
 detail : Model -> Str
 detail = |model|
-	match model.rows.find_first(|row| row.number == model.selected) {
+	match selected_row(model) {
 		Ok(row) => "${row.side} · ${row.hex} · ${row.ascii}"
 		Err(_) => "Send a command to see the reply here."
 	}
@@ -484,7 +488,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 					}
 
 				SelectRow(number) => { ..state, selected: number }
-				Clear => { ..state, frames: 0, rows: [], selected: 0 }
+				Clear => { ..state, frames: 0, rows: state.rows.replace([]), selected: 0 }
 				DismissProblem => { ..state, problem: "" }
 			}
 			Ok((next, []))
@@ -525,11 +529,11 @@ expect impossible_framing({ ..initial, stops: "2", bits: "5" }) and !impossible_
 # Only the newest rows are kept, but all are counted.
 expect {
 	model = List.repeat([65], 300).fold(initial, |m, bytes| append(m, "RX", bytes))
-	model.frames == 300 and model.rows.len() == 256 and model.rows.map(|row| row.number).first() == Ok(300)
+	model.frames == 300 and model.rows.len() == 256 and model.rows.get(0).map_ok(|row| row.number) == Ok(300)
 }
 
 # Long ones are cut.
-expect append(initial, "TX", List.repeat(65, 40)).rows.map(|row| (row.count, row.ascii)) == [(40, "${Str.repeat("A", 32)}…")]
+expect append(initial, "TX", List.repeat(65, 40)).rows.items().map(|row| (row.count, row.ascii)) == [(40, "${Str.repeat("A", 32)}…")]
 
 # Unplugging the device in use closes it; unplugging another doesn't.
 expect {

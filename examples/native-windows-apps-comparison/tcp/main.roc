@@ -23,29 +23,30 @@ shown_lines = 1000.U64
 ## `target` is where the page's connection goes. `bytes` and `lines` are what
 ## arrived on it for the request it is doing: an unfinished line, and the
 ## lines before.
-# Model : {
-# 	host : Str,
-# 	port : Str,
-# 	local : Bool,
-# 	path : Str,
-# 	session : [Disconnected, Opening, Connected, Asking],
-# 	target : Wire.Target,
-# 	requests : U64,
-# 	bytes : List(U8),
-# 	lines : List(Str),
-# 	connection_status : Str,
-# 	answer_status : Str,
-# 	head : List(Str),
-# 	streaming : Bool,
-# 	stream_target : Wire.Target,
-# 	stream_bytes : List(U8),
-# 	stream_lines : QtList(Str),
-# 	stream_count : U64,
-# 	stream_status : Str,
-# 	received : U64,
-# 	title : Str,
-# 	problem : Str,
-# }
+Model : {
+	host : Str,
+	port : Str,
+	local : Bool,
+	path : Str,
+	session : [Disconnected, Opening, Connected, Asking],
+	target : Wire.Target,
+	requests : U64,
+	bytes : List(U8),
+	lines : List(Str),
+	connection_status : Str,
+	answer_status : Str,
+	head : List(Str),
+	streaming : Bool,
+	stream_target : Wire.Target,
+	stream_bytes : List(U8),
+	stream_lines : QtList(Str),
+	stream_count : U64,
+	stream_status : Str,
+	received : U64,
+	title : Str,
+	problem : Str,
+}
+initial : Model
 initial = {
 	host: "example.com",
 	port: "443",
@@ -204,23 +205,23 @@ page_event! = |model, event|
 
 # ── The streamed response ──────────────────────────────────────────────
 
-stream! = |model|
-	match form_target(model) {
-		Ok(target) if Wire.valid_path(model.path) => {
-			Tcp.connect!(wire, stream_connection, tcp_target(target))
-			{
-				..no_problem(model),
-				streaming: Bool.True,
-				stream_target: target,
-				stream_bytes: [],
-				stream_lines: model.stream_lines.replace([]),
-				stream_count: 0,
-				stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
-			}
+stream! = |model| {
+	target = form_target(model) ?? return model
+	if Wire.valid_path(model.path) {
+		Tcp.connect!(wire, stream_connection, tcp_target(target))
+		{
+			..no_problem(model),
+			streaming: Bool.True,
+			stream_target: target,
+			stream_bytes: [],
+			stream_lines: model.stream_lines.replace([]),
+			stream_count: 0,
+			stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
 		}
-		Ok(_) => { ..model, stream_status: bad_path }
-		Err(_) => model
+	} else {
+		{ ..model, stream_status: bad_path }
 	}
+}
 
 ## The newest `shown_lines` lines. For each new line past that the oldest goes:
 ## QML hears of one line that came and one that went.

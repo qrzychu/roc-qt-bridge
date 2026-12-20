@@ -9,27 +9,27 @@ import pf.QApp
 
 savings = QtObject.address(Savings)
 
-# Model : { monthly : Dec, rate : Dec, years : U64, selected : U64 }
+Model : { monthly : Dec, rate : Dec, years : U64, selected : U64 }
 
-# initial : Model
+initial : Model
 initial = { monthly: 200, rate: 5, years: 10.U64, selected: 10.U64 }
 
 # Before the first payment.
 nothing = { paid: 0, total: 0 }
 
 ## A month later: interest on what is there, then the payment.
-# next_month : Dec, Model -> Dec
+next_month : Dec, Model -> Dec
 next_month = |total, { monthly, rate, .. }| total * (1 + rate / 1200) + monthly
 
 ## A year later: twelve more payments, and twelve months of interest.
-# next_year : { paid : Dec, total : Dec }, Model -> { paid : Dec, total : Dec }
+next_year : { paid : Dec, total : Dec }, Model -> { paid : Dec, total : Dec }
 next_year = |{ paid, total }, model| {
 	paid: paid + model.monthly * 12,
 	total: (1..=12).iter().fold(total, |sum, _| next_month(sum, model)),
 }
 
 ## What was paid and what it grew to, at the end of each year.
-# by_year : Model -> List({ paid : Dec, total : Dec })
+by_year : Model -> List({ paid : Dec, total : Dec })
 by_year = |model| {
 	add_year = |rows, _| rows.append(next_year(rows.last() ?? nothing, model))
 	(1..=model.years).iter().fold([], add_year)

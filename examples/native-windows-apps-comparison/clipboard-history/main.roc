@@ -13,14 +13,15 @@ clips = QtObject.address(Clips)
 # The one thing this app watches.
 clipboard = 1.U64
 
-# Model : {
-# 	history : History.History,
-# 	query : Str,
-# 	filter : History.Filter,
-# 	selected : Str,
-# 	paused : Bool,
-# 	status : Str,
-# }
+Model : {
+	history : History.History,
+	query : Str,
+	filter : History.Filter,
+	selected : Str,
+	paused : Bool,
+	status : Str,
+}
+initial : Model
 initial = {
 	history: History.empty(50),
 	query: "",
@@ -158,15 +159,12 @@ qt_clips = QtObject.create(clips, "/clips")
 				ShowText => Ok(({ ..state, filter: TextOnly }, []))
 				ShowImages => Ok(({ ..state, filter: ImagesOnly }, []))
 				Select(key) => Ok(({ ..state, selected: key }, []))
-				TogglePin =>
-					match shown(state) {
-						Ok(entry) => {
-							history = History.toggle_pin(state.history, entry.key)
-							status = if entry.pinned { "Unpinned entry" } else { "Pinned entry" }
-							Ok(({ ..state, history, selected: entry.key, status }, []))
-						}
-						Err(_) => Ok((state, []))
-					}
+				TogglePin => {
+					entry = shown(state) ?? return Ok((state, []))
+					history = History.toggle_pin(state.history, entry.key)
+					status = if entry.pinned { "Unpinned entry" } else { "Pinned entry" }
+					Ok(({ ..state, history, selected: entry.key, status }, []))
+				}
 				CopyBack =>
 					match shown(state) {
 						Ok({ content: Text(text), .. }) => {

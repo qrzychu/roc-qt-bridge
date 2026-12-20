@@ -8,9 +8,9 @@ import pf.QApp
 
 subscription = QtObject.address(Subscription)
 
-# Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
+Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
 
-# initial : Model
+initial : Model
 initial = { country: NoCountry, duration: Monthly, age: 0.U64 }
 
 months = |duration|

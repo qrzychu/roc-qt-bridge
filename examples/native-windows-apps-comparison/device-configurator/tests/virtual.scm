@@ -80,3 +80,10 @@
     (send "Configurator" "=dtr" "yes")
     (expect-log "[Configurator] bad message {\"=dtr\":\"yes\"}")
     (expect-checked (toggle-switch "DTR"))))
+
+; A choice is a tag: a name that is not one of them is logged, not taken.
+(test "a choice that is no tag is logged"
+  (steps
+    (send "Configurator" "=parity" "Bogus")
+    (expect-log "[Configurator] bad message {\"=parity\":\"Bogus\"}")
+    (expect-text (combo-box "Parity") "None")))

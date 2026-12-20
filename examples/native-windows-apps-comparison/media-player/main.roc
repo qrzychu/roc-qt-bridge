@@ -15,7 +15,7 @@ aurora = QtObject.address(Aurora)
 
 ## `peaks` are what the waveform shows. `note` and `link` say where an item is
 ## from; the licence of the first one asks for that.
-# Song : { title : Str, artist : Str, source : Str, kind : Player.Kind, peaks : List(F64), colors : { from : Str, to : Str }, note : Str, link : Str }
+Song : { title : Str, artist : Str, source : Str, kind : Player.Kind, peaks : List(F64), colors : { from : Str, to : Str }, note : Str, link : Str }
 music = |title, source, peaks, colors| { title, artist: "Aurora Sessions", source: "../assets/${source}", kind: Music, peaks, colors, note: "Made for roc-native-windows, under the UPL.", link: "" }
 
 film = |title, artist, source, colors, note| { title, artist, source: "../assets/${source}", kind: Film, peaks: [], colors, note, link: "" }
@@ -36,7 +36,7 @@ collection = [
 ## Not in the collection, but added to the end of the queue when asked for.
 sync_test = film("A/V sync", "Beep at zero  ·  60 fps", "sync-test.mp4", { from: "#137275", to: "#bc8731" }, "Beep left of zero: the sound is early. Right: it is late.")
 
-# from_file : Files.File -> Try(Song, _)
+from_file : Files.File -> Try(Song, _)
 from_file = |file| {
 	kind = Player.kind(file.name)?
 	(artist, colors) = match kind {
@@ -72,30 +72,31 @@ open_files = 3.U64
 ## until the file is open. `rate` is in percent. `output` is the id of the chosen
 ## one, "" for Windows' default. `heard` is what the player last reported, and
 ## `bands` follow it smoothly.
-# Model : {
-# 	songs : List(Song),
-# 	index : U64,
-# 	turn : U64,
-# 	action : [Play, Pause, Stop],
-# 	position : U64,
-# 	duration : U64,
-# 	size : { width : U64, height : U64, fps : F64 },
-# 	volume : I64,
-# 	muted : Bool,
-# 	rate : I64,
-# 	fit : Str,
-# 	trails : Bool,
-# 	reduced : Bool,
-# 	time : F64,
-# 	heard : Player.Bands,
-# 	bands : Player.Bands,
-# 	full : Bool,
-# 	outputs : List({ id : Str, name : Str }),
-# 	output : Str,
-# 	panel : [Closed, Details, Tone, Output],
-# 	tone : { on : Bool, frequency : I64, wave : Player.Wave },
-# 	problem : Str,
-# }
+Model : {
+	songs : List(Song),
+	index : U64,
+	turn : U64,
+	action : [Play, Pause, Stop],
+	position : U64,
+	duration : U64,
+	size : { width : U64, height : U64, fps : F64 },
+	volume : I64,
+	muted : Bool,
+	rate : I64,
+	fit : Str,
+	trails : Bool,
+	reduced : Bool,
+	time : F64,
+	heard : Player.Bands,
+	bands : Player.Bands,
+	full : Bool,
+	outputs : List({ id : Str, name : Str }),
+	output : Str,
+	panel : [Closed, Details, Tone, Output],
+	tone : { on : Bool, frequency : I64, wave : Player.Wave },
+	problem : Str,
+}
+initial : Model
 initial = {
 	songs: collection,
 	index: 0.U64,
@@ -155,7 +156,7 @@ interrupted = |model| { ..model, action: if model.action == Play { Pause } else 
 go_to = |model, position| ({ ..model, position, action: if model.action == Stop { Pause } else { model.action } }, [SeekTo(position)])
 
 ## The new state and the signals for the player.
-# update : Model, _ -> (Model, List([SeekTo(U64)]))
+update : Model, _ -> (Model, List([SeekTo(U64)]))
 update = |model, slot|
 	match slot {
 		Choose(index) =>

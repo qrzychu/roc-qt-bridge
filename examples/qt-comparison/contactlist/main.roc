@@ -2,6 +2,7 @@ app [main] { pf: platform "../../../platform/main.roc" }
 
 import pf.QtObject
 import pf.QApp
+import pf.Text
 
 # Qt's contact list example, in Roc: this replaces original/contactmodel.cpp.
 # The QML is Qt's, with a few lines changed.
@@ -9,7 +10,7 @@ import pf.QApp
 contacts = QtObject.address(Contacts)
 
 # The fields are the names Qt's QML uses for a row.
-# Contact : { fullName : Str, address : Str, city : Str, number : Str }
+Contact : { fullName : Str, address : Str, city : Str, number : Str }
 contact = |fullName, address, city, number| { fullName, address, city, number }
 
 ## The example's own contacts, in its order.
@@ -27,20 +28,11 @@ initial = [
 	contact("Stephanie Moss", "Piazza Trieste e Trento 77", "Roata Chiusani", "0363 0510490"),
 ]
 
-## Roc has no order for text, so this compares the bytes.
-# before : List(U8), List(U8) -> Bool
-before = |a, b|
-	match (a, b) {
-		(_, []) => Bool.False
-		([], _) => Bool.True
-		([x, .. as rest_a], [y, .. as rest_b]) => if x == y { before(rest_a, rest_b) } else { x < y }
-	}
-
-## In front of the first contact that doesn't come before it.
-# insert : List(Contact), Contact -> List(Contact)
+## In front of the first contact that doesn't come before it. `compare_exact`
+## goes by the bytes, as `>` on two `QString`s does in the C++.
+insert : List(Contact), Contact -> List(Contact)
 insert = |list, new| {
-	name = new.fullName.to_utf8()
-	row = list.find_first_index(|old| !before(old.fullName.to_utf8(), name)) ?? list.len()
+	row = list.find_first_index(|old| Text.compare_exact(old.fullName, new.fullName) != Before) ?? list.len()
 	list.insert(row, new) ?? list
 }
 

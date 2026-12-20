@@ -147,18 +147,16 @@ Forms := [].{
 	pause = |h| { ..h, typing: Bool.False }
 
 	undo : Forms.History -> Forms.History
-	undo = |h|
-		match h.past.last() {
-			Ok(before) => { past: h.past.drop_last(1), text: before, future: h.future.append(h.text), typing: Bool.False }
-			Err(_) => h
-		}
+	undo = |h| {
+		before = h.past.last() ?? return h
+		{ past: h.past.drop_last(1), text: before, future: h.future.append(h.text), typing: Bool.False }
+	}
 
 	redo : Forms.History -> Forms.History
-	redo = |h|
-		match h.future.last() {
-			Ok(after) => { past: h.past.append(h.text), text: after, future: h.future.drop_last(1), typing: Bool.False }
-			Err(_) => h
-		}
+	redo = |h| {
+		after = h.future.last() ?? return h
+		{ past: h.past.append(h.text), text: after, future: h.future.drop_last(1), typing: Bool.False }
+	}
 }
 
 none = { tone: "", text: "" }

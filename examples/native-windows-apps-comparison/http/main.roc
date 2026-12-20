@@ -4,6 +4,7 @@ import pf.QtObject
 import pf.QApp
 import pf.Http
 import pf.Clipboard
+import pf.Text
 import Show
 
 # roc-native-windows' HTTP client on Qt. A request runs in the background and
@@ -19,17 +20,18 @@ preview_bytes = 20_000.U64
 
 ## `copied` is what to say next to the copy button. `details` is what it copies;
 ## empty until a request is done.
-# Model : {
-# 	url : Str,
-# 	status : Str,
-# 	metrics : Str,
-# 	problem : Str,
-# 	badge : [Ready, Fetching, Cancelled, Status(U16), Error],
-# 	body : Str,
-# 	headers : List(Http.Header),
-# 	details : Str,
-# 	copied : Str,
-# }
+Model : {
+	url : Str,
+	status : Str,
+	metrics : Str,
+	problem : Str,
+	badge : [Ready, Fetching, Cancelled, Status(U16), Error],
+	body : Str,
+	headers : List(Http.Header),
+	details : Str,
+	copied : Str,
+}
+initial : Model
 initial = {
 	url: "https://example.com",
 	status: "Enter a URL and press Fetch.",
@@ -90,7 +92,7 @@ show_response = |model, { status, headers, body, size, ms }| {
 	{
 		..model,
 		status: "${summary} · ${ms.to_str()} ms",
-		metrics: "Transfer: ${Show.bytes(size)} in ${Show.duration(ms)}",
+		metrics: "Transfer: ${Text.bytes(size)} in ${Show.duration(ms)}",
 		badge: Status(status),
 		body: Show.start(body, preview_bytes),
 		headers,

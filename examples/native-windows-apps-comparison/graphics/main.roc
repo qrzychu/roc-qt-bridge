@@ -4,6 +4,7 @@ import pf.Drawing
 import pf.Files
 import pf.QApp
 import pf.QtObject
+import pf.Text
 import Charts
 import Format
 import Graph
@@ -24,7 +25,7 @@ report = QtObject.address(Report)
 
 no_tip = { shown: Bool.False, x: 0.F64, y: 0.F64, text: "" }
 
-zoom_text = |view| "Zoom ${Format.fixed2(view.scale_x)}x"
+zoom_text = |view| "Zoom ${Text.fixed(view.scale_x, 2)}x"
 
 # ---- Time series ----
 
@@ -235,16 +236,14 @@ map_update = |state, slot|
 			{ ..state, selected: [next] }
 		}
 		ClearSelection => clear_selection(state)
-		ShowSelected =>
-			match first_selected(state.selected) {
-				Ok(region) => show_area(state, Regions.area(region))
-				Err(_) => state
-			}
-		Jump(name) =>
-			match Regions.jumps.find_first(|jump| jump.name == name) {
-				Ok({ area, .. }) => show_area(state, area)
-				Err(_) => state
-			}
+		ShowSelected => {
+			region = first_selected(state.selected) ?? return state
+			show_area(state, Regions.area(region))
+		}
+		Jump(name) => {
+			{ area, .. } = Regions.jumps.find_first(|jump| jump.name == name) ?? return state
+			show_area(state, area)
+		}
 		ZoomIn => zoom_from_center(state, 1.25)
 		ZoomOut => zoom_from_center(state, 0.8)
 		Reset => { ..state, view: Drawing.at_rest }
@@ -265,7 +264,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 					|region| {
 						id: region.id,
 						name: region.name,
-						rainfall: Format.commas(region.rainfall),
+						rainfall: Text.grouped(region.rainfall),
 						band: Regions.band_name(region.rainfall),
 						selected: selected.contains(region.id),
 						shown: in_range(state, region),
@@ -276,7 +275,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 					Err(_) => -1
 				},
 				jumps: Regions.jumps.map(|jump| jump.name),
-				legend: Regions.classes.map(|{ from, to, color }| { color, text: "${Format.commas(from)}–${Format.commas(to)} mm" }),
+				legend: Regions.classes.map(|{ from, to, color }| { color, text: "${Text.grouped(from)}–${Text.grouped(to)} mm" }),
 				low,
 				high,
 				badge,
@@ -292,7 +291,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 				tip: match hovered {
 					At(x, y, id) =>
 						match Regions.find(id) {
-							Ok({ name, rainfall, .. }) => { shown: Bool.True, x, y, text: "${name} · ${Format.commas(rainfall)} mm (${Regions.band_name(rainfall)})" }
+							Ok({ name, rainfall, .. }) => { shown: Bool.True, x, y, text: "${name} · ${Text.grouped(rainfall)} mm (${Regions.band_name(rainfall)})" }
 							Err(_) => no_tip
 						}
 					NoRegion => no_tip

@@ -36,7 +36,7 @@ rows that changed, and of a group of objects only the one that changed. See
 
 | Path | What |
 | --- | --- |
-| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, `Text`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
@@ -377,7 +377,7 @@ for tests of what only such a build does: see [Long lists: `QtList`](#long-lists
 ## Writing an app
 
 An object is a `QtObject(state, props, slots, signals, errors, left)`, `left` being the
-errors its `handle_errors` leaves for the app's. They are inferred, so the object
+errors its `handle_errors` or `recover` leaves for the app's. They are inferred, so the object
 needs no annotation: the slots are the tags `with_update` or `with_slots` matches
 on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
@@ -612,6 +612,11 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **sound**: Qt Multimedia plays, from QML. `import RocQt.Audio` adds what it has only for C++:
   `Listener`, the samples of what is playing, and `Synth`, a tone. It is a DLL of its own
   (`host/audio`), so only apps that import it need Qt Multimedia. See `.../media-player`.
+- **text for people**: `Text.fixed(2.345, 1)` is `"2.3"`, `Text.rounded(2.50, 2)` is `"2.5"`,
+  `Text.padded(7, 2)` is `"07"`, `Text.grouped(12000)` is `"12,000"` and `Text.bytes(1536)` is
+  `"1.5 KiB"`. `Text.compare(a, b)` orders two texts, capital or not (ASCII letters only; the rest by
+  its bytes), and `Text.compare_exact` by their bytes; both give `[Before, Same, After]`, as
+  `List.sort_with` takes it. Roc 0.1.0 has neither number formatting nor an order for `Str`.
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.
@@ -620,26 +625,32 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `slots.create!(todo_items, 3, state)` and `slots.remove!(todo_items, 3)`, and
   `todo_items.at(3)` is the address of one. Each is a QObject: in QML, `TodoItem`
   is their type and `TodoItemModel` a list model of all. See `examples/todos`.
-- **errors** (`handle_errors`): per object, then app-wide. An object's handler
-  returns `Ok({})` for what it handled and `Err(e)` for what it leaves to the
-  app's. `QApp.run` only compiles when no error is left over, so an error a slot
-  can return is a compile error until a handler handles it. The app-wide
-  handler's `match` without a wildcard keeps it so for every new error. An app
-  whose slots return no errors, or whose objects handle all of theirs, needs no
-  app-wide handler:
+- **errors** (`recover`, `handle_errors`): per object, then app-wide. An
+  object's `recover` gets the state from before the failed call and returns
+  `Ok(new_state)` for what it handled, and `Err(e)` for what it leaves to the
+  app's handler. `handle_errors` is the same with effects (log, send) instead of
+  a new state: it returns `Ok({})`, and the state stays. `QApp.run` only compiles
+  when no error is left over, so an error a slot can return is a compile error
+  until a handler handles it. The app-wide handler's `match` without a wildcard
+  keeps it so for every new error. An app whose slots return no errors, or whose
+  objects handle all of theirs, needs no app-wide handler:
 
   ```roc
   qt_browser = QtObject.create(browser, "/database")
       .with_slots(...)
-      .handle_errors(
-          |{ slots, .. }, err|
+      .recover(
+          |state, err|
               match err {
-                  QueryFailed(message) | WriteFailed(message) => Ok(slots.trigger!(ShowProblem(message)))
+                  QueryFailed(message) | WriteFailed(message) => Ok({ ..state, problem: message })
               },
       )
 
   main = |{}| QApp.new({}).register(qt_browser.init(QtSingleton(initial))).load_qml("qml/Main.qml").run()
   ```
+
+  What an object's handler returns as `Err` is the error type the app's
+  handler sees, so it only has to match those: `WriteFailed(m) => Err(WriteFailed(m))`
+  leaves just `WriteFailed`. `other => Err(other)` passes on the whole type.
 
   A message QML sends that isn't one of the slots is a bug in the QML, not an
   error of the app's: the platform logs `[Browser] bad message <the message>`

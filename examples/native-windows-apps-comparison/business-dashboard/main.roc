@@ -16,23 +16,24 @@ import Ledger
 
 quarter = QtObject.address(Quarter)
 
-# Model : {
-# 	game : Harbourline.Game,
-# 	plan : Harbourline.Plan,
-# 	report : Harbourline.Report,			what the plan would bring this week
-# 	outlook : List(Harbourline.Band),
-# 	section : Str,
-# 	week : I32,								clicked in a chart or the log, or 0
-# 	depot : Str,
-# 	settings : Investment.Settings,
-# 	lens : Str,
-# 	project : Str,
-# 	scenario : Ledger.Scenario,
-# 	driver : Str,
-# 	subset : Bool,
-# 	frozen : Accounts.Frozen,				the caption is empty if there is none
-# 	status : Str,
-# }
+Model : {
+	game : Harbourline.Game,
+	plan : Harbourline.Plan,
+	report : Harbourline.Report,			# what the plan would bring this week
+	outlook : List(Harbourline.Band),
+	section : Str,
+	week : I32,								# clicked in a chart or the log, or 0
+	depot : Str,
+	settings : Investment.Settings,
+	lens : Str,
+	project : Str,
+	scenario : Ledger.Scenario,
+	driver : Str,
+	subset : Bool,
+	frozen : Accounts.Frozen,				# the caption is empty if there is none
+	status : Str,
+}
+start : U64 -> Model
 start = |seed| {
 	game = Harbourline.start(seed)
 	{

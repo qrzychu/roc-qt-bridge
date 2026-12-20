@@ -34,7 +34,7 @@ QApp(err) := {
 	load_qml : QApp(err), Str -> QApp(err)
 	load_qml = |qapp, path| { ..qapp, qml: path }
 
-	## Last stop for errors no object's `handle_errors` handled, of the objects
+	## Last stop for errors no object's `handle_errors` or `recover` handled, of the objects
 	## registered before it. `err` is the union of all of them, so a `match`
 	## without a wildcard must cover every error any slot can return.
 	handle_errors : QApp(err), (ErrorContext, err => {}) -> QApp(_none)

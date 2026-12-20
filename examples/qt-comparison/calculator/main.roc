@@ -10,9 +10,10 @@ calculator = QtObject.address(Calculator)
 
 ## `1 + 2 × 3`: the sum waits while the product is worked out. An operation that
 ## waits for its right side carries its left side.
-# Model : { display : Str, typing : Bool, sum : Pending, product : Pending, memory : Dec }
-# Pending : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
+Model : { display : Str, typing : Bool, sum : Pending, product : Pending, memory : Dec }
+Pending : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
 
+initial : Model
 initial = { display: "0", typing: Bool.False, sum: Nothing, product: Nothing, memory: 0.Dec }
 
 max_digits = 15

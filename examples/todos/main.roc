@@ -30,10 +30,9 @@ max_title = 40
 ## the object goes too. `id` is the object's.
 # Entry : { id : U64, item : Slots.Owned(_, _), title : Str, done : Bool }
 
-# TodosModel : { entries : QtList(Entry), draft : Str, details : [NotYet, Made(Slots.Owned(_, _))] }
+# TodosModel : { entries : QtList(Entry), draft : Str, details : Slots.Owned(_, _) }
 #
-# `details` is `NotYet` only in `initial`: `start!` makes the details object
-# before any todo, as a state can't hold a handle before the app runs.
+# `details` keeps the details object, made with the first state (see `main`).
 #
 # A `QtList`, not a `List`: a row it removes is freed at once, and with it the
 # strong handle (roc-qt stops on handles in a plain `List`).
@@ -54,10 +53,7 @@ draft_error = |model| {
 # can_add : TodosModel -> Bool
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
-# initial : TodosModel
-initial = { entries: QtList.from_list([]), draft: "", details: NotYet }
-
-## The todos there are at the start, made by `start!`.
+## The todos there are at the start.
 # first_items : List(ItemModel)
 first_items = [
 	{ ..new_item("Write the Qt platform"), description: "C++ host, Roc platform, QML", done: Bool.True },
@@ -92,22 +88,9 @@ pure_update = |model, slot|
 
 # A new todo is an object, and its entry keeps it. Each todo gets the address
 # of the details, so it can ask to be shown there.
-add! = |slots, model, item|
-	match model.details {
-		Made(details) => {
-			made = Slots.create!(slots, qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: details.address(), showing: Bool.False }))
-			{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
-		}
-		NotYet => model
-	}
-
-## Runs once, when the app starts: the details first, then the first todos.
-start! = |{ state, slots, .. }| {
-	var $model = { ..state, details: Made(Slots.create!(slots, qt_details.new({ todo: None }))) }
-	for item in first_items {
-		$model = add!(slots, $model, item)
-	}
-	$model
+add! = |slots, model, item| {
+	made = Slots.create!(slots, qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: model.details.address(), showing: Bool.False }))
+	{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
 }
 
 qt_todos = QtObject.create(todos, "/todos")
@@ -127,10 +110,7 @@ qt_todos = QtObject.create(todos, "/todos")
 			draft_error: draft_error(model),
 			can_add: can_add(model),
 			# The details object, for the pane in Main.qml.
-			details: match model.details {
-				Made(details) => Some(details.address())
-				NotYet => None
-			},
+			details: model.details.address(),
 		},
 	)
 	.with_slots(
@@ -228,18 +208,28 @@ qt_details = QtObject.create_many(todo_details, "/todo-details")
 
 main = |{}|
 	QApp.new({})
-		.register(qt_todos.init!(QtSingleton(initial), start!))
+		# The first state holds objects, so a function makes it, once. The details
+		# first: each todo gets their address.
+		.register(qt_todos.init_with!(|slots| {
+			details = Slots.create!(slots, qt_details.new({ todo: None }))
+			var $model = { entries: QtList.from_list([]), draft: "", details }
+			for item in first_items {
+				$model = add!(slots, $model, item)
+			}
+			$model
+		}))
 		.load_qml("qml/Main.qml")
 		.run()
 
-# A model with two todos, as `start!` makes them. `item` holds nothing here.
+# A model with two todos, as `main` makes them. `item` and `details` hold
+# nothing here.
 test_model = {
 	entries: QtList.from_list([
 		{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
 		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
 	]),
 	draft: "",
-	details: NotYet,
+	details: {},
 }
 
 expect {

@@ -66,13 +66,20 @@
     (click (checkbox "Hot reload"))
     (click (button "details of Hot reload"))
     (fill (text-area "details text") "kept")
-    ; A field the list's state didn't have: it takes its first value. (A new field
-    ; in the state of a kind of objects can't: a kind has no first state.)
-    (edit-file "main.roc" "initial = { entries: QtList.from_list([]), draft: \"\", details: NotYet }" "initial = { entries: QtList.from_list([]), draft: \"\", details: NotYet, stars: 3.U64 }")
+    ; The details and the two todos.
+    (expect-tokens "1000000 1000001 1000002")
+    ; A field the list's state didn't have: it takes its value from the first state,
+    ; which the new build makes. (A new field in the state of a kind of objects
+    ; can't: a kind has no first state.)
+    (edit-file "main.roc" "var $model = { entries: QtList.from_list([]), draft: \"\", details }" "var $model = { entries: QtList.from_list([]), draft: \"\", details, stars: 3.U64 }")
     (edit-file "main.roc" "can_add: can_add(model)," "can_add: can_add(model), stars: model.stars,")
     (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + \": \" + Todos.stars + \" stars\" }")
     ; Only the new code has stars. A fresh app has none of the rest.
     (expect-visible (text "Hot reload: 3 stars"))
+    ; Nothing made twice: the new build's details and todos (1000003 to 1000005)
+    ; went with its first state, and were never made.
+    (expect-tokens "1000000 1000001 1000002")
+    (expect-tokens-gone "1000003 1000004 1000005")
     (expect-checked (checkbox "Hot reload (done)"))
     (expect-visible (text "0 remaining"))
     (expect-text (text-area "details text") "kept")
@@ -80,3 +87,44 @@
     (expect-visible (text "1 remaining"))
     (click (button "Mark all done"))
     (expect-visible (text "0 remaining"))))
+
+(test "hot reload: a new field takes its objects from the new build's first state, and only those"
+  (steps
+    (click (checkbox "Hot reload"))
+    (expect-tokens "1000000 1000001 1000002")
+    ; The new build makes its first state: new details (1000003), the spare
+    ; (1000004) and two todos (1000005, 1000006). Only the spare is new, so only
+    ; it is kept; the others were never made, and the old ones stay.
+    (edit-file "main.roc" "var $model = { entries: QtList.from_list([]), draft: \"\", details }" "var $model = { entries: QtList.from_list([]), draft: \"\", details, spare: Slots.create!(slots, qt_details.new({ todo: None })) }")
+    (edit-file "main.roc" "can_add: can_add(model)," "can_add: can_add(model), spare: model.spare.address(),")
+    (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + (Todos.spare ? \": spare\" : \": none\") }")
+    (expect-visible (text "Hot reload: spare"))
+    (expect-checked (checkbox "Hot reload (done)"))
+    (expect-visible (text "0 remaining"))
+    (expect-tokens "1000000 1000001 1000002 1000004")
+    (expect-tokens-gone "1000003 1000005 1000006")
+    (click (button "details of Hot reload"))
+    (expect-visible (button "hide details of Hot reload"))))
+
+(test "hot reload that keeps the state: the first state isn't made again"
+  (steps
+    (click (checkbox "Write the Qt platform (done)"))
+    (expect-visible (text "2 remaining"))
+    (edit-file "main.roc" "count + 1" "count + 10")
+    (expect-visible (text "20 remaining"))
+    (expect-unchecked (checkbox "Write the Qt platform"))
+    (expect-tokens "1000000 1000001 1000002")
+    (expect-tokens-gone "")))
+
+(test "hot reload that starts the state fresh: the first state, made once"
+  (steps
+    (click (checkbox "Hot reload"))
+    ; A new field in a todo's state: a kind has no first state to take it from,
+    ; so the whole state starts fresh, from the new build's first state.
+    (edit-file "main.roc" "showing: Bool.False }))" "showing: Bool.False, stars: 0.U64 }))")
+    (expect-unchecked (checkbox "Hot reload"))
+    (expect-visible (text "1 remaining"))
+    (expect-tokens "1000003 1000004 1000005")
+    (expect-tokens-gone "1000000 1000001 1000002")
+    (click (button "details of Hot reload"))
+    (expect-visible (button "hide details of Hot reload"))))

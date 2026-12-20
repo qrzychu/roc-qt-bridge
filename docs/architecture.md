@@ -37,6 +37,10 @@
    row types of list props, the slot methods, the props of `with_setters_for` (marked
    `Writable` in the type) and the shape of a group without objects come from
    there, so an object without types is an error.
+   So are two mistakes the compiler can't see: a prop that two builders define (the types say
+   which part of the props each prop is in, `roc_qt_describe` which builder made each part) and
+   `with_public_props` after a builder that adds props (Roc notes it as the builder is made).
+   Both stop the start (`Host::addTypes`); after a hot reload they are logged.
 4. The host builds a `RocObject` per object (a `RocGroup` per group). Its metaobject is built at
    runtime with `QMetaObjectBuilder`. Each becomes a singleton type of the QML module `Roc`
    under its name (`qmlRegisterSingletonType`), and the app's `qmldir` has `import Roc`. The

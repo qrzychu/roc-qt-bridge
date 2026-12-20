@@ -652,7 +652,6 @@ change_collections = |model, slot|
 		EditScore(id, text) => { ..model, metrics: Data.edit_score(model.metrics, id, text) }
 		SortMetrics(column) => { ..model, metric_sort: Data.next_sort(model.metric_sort, column) }
 		Export(_) => { ..model, export_note: "Saved ${plural(model.metrics.len(), "row")}." }
-		ExportFailed(problem) => { ..model, export_note: "Couldn't export: ${problem}" }
 		MoveInQueue(key, target) =>
 			if key == target {
 				model
@@ -697,10 +696,10 @@ qt_collections = QtObject.create(collections, "/collections")
 			Ok((change_collections(state, slot), []))
 		},
 	)
-	.handle_errors(
-		|{ slots, .. }, err|
+	.recover(
+		|model, err|
 			match err {
-				WriteFailed(problem) => Ok(slots.trigger!(ExportFailed(problem)))
+				WriteFailed(problem) => Ok({ ..model, export_note: "Couldn't export: ${problem}" })
 			},
 	)
 

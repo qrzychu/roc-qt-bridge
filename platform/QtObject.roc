@@ -24,7 +24,7 @@ import Slots
 ## - `err`    : every error the handler returns. A message QML sends that isn't
 ##              one of `msg` is not one of them: the platform logs it (see
 ##              `on_bad_message`)
-## - `left`   : the errors `handle_errors` leaves for the app's handler; `err`
+## - `left`   : the errors `handle_errors` or `recover` leaves for the app's handler; `err`
 ##              without one
 QtObject(state, props, msg, signal, err, left) := {
 	object : Str,
@@ -39,9 +39,10 @@ QtObject(state, props, msg, signal, err, left) := {
 	setters : List(Setter(state)),
 
 	# An error, and a message that isn't one of `msg`, come with the state the
-	# object keeps.
+	# object keeps. `on_error!` gives the state from then on, or the error it
+	# leaves for the app's handler.
 	run! : Context(state, msg), List(QtValue.Node) => Ran(state, signal, err),
-	on_error! : Context(state, msg), err => Try({}, left),
+	on_error! : Context(state, msg), err => Try(state, left),
 	on_bad_message! : Context(state, msg), Str => {},
 }.{
 
@@ -591,7 +592,29 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
-		on_error!: handler,
+		on_error!: |ctx, e| handler(ctx, e).map_ok(|{}| ctx.state),
+		on_bad_message!: builder.on_bad_message!,
+	}
+
+	## Like `handle_errors`, for an error that only changes the state: it gets
+	## the state from before the failed call and returns `Ok(new_state)`, or
+	## `Err(e)` for errors it leaves to the app's handler. Pure, so it can't
+	## log or send; use `handle_errors` for that. One of the two per object.
+	##
+	##     .recover(|state, err| match err {
+	##         QueryFailed(message) => Ok({ ..state, problem: message })
+	##     })
+	recover :
+		QtObject(state, props, msg, signal, err, _left), (state, err -> Try(state, left)) -> QtObject(state, props, msg, signal, err, left)
+	recover = |builder, handler| {
+		object: builder.object,
+		uri: builder.uri,
+		public: builder.public,
+		parts: builder.parts,
+		write_specs: builder.write_specs,
+		setters: builder.setters,
+		run!: builder.run!,
+		on_error!: |{ state, .. }, e| handler(state, e),
 		on_bad_message!: builder.on_bad_message!,
 	}
 
@@ -685,7 +708,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			}
 			Failed(kept, e) =>
 				match (builder.on_error!)({ state: kept, id, logger, slots }, e) {
-					Ok({}) => { state: kept, signals: [], unhandled: [] }
+					Ok(recovered) => { state: recovered, signals: [], unhandled: [] }
 					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
 				}
 		}

@@ -189,12 +189,12 @@ Read first:
 
 - [main.roc:66-96](../examples/native-windows-apps-comparison/database-browser/main.roc#L66-L96):
   a page read in the background, and the app's own queries.
-- [main.roc:130-191](../examples/native-windows-apps-comparison/database-browser/main.roc#L130-L191):
-  the slots, `QueryDone`, and errors of this object turned into a message.
+- [main.roc:130-190](../examples/native-windows-apps-comparison/database-browser/main.roc#L130-L190):
+  the slots, `QueryDone`, and errors of this object turned into a problem shown.
 - [Browser.roc:5-22](../examples/native-windows-apps-comparison/database-browser/Browser.roc#L5-L22):
   parameters from text.
 
-Shows: `SQLite.start!`, `SQLite.query!`, `Files.write!`, a `handle_errors` for one object.
+Shows: `SQLite.start!`, `SQLite.query!`, `Files.write!`, a `recover` for one object.
 Against the original: there a worker task follows a cell; here the handler does the effects
 ([README](../examples/native-windows-apps-comparison/database-browser/README.md)). The rows stay a
 plain `List`: SQLite makes the pages.

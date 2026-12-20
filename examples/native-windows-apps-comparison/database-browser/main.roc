@@ -178,15 +178,14 @@ qt_browser = QtObject.create(browser, "/database")
 					_ = own_query!("DELETE FROM queries WHERE id = ?1", [Int(id)])?
 					load_saved!(state)?
 				}
-				ShowProblem(message) => show_problem(state, message)
 			}
 			Ok((next, []))
 		},
 	)
-	.handle_errors(
-		|{ slots, .. }, err|
+	.recover(
+		|state, err|
 			match err {
-				QueryFailed(message) | WriteFailed(message) => Ok(slots.trigger!(ShowProblem(message)))
+				QueryFailed(message) | WriteFailed(message) => Ok(show_problem(state, message))
 			},
 	)
 

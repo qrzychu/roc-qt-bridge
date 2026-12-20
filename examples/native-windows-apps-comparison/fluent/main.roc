@@ -265,24 +265,23 @@ qt_look = QtObject.create(look, "/look")
 			}
 		},
 	)
-	.with_slots(
-		|{ state, slots, .. }, slot| {
-			next = change_look(state, slot)
+	.with_update(change_look)
+	.with_effects(
+		|{ before, after, slots, .. }, slot| {
 			match slot {
 				ApplyTheme(theme) => {
 					slots.send!(gallery, DismissUndo)
-					if theme != state.choice.theme {
-						slots.send!(gallery, ShowToast({ title: "${Theme.find(theme).label} applied", message: "The theme was ${Theme.find(state.choice.theme).label}.", severity: "success", action: "Undo" }))
+					if theme != before.choice.theme {
+						slots.send!(gallery, ShowToast({ title: "${Theme.find(theme).label} applied", message: "The theme was ${Theme.find(before.choice.theme).label}.", severity: "success", action: "Undo" }))
 					}
 				}
 				# Another theme was chosen: too late to undo.
 				SetTheme(_) | Revert | Reset => slots.send!(gallery, DismissUndo)
 				_ => {}
 			}
-			if slot == WindowReady or frame_of(next) != frame_of(state) {
-				WindowFrame.set!(frame_of(next))
+			if slot == WindowReady or frame_of(after) != frame_of(before) {
+				WindowFrame.set!(frame_of(after))
 			}
-			Ok((next, []))
 		},
 	)
 
@@ -596,14 +595,13 @@ qt_pickers = QtObject.create(pickers, "/pickers")
 		},
 	)
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
-	.with_slots(
-		|{ state, .. }, slot| {
+	.with_update(change_pickers)
+	.with_effects(
+		|_, slot|
 			match slot {
 				Copy(text) => Clipboard.write!(text)
 				_ => {}
-			}
-			Ok((change_pickers(state, slot), []))
-		},
+			},
 	)
 
 # ---- Collections & Data
@@ -688,19 +686,16 @@ qt_collections = QtObject.create(collections, "/collections")
 		},
 	)
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
-	.with_slots(
-		|{ state, .. }, slot| {
+	.with_update(change_collections)
+	.with_effects(
+		|{ after, slots, .. }, slot|
 			match slot {
-				Export(path) => Files.write!(path, Data.csv(state.metrics))?
+				Export(path) =>
+					match Files.write!(path, Data.csv(after.metrics)) {
+						Ok({}) => {}
+						Err(WriteFailed(problem)) => slots.trigger!(ExportFailed(problem))
+					}
 				_ => {}
-			}
-			Ok((change_collections(state, slot), []))
-		},
-	)
-	.handle_errors(
-		|{ slots, .. }, err|
-			match err {
-				WriteFailed(problem) => Ok(slots.trigger!(ExportFailed(problem)))
 			},
 	)
 
@@ -876,9 +871,10 @@ change_overlays = |model, slot|
 qt_overlays = QtObject.create(overlays, "/overlays")
 	.with_more_props(|model| { progress_note: "Determinate progress (${model.inputs.progress.to_str()}%)" })
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
-	.with_slots(
-		|{ state, slots, .. }, slot| {
-			# What the others are told.
+	.with_update(change_overlays)
+	.with_effects(
+		# What the others are told.
+		|{ slots, .. }, slot|
 			match slot {
 				PushSuccess => slots.send!(gallery, toast("Tokens synchronized", "Applied Fluent 2 tokens across surfaces.", "success"))
 				TriggerAlert => slots.send!(gallery, toast("Contrast violation", "Override contrast dropped below 4.5:1.", "critical"))
@@ -886,9 +882,7 @@ qt_overlays = QtObject.create(overlays, "/overlays")
 				ChooseTheme(theme) => slots.send!(look, ApplyTheme(theme))
 				ChooseMode(mode) => slots.send!(look, SetMode(mode))
 				_ => {}
-			}
-			Ok((change_overlays(state, slot), []))
-		},
+			},
 	)
 
 # ---- Graphics & Surfaces

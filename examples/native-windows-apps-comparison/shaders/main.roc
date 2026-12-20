@@ -97,12 +97,12 @@ props = |model| {
 
 qt_shader_studio = QtObject.create(shader_studio, "/studio")
 	.with_public_props(props)
-	.with_slots(
-		|{ state, .. }, slot| {
+	.with_update(update)
+	.with_effects(
+		|_, slot| {
 			if slot == Start {
 				Motion.watch!(shader_studio, 1)
 			}
-			Ok((update(state, slot), []))
 		},
 	)
 

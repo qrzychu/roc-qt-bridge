@@ -358,8 +358,9 @@ qt_aurora = QtObject.create(aurora, "/aurora")
 	# `Frame` comes 60 times a second, and changes neither of these.
 	.with_computed(|{ songs, index, .. }| (songs, index), |(songs, index)| { songs: queue(songs, index) })
 	.with_computed(|model| model.tone, |{ wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
-	.with_slots(
-		|{ state, .. }, slot| {
+	.with_slots(|{ state, .. }, slot| Ok(update(state, slot)))
+	.with_effects(
+		|{ before, after, .. }, slot| {
 			match slot {
 				Start => Motion.watch!(aurora, 1)
 				Open(urls) => Files.describe!(aurora, open_files, urls)
@@ -367,11 +368,9 @@ qt_aurora = QtObject.create(aurora, "/aurora")
 				ReplaceFolder(folder) => Files.list!(aurora, replace_folder, { folder, limit: folder_limit })
 				_ => {}
 			}
-			(next, signals) = update(state, slot)
-			if taskbar(next) != taskbar(state) {
-				Taskbar.show!(taskbar(next))
+			if taskbar(after) != taskbar(before) {
+				Taskbar.show!(taskbar(after))
 			}
-			Ok((next, signals))
 		},
 	)
 

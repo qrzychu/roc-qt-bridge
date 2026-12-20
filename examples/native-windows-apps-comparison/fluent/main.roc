@@ -874,15 +874,7 @@ change_overlays = |model, slot|
 	}
 
 qt_overlays = QtObject.create(overlays, "/overlays")
-	.with_public_props(
-		|model| {
-			note: model.note,
-			progress_note: "Determinate progress (${model.inputs.progress.to_str()}%)",
-			tip: model.tip,
-			dialog: model.dialog,
-			alert: model.alert,
-		},
-	)
+	.with_more_props(|model| { progress_note: "Determinate progress (${model.inputs.progress.to_str()}%)" })
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
 	.with_slots(
 		|{ state, slots, .. }, slot| {
@@ -928,13 +920,10 @@ change_graphics = |model, slot|
 donut = [{ label: "Roc", value: 68.I64 }, { label: "Scene graph", value: 22 }, { label: "Windows", value: 10 }]
 
 qt_graphics = QtObject.create(graphics, "/graphics")
-	.with_public_props(
+	.with_more_props(
 		|model| {
 			place = Format.locale(model.inputs.locale)
 			{
-				zoom: model.zoom,
-				x: model.x,
-				y: model.y,
 				view: "Viewport: ${Format.fixed(model.zoom, 2, Format.us)}x · Pan (${model.x.to_str()}, ${model.y.to_str()})",
 				nodes: graph_nodes,
 				selected: match graph_nodes.find_first(|node| node.id == model.inputs.node) {

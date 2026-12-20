@@ -335,7 +335,7 @@ Read first:
   number box that works out `12 * 3`.
 
 Shows: nine objects that send each other messages, `WindowFrame`, `Clipboard`, `Files`. Against the
-original: 1,030 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
+original: 1,020 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
 Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 ## Roc and C++ together

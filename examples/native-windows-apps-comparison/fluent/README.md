@@ -90,7 +90,7 @@ that a toast is on screen (`Toast` counts them and then tells Roc).
 
 | | Here | Original |
 | --- | --- | --- |
-| Size | 1,030 lines of Roc in `main.roc`, 930 in modules, 3,200 of QML | 5,200 lines of Roc |
+| Size | 1,020 lines of Roc in `main.roc`, 930 in modules, 3,200 of QML | 5,200 lines of Roc |
 | Interface | 13 QML files for the app, 24 components, 5 for charts | `src/main.roc` |
 | State | nine objects | one store of some 100 cells |
 | Controls | Qt's, plus the components here | a library with all of them, made for Fluent |

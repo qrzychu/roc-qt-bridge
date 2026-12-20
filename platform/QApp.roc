@@ -49,7 +49,8 @@ QApp(err, _handler) := {
 	}
 
 	## The registrations, then the kinds they make (`QtObject.creates`), and the
-	## kinds those make, each name once.
+	## kinds those make, each name once. Of a kind made in several places, the
+	## first one whose maker hears of its objects (`creates_with`) is kept.
 	with_kinds : List(QtObject.Registration(err)) -> List(QtObject.Registration(err))
 	with_kinds = |registrations| {
 		var $all = registrations
@@ -58,8 +59,14 @@ QApp(err, _handler) := {
 			match $all.get($at) {
 				Ok(registration) =>
 					for made in registration.kinds {
-						if !$all.any(|known| known.object == made.object) {
-							$all = $all.append(made)
+						match $all.find_first_index(|known| known.object == made.object) {
+							Ok(index) =>
+								if made.watched and !($all.get(index).map_ok(|known| known.watched) ?? Bool.True) {
+									$all = $all.set(index, made) ?? $all
+								}
+							Err(_) => {
+								$all = $all.append(made)
+							}
 						}
 					}
 				Err(OutOfBounds) => {}
@@ -147,4 +154,14 @@ expect {
 expect {
 	garden = QApp.new({}).register(test_garden.init!(QtSingleton({ wet: Bool.False }), |{ state, .. }| { ..state, wet: Bool.True })).handle_errors(|_, _| {}).run()
 	garden.entities.map(|entity| QtValue.render((entity.properties)({}))) == ["{\"wet\":false}", "[]"] and garden.entities.map(|entity| QtValue.render((entity.snapshot)({}))) == ["{\"wet\":false}", "[]"]
+}
+
+# A kind made in several places: the one whose maker hears of its objects is
+# kept, though it comes later.
+expect {
+	watching = QtObject.create(QtObject.address(TestWatcher), "/watcher")
+		.creates_with(test_leaf, [QtObject.when_changed(|leaf| leaf.size, |size, _| Send(Grew(size)))])
+		.with_slots(|{ state, .. }, slot| match slot { Grew(_) => Ok((state, [])) })
+	kinds = QApp.with_kinds([test_tree.init(QtSingleton({ count: 0.U64 })), watching.init(QtSingleton({}))])
+	kinds.map(|registration| (registration.object, registration.watched)) == [("TestTree", Bool.False), ("TestWatcher", Bool.False), ("TestBranch", Bool.False), ("TestLeaf", Bool.True)]
 }

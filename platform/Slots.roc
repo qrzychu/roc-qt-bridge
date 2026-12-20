@@ -42,15 +42,7 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 		## A text, so an address can be in a state (snapshots) or a message:
 		## `Board` for an object of its own, `Item#5` for one of a kind.
 		encoder_for : QtValue.Format -> (Slots.Address(to), List(QtValue.Node) -> Try(List(QtValue.Node), err))
-		encoder_for = |_|
-			|address, nodes| {
-				text =
-					match address.path.get(1) {
-						Ok(n) => "${address.object}#${n.int.to_str()}"
-						Err(_) => address.object
-					}
-				Ok(nodes.append(QtValue.str(text)))
-			}
+		encoder_for = |_| |address, nodes| Ok(nodes.append(QtValue.str(Slots.text_of(address.object, address.path))))
 
 		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Address(to), rest : QtValue.Cursor }, [InvalidQtValue]))
 		parser_for = |_|
@@ -59,16 +51,8 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 				if n.kind != QtValue.kind_str {
 					return Err(InvalidQtValue)
 				}
-				value =
-					match n.text.split_first("#") {
-						Ok({ before, after }) =>
-							match I64.from_str(after) {
-								Ok(number) => { object: before, path: Slots.path_to(number.to_u64_wrap()), never: [] }
-								Err(_) => { object: n.text, path: [], never: [] }
-							}
-						Err(_) => { object: n.text, path: [], never: [] }
-					}
-				Ok({ value, rest: QtValue.advance(cursor) })
+				{ object, path } = Slots.from_text(n.text)
+				Ok({ value: { object, path, never: [] }, rest: QtValue.advance(cursor) })
 			}
 	}
 
@@ -88,6 +72,26 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 
 	path_to : U64 -> List(QtValue.Node)
 	path_to = |id| [QtValue.tag("At", 2), QtValue.int(id.to_i64_wrap())]
+
+	## An address as text: `Board` for an object of its own, `Item#5` for one
+	## of a kind.
+	text_of : Str, List(QtValue.Node) -> Str
+	text_of = |object, path|
+		match path.get(1) {
+			Ok(n) => "${object}#${n.int.to_str()}"
+			Err(_) => object
+		}
+
+	from_text : Str -> { object : Str, path : List(QtValue.Node) }
+	from_text = |text|
+		match text.split_first("#") {
+			Ok({ before, after }) =>
+				match I64.from_str(after) {
+					Ok(number) => { object: before, path: Slots.path_to(number.to_u64_wrap()) }
+					Err(_) => { object: text, path: [] }
+				}
+			Err(_) => { object: text, path: [] }
+		}
 
 	## This object's own address, to hand to another object, e.g. to an object it
 	## makes, which keeps it in its state to report to its owner.
@@ -167,12 +171,16 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	## drops the value, the object is never there. The object whose handler
 	## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
 	## on its builder.
+	##
+	## The message is `Create`, the id (an `Int` node whose text is the address
+	## of the object that made it, see `text_of`) and the state.
 	create! : Slots(msg), Slots.New(state, to) => Slots.Owned(to)
 		where [state.QtValue.Encodable([StrongHandle])]
-	create! = |_, new| {
+	create! =|slots, new| {
 		id = Host.token_stat!(20)
 		token = Token.new!(Slots.kind_of(new.object), id)
-		Host.post!(new.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
+		made_by = QtValue.node(QtValue.kind_int, Slots.text_of(slots.object, slots.path), id.to_i64_wrap())
+		Host.post!(new.object, [QtValue.tag("Create", 2), made_by].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
 		{ token, object: new.object, never: [] }
 	}
 

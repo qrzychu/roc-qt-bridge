@@ -1,4 +1,5 @@
 import Entity
+import Host
 import Logger
 import QtCache
 import QtList
@@ -259,6 +260,9 @@ QtObject(state, props, msg, signal, err) := {
 		## Whether this is a kind of objects; see `registration_many`.
 		many : Bool,
 
+		## Whether the object that makes these hears of them (`creates_with`).
+		watched : Bool,
+
 		## The kinds of objects this one makes (`creates`), without objects.
 		## `QApp.run` registers them, and the kinds they make, once each.
 		kinds : List(Registration(err)),
@@ -334,7 +338,84 @@ QtObject(state, props, msg, signal, err) := {
 	## Unhandled errors of their objects go to `QApp.handle_errors` too.
 	creates : QtObject(state, props, msg, signal, err), QtObject(made, made_props, made_msg, made_signal, err) -> QtObject(state, props, msg, signal, err)
 		where [made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
-	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, [])) }
+	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, [], [])) }
+
+	## The same, and the object hears from each one it makes, like a C++ object
+	## that connects to the signals of the objects it makes:
+	##
+	##     qt_todos = QtObject.create(todos, "/todos")
+	##         .creates_with(
+	##             qt_todo_item,
+	##             [
+	##                 QtObject.when_changed(|t| t.done, |done, t| Send(TodoDone(t, done))),
+	##                 QtObject.listening(|signal, t| match signal { Deleted => Send(Remove(t)), _ => Skip }),
+	##             ],
+	##         )
+	##
+	## The messages are this object's slots (Roc checks them against its
+	## handler), and are queued like `address.send!(...)`. They come only from
+	## the objects this one made, until they are gone. Hot reload keeps them:
+	## they are part of the builder, not of a call.
+	##
+	## Only one object can hear a kind this way: of two `creates_with` of one
+	## kind, the first one the platform finds is used (the objects in `main` in
+	## their order, then the kinds they make).
+	creates_with : QtObject(state, props, msg, signal, err), QtObject(made, made_props, made_msg, made_signal, err), List(Watch(made, made_msg, made_signal, msg)) -> QtObject(state, props, msg, signal, err)
+		where [msg.QtValue.Encodable([]), made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
+	creates_with = |builder, made, watches| {
+		watchers = watches.map(|watch| QtObject.erased(builder.object, watch))
+		{ ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, watchers, [])) }
+	}
+
+	## What the maker of an object hears of it: see `creates_with`. `by` is the
+	## maker's slot union.
+	Watch(state, msg, signal, by) := {
+		key : state -> List(QtValue.Node),
+		changed : state, Slots.Address(msg) -> [Send(by), Skip],
+		heard : signal, Slots.Address(msg) -> [Send(by), Skip],
+	}
+
+	## After every change of the object's state, `key_of` picks a value from the
+	## new state. Only when it is another one than after the change before
+	## (`==` of its encoding) does `messages_of` run, with the value and the
+	## object's address. Nothing for the first state: the maker made it.
+	when_changed : (state -> key), (key, Slots.Address(msg) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
+		where [key.QtValue.Encodable([])]
+	when_changed = |key_of, messages_of| {
+		key: |state| QtValue.encode(key_of(state)),
+		changed: |state, sender| messages_of(key_of(state), sender),
+		heard: |_, _| Skip,
+	}
+
+	## Every signal the object's handler returns, after it has gone to QML.
+	listening : (signal, Slots.Address(msg) -> [Send(by), Skip]) -> Watch(state, msg, signal, by)
+	listening = |messages_of| { key: |_| [], changed: |_, _| Skip, heard: messages_of }
+
+	## A watch without the maker's slot union: messages as nodes, none for `Skip`.
+	Watcher(state, msg, signal) : {
+		creator : Str,
+		key : state -> List(QtValue.Node),
+		changed : state, Slots.Address(msg) -> List(QtValue.Node),
+		heard : signal, Slots.Address(msg) -> List(QtValue.Node),
+	}
+
+	erased : Str, Watch(state, msg, signal, by) -> Watcher(state, msg, signal)
+		where [by.QtValue.Encodable([])]
+	erased = |creator, watch| {
+		sent = |what|
+			match what {
+				Send(message) => QtValue.encode(message)
+				Skip => []
+			}
+		changed = watch.changed
+		heard = watch.heard
+		{
+			creator,
+			key: watch.key,
+			changed: |state, sender| sent(changed(state, sender)),
+			heard: |signal, sender| sent(heard(signal, sender)),
+		}
+	}
 
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
@@ -552,6 +633,7 @@ QtObject(state, props, msg, signal, err) := {
 		properties: |{}| Part.merge(parts, state),
 		writes: builder.write_specs,
 		many: Bool.False,
+		watched: Bool.False,
 		kinds: builder.kinds,
 		snapshot: |{}| QtValue.encode_state(QtValue.Format.Snapshot, state),
 		restore: |nodes| {
@@ -572,8 +654,9 @@ QtObject(state, props, msg, signal, err) := {
 		},
 	}
 
-	## Run the handlers of one object for one message.
-	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(err) }
+	## Run the handlers of one object for one message. `typed`: the signals
+	## before they are encoded, for the watches of its maker.
+	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), typed : List(signal), unhandled : List(err) }
 		where [signal.QtValue.Encodable([])]
 	call! = |builder, target, id, state, message| {
 		# The state goes to the handler and is not named here again: what the
@@ -584,12 +667,13 @@ QtObject(state, props, msg, signal, err) := {
 			Ok((new_state, signals)) => {
 				state: new_state,
 				signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
+				typed: signals,
 				unhandled: [],
 			}
 			Err((kept, e)) =>
 				match (builder.on_error!)({ state: kept, id, logger, slots }, e) {
-					Ok({}) => { state: kept, signals: [], unhandled: [] }
-					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
+					Ok({}) => { state: kept, signals: [], typed: [], unhandled: [] }
+					Err(rest) => { state: kept, signals: [], typed: [], unhandled: [rest] }
 				}
 		}
 	}
@@ -597,53 +681,109 @@ QtObject(state, props, msg, signal, err) := {
 	## A group: one registration that holds the states of all its objects.
 	##
 	## - `properties` is `List (Int id, Record props)... End`
-	## - messages are `At id message`, `Create id state` or `Remove id`
+	## - messages are `At id message`, `Create id state` or `Remove id`; the id
+	##   of `Create` has the address of the object that made it as its text
 	## - `changes` are about one object: `Changed`, its id and its changed props
 	##   as for a single object; `Created`, its id and its props; or `Removed`
 	##   and its id
 	## - the signals of a call come after the id of the object that sent them
-	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
+	## - `watchers`: what the objects that make them hear (`creates_with`)
+	registration_many : QtObject(state, props, msg, signal, err), List(Watcher(state, msg, signal)), List({ id : U64, by : Str, state : state }) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
-	registration_many = |builder, members|
-		QtObject.registered_many(builder, members.map(|{ id, state }| { id, live: Live({ state, parts: builder.parts_of(state) }) }))
+	registration_many = |builder, watchers, members|
+		QtObject.registered_many(builder, watchers, members.map(|{ id, by, state }| { id, by, live: Live(QtObject.alive(builder, watchers, by, state)) }))
 
-	## One object of a group. `parts`: the props of its state. `Away` while its
-	## handler runs: the group must not hold the state then, or the handler could
-	## only change a copy of it.
-	Member(state) : { id : U64, live : [Live({ state : state, parts : List(Part(state)) }), Away] }
+	## One object of a group. `by`: the address of the object that made it, as
+	## text (`Slots.text_of`). `parts`: the props of its state. `keys`: what
+	## the watches of its maker picked from the state, encoded. `Away` while
+	## its handler runs: the group must not hold the state then, or the handler
+	## could only change a copy of it.
+	Member(state) : { id : U64, by : Str, live : [Live(Live(state)), Away] }
 
-	registered_many : QtObject(state, props, msg, signal, err), List(Member(state)) -> Registration(err)
+	Live(state) : { state : state, parts : List(Part(state)), keys : List(List(QtValue.Node)) }
+
+	alive : QtObject(state, props, msg, signal, err), List(Watcher(state, msg, signal)), Str, state -> Live(state)
+		where [props.QtValue.Encodable([])]
+	alive = |builder, watchers, by, state| {
+		state,
+		parts: builder.parts_of(state),
+		keys: QtObject.watchers_of(watchers, by).map(|watcher| (watcher.key)(state)),
+	}
+
+	## The watches of the object that made a member.
+	watchers_of : List(Watcher(state, msg, signal)), Str -> List(Watcher(state, msg, signal))
+	watchers_of = |watchers, by|
+		if watchers.is_empty() {
+			[]
+		} else {
+			maker = Slots.from_text(by).object
+			watchers.keep_if(|watcher| watcher.creator == maker)
+		}
+
+	## After a call of a member: its maker's watches, each with the key it
+	## picked before, the new state and the signals. Posts what they say, and
+	## gives the new keys.
+	tell! : List(Watcher(state, msg, signal)), Str, Slots.Address(msg), List(List(QtValue.Node)), state, List(signal) => List(List(QtValue.Node))
+	tell! = |watchers, by, sender, keys, state, signals| {
+		mine = QtObject.watchers_of(watchers, by)
+		if mine.is_empty() {
+			keys
+		} else {
+			maker = Slots.from_text(by)
+			post! = |nodes| if !nodes.is_empty() { Host.post!(maker.object, maker.path.concat(nodes)) }
+			var $keys = []
+			for watcher in mine {
+				key = (watcher.key)(state)
+				if key != (keys.get($keys.len()) ?? key) {
+					post!((watcher.changed)(state, sender))
+				}
+				$keys = $keys.append(key)
+			}
+			for watcher in mine {
+				for signal in signals {
+					post!((watcher.heard)(signal, sender))
+				}
+			}
+			$keys
+		}
+	}
+
+	registered_many : QtObject(state, props, msg, signal, err), List(Watcher(state, msg, signal)), List(Member(state)) -> Registration(err)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
-	registered_many = |builder, members| {
+	registered_many = |builder, watchers, members| {
 		object: builder.object,
 		uri: builder.uri,
-		properties: |{}| QtObject.by_id(members, |live| Part.merge(live.parts, live.state)),
+		properties: |{}| QtObject.by_id(members, Bool.False, |live| Part.merge(live.parts, live.state)),
 		writes: builder.write_specs,
 		many: Bool.True,
+		watched: !watchers.is_empty(),
 		kinds: builder.kinds,
-		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
-		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
-		start!: |{}| QtObject.registered_many(builder, members),
+		snapshot: |{}| QtObject.by_id(members, Bool.True, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
+		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, watchers, restored)),
+		start!: |{}| QtObject.registered_many(builder, watchers, members),
 		invoke!: |message| {
 			head = message.first() ?? QtValue.null
-			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()
+			made_by = message.get(1) ?? QtValue.null
+			id = made_by.int.to_u64_wrap()
 			about = |what| [QtValue.tag(what, 0), QtValue.int(id.to_i64_wrap())]
 			body = message.drop_first(2)
 
 			# Made where it is needed, not up here: it would hold `members`, and the
 			# list could then not be changed where it is.
-			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], unhandled: [] }
+			same = |all| { registration: QtObject.registered_many(builder, watchers, all), changes: [], signals: [], unhandled: [] }
 			match members.find_first_index(|member| member.id == id) {
 				Ok(row) =>
 					if head.text == "At" {
-						match members.replace(row, { id, live: Away }) {
+						match members.replace(row, { id, by: "", live: Away }) {
 							Ok({ list, prev }) =>
 								match prev.live {
-									Live({ state, parts }) => {
-										result = builder.call!({ object: builder.object, path: Slots.path_to(id), never: [] }, id, state, body)
+									Live({ state, parts, keys }) => {
+										sender = { object: builder.object, path: Slots.path_to(id), never: [] }
+										result = builder.call!(sender, id, state, body)
 										next = Part.advance(parts, result.state)
+										told = QtObject.tell!(watchers, prev.by, sender, keys, result.state, result.typed)
 										{
-											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, live: Live({ state: result.state, parts: next.parts }) })),
+											registration: QtObject.registered_many(builder, watchers, QtObject.put_member(list, row, { id, by: prev.by, live: Live({ state: result.state, parts: next.parts, keys: told }) })),
 											changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
 											signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
 											unhandled: result.unhandled,
@@ -654,7 +794,7 @@ QtObject(state, props, msg, signal, err) := {
 							Err(OutOfBounds) => same(members)
 						}
 					} else if head.text == "Remove" {
-						{ registration: QtObject.registered_many(builder, members.drop_at(row)), changes: about("Removed"), signals: [], unhandled: [] }
+						{ registration: QtObject.registered_many(builder, watchers, members.drop_at(row)), changes: about("Removed"), signals: [], unhandled: [] }
 					} else {
 						same(members)
 					}
@@ -664,9 +804,9 @@ QtObject(state, props, msg, signal, err) := {
 						parsed = QtValue.parse(body)
 						match parsed {
 							Ok(state) => {
-								parts = builder.parts_of(state)
-								changes = about("Created").concat(Part.merge(parts, state))
-								{ registration: QtObject.registered_many(builder, members.append({ id, live: Live({ state, parts }) })), changes, signals: [], unhandled: [] }
+								first = QtObject.alive(builder, watchers, made_by.text, state)
+								changes = about("Created").concat(Part.merge(first.parts, state))
+								{ registration: QtObject.registered_many(builder, watchers, members.append({ id, by: made_by.text, live: Live(first) })), changes, signals: [], unhandled: [] }
 							}
 							Err(_) => same(members)
 						}
@@ -684,19 +824,21 @@ QtObject(state, props, msg, signal, err) := {
 			Err(OutOfBounds) => members.append(member)
 		}
 
-	by_id : List(Member(state)), ({ state : state, parts : List(Part(state)) } -> List(QtValue.Node)) -> List(QtValue.Node)
-	by_id = |members, encode|
+	## `with_makers`: the id of each has the address of its maker as its text,
+	## as in a snapshot.
+	by_id : List(Member(state)), Bool, (Live(state) -> List(QtValue.Node)) -> List(QtValue.Node)
+	by_id = |members, with_makers, encode|
 		members.fold(
 			[QtValue.list_start],
 			|nodes, member|
 				match member.live {
-					Live(live) => nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(encode(live))
+					Live(live) => nodes.append(QtValue.node(QtValue.kind_int, if with_makers { member.by } else { "" }, member.id.to_i64_wrap())).concat(encode(live))
 					Away => nodes
 				},
 		).append(QtValue.end)
 
 	## The states in a group's snapshot, from `pos` on.
-	parse_members : List(QtValue.Node), U64, List({ id : U64, state : state }) -> Try(List({ id : U64, state : state }), [InvalidQtValue])
+	parse_members : List(QtValue.Node), U64, List({ id : U64, by : Str, state : state }) -> Try(List({ id : U64, by : Str, state : state }), [InvalidQtValue])
 		where [state.QtValue.Parseable]
 	parse_members = |nodes, pos, members| {
 		n = nodes.get(pos) ?? QtValue.null
@@ -706,7 +848,7 @@ QtObject(state, props, msg, signal, err) := {
 			after = QtValue.skip_value(nodes, pos + 1)
 			parsed : Try(state, [InvalidQtValue])
 			parsed = QtValue.parse(nodes.sublist({ start: pos + 1, len: after - pos - 1 }))
-			QtObject.parse_members(nodes, after, members.append({ id: n.int.to_u64_wrap(), state: parsed? }))
+			QtObject.parse_members(nodes, after, members.append({ id: n.int.to_u64_wrap(), by: n.text, state: parsed? }))
 		} else {
 			Err(InvalidQtValue)
 		}
@@ -906,4 +1048,44 @@ expect {
 	parts = [QtObject.Part.public(|model| { search: model.search, page: model.page }, test_book), test_viewed(test_book)]
 	next = QtObject.Part.advance(parts, { ..test_book, search: "o", page: 1 })
 	next.changes.first() == Ok(QtValue.node(QtValue.kind_field, "", 0)) and next.changes.len() == 23 and next.parts.len() == 2 and QtObject.Part.advance(next.parts, { ..test_book, search: "o", page: 1 }).changes.is_empty()
+}
+
+# `creates_with`: a watch picks its key from the state, encoded, and says what
+# the maker gets, encoded too. `Skip` is nothing.
+TestItem : { done : Bool, title : Str }
+
+test_sender : Slots.Address([Toggle])
+test_sender = { object: "Item", path: Slots.path_to(5), never: [] }
+
+test_done_watch : QtObject.Watcher(TestItem, [Toggle], [Deleted, Pinged])
+test_done_watch = QtObject.erased("Board", QtObject.when_changed(|item| item.done, |done, item| if done { Send(Done(item.id(), done)) } else { Skip }))
+
+expect (test_done_watch.key)({ done: Bool.True, title: "a" }) == (test_done_watch.key)({ done: Bool.True, title: "b" })
+
+expect (test_done_watch.key)({ done: Bool.True, title: "a" }) != (test_done_watch.key)({ done: Bool.False, title: "a" })
+
+expect (test_done_watch.changed)({ done: Bool.True, title: "a" }, test_sender) == QtValue.encode(Done(5.U64, Bool.True))
+
+expect (test_done_watch.changed)({ done: Bool.False, title: "a" }, test_sender).is_empty() and (test_done_watch.heard)(Deleted, test_sender).is_empty()
+
+expect {
+	listened : QtObject.Watcher(TestItem, [Toggle], [Deleted, Pinged])
+	listened = QtObject.erased(
+		"Board",
+		QtObject.listening(
+			|signal, item|
+				match signal {
+					Deleted => Send(Remove(item))
+					Pinged => Skip
+				},
+		),
+	)
+	(listened.heard)(Deleted, test_sender) == QtValue.encode(Remove(test_sender)) and (listened.heard)(Pinged, test_sender).is_empty() and (listened.key)({ done: Bool.True, title: "a" }).is_empty()
+}
+
+# Only the watches of the object that made it, and their keys for its first state.
+expect {
+	other : QtObject.Watcher(TestItem, [Toggle], [Deleted, Pinged])
+	other = { ..test_done_watch, creator: "Shelf" }
+	QtObject.watchers_of([test_done_watch, other], "Shelf#1000003").len() == 1 and QtObject.watchers_of([test_done_watch, other], "Board").map(|w| w.creator) == ["Board"] and QtObject.watchers_of([], "Board").is_empty()
 }

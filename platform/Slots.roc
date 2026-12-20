@@ -13,7 +13,39 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	## Where one object gets its messages (`QtObject.address`, or `at` for one
 	## object of a group). `path` comes before the message: nothing for a single
 	## object, `At(id)` for one of a group.
-	Address(_to) := { object : Str, path : List(QtValue.Node) }
+	Address(_to) := { object : Str, path : List(QtValue.Node) }.{
+		## A text, so an address can be in a state (snapshots) or a message:
+		## `Board` for an object of its own, `Item#5` for one of a group.
+		encoder_for : QtValue.Format -> (Slots.Address(to), List(QtValue.Node) -> Try(List(QtValue.Node), err))
+		encoder_for = |_|
+			|address, nodes| {
+				text =
+					match address.path.get(1) {
+						Ok(n) => "${address.object}#${n.int.to_str()}"
+						Err(_) => address.object
+					}
+				Ok(nodes.append(QtValue.str(text)))
+			}
+
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Address(to), rest : QtValue.Cursor }, [InvalidQtValue]))
+		parser_for = |_|
+			|cursor| {
+				n = QtValue.current(cursor)?
+				if n.kind != QtValue.kind_str {
+					return Err(InvalidQtValue)
+				}
+				value =
+					match n.text.split_first("#") {
+						Ok({ before, after }) =>
+							match I64.from_str(after) {
+								Ok(id) => { object: before, path: Slots.path_to(id.to_u64_wrap()) }
+								Err(_) => { object: n.text, path: [] }
+							}
+						Err(_) => { object: n.text, path: [] }
+					}
+				Ok({ value, rest: QtValue.advance(cursor) })
+			}
+	}
 
 	## Objects of one kind, told apart by a number the app picks
 	## (`QtObject.group`).
@@ -27,6 +59,11 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 
 	path_to : U64 -> List(QtValue.Node)
 	path_to = |id| [QtValue.tag("At", 2), QtValue.int(id.to_i64_wrap())]
+
+	## This object's own address, to hand to another object, e.g. to an object it
+	## makes, which keeps it in its state to report to its owner.
+	me : Slots(msg) -> Slots.Address(msg)
+	me = |slots| { object: slots.object, path: slots.path }
 
 	for_address : Slots.Address(msg) -> Slots(msg)
 	for_address = |address| { object: address.object, path: address.path }

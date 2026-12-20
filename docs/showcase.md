@@ -378,11 +378,11 @@ updates.
 
 Read first:
 
-- [main.roc:108-123](../examples/data-grid/main.roc#L108-L123): `update`, plain functions on the
+- [main.roc:111-126](../examples/data-grid/main.roc#L111-L126): `update`, plain functions on the
   cache.
-- [main.roc:126-148](../examples/data-grid/main.roc#L126-L148): the sort key, the filter and the
+- [main.roc:129-151](../examples/data-grid/main.roc#L129-L151): the sort key, the filter and the
   view, defined once.
-- [main.roc:152-165](../examples/data-grid/main.roc#L152-L165): the object, `with_view`.
+- [main.roc:155-168](../examples/data-grid/main.roc#L155-L168): the object, `with_view`.
 
 Shows: `QtCache`, `QtView`, a grid component in QML. Against the same table in C++ with a
 `QSortFilterProxyModel` ([performance.md](performance.md#tables)), at 100,000 people: a change to

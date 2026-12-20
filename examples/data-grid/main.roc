@@ -16,10 +16,13 @@ people_object = QtObject.address(People)
 
 Person : { id : U64, name : Str, city : Str, age : U64, score : I64 }
 
+## The columns, to sort by.
+Column : [Name, City, Age, Score, Id]
+
 Model : {
 	people : QtCache(U64, Person),
 	search : Str,
-	column : Str,
+	column : Column,
 	descending : Bool,
 	selected : I64,
 	live : Bool,
@@ -29,7 +32,7 @@ Model : {
 
 Slot : [
 	SetSearch(Str),
-	SortBy(Str),
+	SortBy(Column),
 	Select(I64),
 	Rename(U64, Str),
 	Move(U64, Str),
@@ -70,7 +73,7 @@ initial : Model
 initial = {
 	people: QtCache.from_list(people(10000), |p| p.id),
 	search: "",
-	column: "name",
+	column: Name,
 	descending: Bool.False,
 	selected: -1,
 	live: Bool.False,
@@ -123,14 +126,14 @@ update = |model, slot|
 	}
 
 ## What a person is sorted by, for the column the user clicked.
-sort_key : Person, Str -> QtCache.SortKey
+sort_key : Person, Column -> QtCache.SortKey
 sort_key = |p, column|
 	match column {
-		"city" => Text(p.city)
-		"age" => Nat(p.age)
-		"score" => Int(p.score)
-		"id" => Nat(p.id)
-		_ => Text(p.name)
+		Name => Text(p.name)
+		City => Text(p.city)
+		Age => Nat(p.age)
+		Score => Int(p.score)
+		Id => Nat(p.id)
 	}
 
 ## Whether a person has the text in the name or the city, capital or not.
@@ -185,8 +188,8 @@ names = |model| all_names(model).take_first(3)
 expect person(0) == { id: 0, name: "Ada Abbot", city: "Aarhus", age: 18, score: 0 }
 expect person(521).name == "Ben Abbot 2"
 expect names(small) == ["Ada Abbot", "Ada Baker", "Ben Abbot"]
-expect names(small |> update(SortBy("name"))) == ["Zoe Abbot", "Yuri Abbot", "Xena Abbot"]
-expect names(small |> update(SortBy("age"))) == ["Ada Abbot", "Nora Abbot", "Ada Baker"]
+expect names(small |> update(SortBy(Name))) == ["Zoe Abbot", "Yuri Abbot", "Xena Abbot"]
+expect names(small |> update(SortBy(Age))) == ["Ada Abbot", "Nora Abbot", "Ada Baker"]
 expect names(small |> update(SetSearch("BAK"))) == ["Ada Baker", "Ben Baker", "Cleo Baker"]
 expect all_names(small |> update(SetSearch("bak"))) == ["Ada Baker", "Ben Baker", "Cleo Baker", "Dan Baker"]
 expect all_names(small).len() == 30

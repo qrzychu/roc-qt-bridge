@@ -313,18 +313,33 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 	}
 
 	## The rows without row `index`, in the block of memory they are in.
-	## `List.drop_at` of the first row doesn't move the others: it gives a list
-	## that starts one row further into its block. Roc can't make such a list
-	## longer or take a row out of its middle where it is, so the next `insert`
-	## or `remove` would copy all rows. Taking out the second row does move the
-	## others, so the first two change places first.
+	## `List.drop_at` of the first or the last row doesn't move the others: it
+	## gives a list that is a part of its block (a "seamless slice"). The row
+	## that was dropped is still in the block then, and is freed only with it:
+	## a strong handle in it would keep its object. And Roc can't make such a
+	## list longer or take a row out of its middle where it is, so the next
+	## `insert` or `remove` would copy all rows. A row out of the middle is
+	## freed at once and moves the others, so the row to take out changes
+	## places with its neighbour first. Of two rows, the other one goes into a
+	## block of its own.
 	rows_without : List(b), U64 -> List(b)
-	rows_without = |rows, index|
-		if index == 0 and rows.len() > 1 {
+	rows_without = |rows, index| {
+		count = rows.len()
+		if index >= count or count == 1 {
+			rows.drop_at(index)
+		} else if count == 2 {
+			match rows.get(1 - index) {
+				Ok(other) => List.with_capacity(QtList.chunk_max).append(other)
+				Err(_) => rows.drop_at(index)
+			}
+		} else if index == 0 {
 			(rows.swap(0, 1) ?? rows).drop_at(1)
+		} else if index == count - 1 {
+			(rows.swap(index - 1, index) ?? rows).drop_at(index - 1)
 		} else {
 			rows.drop_at(index)
 		}
+	}
 
 	## Row `from` to row `to` by swapping it with its neighbours, which changes
 	## the list where it is. `List.insert` always makes a new list.
@@ -502,7 +517,12 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 		encode_row = Item.encoder_for(QtValue.Format.Default)
 		mode = QtValue.Format.mode(format)
 
-		|self, nodes|
+		|self, nodes| QtList.encode_as(self, mode, encode_row, nodes)
+	}
+
+	## How the list encodes, with `encode_row` for its rows (see `QtObject.shown`).
+	encode_as : QtList(a), [Default, Brief, Since(List(QtValue.Asked)), Snapshot, Computed], (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
+	encode_as = |self, mode, encode_row, nodes|
 			match (mode, QtList.prop_name(nodes)) {
 				(Brief, Ok(_)) => Ok(QtList.brief(self, nodes))
 				(Since(wanted), Ok(name)) =>
@@ -518,7 +538,6 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 				# mark that the host warns about once.
 				_ => QtList.rows_from(self.chunks, encode_row, nodes.append(QtValue.list_start_whole))
 			}
-	}
 
 	## From a snapshot, or from a plain list, so a state can change from `List` to
 	## `QtList` across a hot reload.

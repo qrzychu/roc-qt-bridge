@@ -1,5 +1,6 @@
 app [main] { pf: platform "../../platform/main.roc" }
 
+import pf.QtList
 import pf.QtObject
 import pf.QApp
 
@@ -25,7 +26,10 @@ max_title = 40
 ## the object goes too. `id` is the object's.
 # Entry : { id : U64, item : Slots.Owned(_), title : Str, done : Bool }
 
-# TodosModel : { entries : List(Entry), draft : Str }
+# TodosModel : { entries : QtList(Entry), draft : Str }
+#
+# A `QtList`, not a `List`: a row it removes is freed at once, and with it the
+# strong handle (roc-qt stops on handles in a plain `List`).
 
 ## Why the draft can't be added yet; "" when it can.
 # draft_error : TodosModel -> Str
@@ -33,7 +37,7 @@ draft_error = |model| {
 	title = model.draft.trim()
 	if title.is_empty() {
 		""
-	} else if model.entries.any(|entry| entry.title == title) {
+	} else if model.entries.find_first_index(|entry| entry.title == title).is_ok() {
 		"Already on the"
 	} else {
 		""
@@ -44,7 +48,7 @@ draft_error = |model| {
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
 # initial : TodosModel
-initial = { entries: [], draft: "" }
+initial = { entries: QtList.from_list([]), draft: "" }
 
 ## The todos there are at the start, made by `start!`.
 # first_items : List(ItemModel)
@@ -65,24 +69,23 @@ update = |model, slot|
 		SetDraft(text) => if text.to_utf8().len() > max_title {
 			model
 		} else { ..model, draft: text }
-		Remove(id) => { ..model, entries: model.entries.drop_if(|entry| entry.id == id) }
-		ClearDone => { ..model, entries: model.entries.drop_if(|entry| entry.done) }
+		Remove(id) =>
+			match model.entries.find_first_index(|entry| entry.id == id) {
+				Ok(at) => { ..model, entries: model.entries.remove(at) }
+				Err(_) => model
+			}
+		ClearDone => { ..model, entries: model.entries.replace(model.entries.items().drop_if(|entry| entry.done)) }
 		# Made in the handler.
 		Add => model
 		# The todos answer these with `Changed`, so the model waits for that.
 		MarkAllDone => model
 		Opened(_) => model
 		# Sent by a todo when it was ticked or unticked.
-		Changed({ id, done }) => {
-			..model,
-			entries: model.entries.map(
-				|entry| if entry.id == id {
-					{ ..entry, done }
-				} else {
-					entry
-				},
-			),
-		}
+		Changed({ id, done }) =>
+			match model.entries.find_first_index(|entry| entry.id == id) {
+				Ok(at) => { ..model, entries: model.entries.update(at, |entry| { ..entry, done }) ?? model.entries }
+				Err(_) => model
+			}
 	}
 
 # A new todo is an object, and its entry keeps it.
@@ -104,7 +107,7 @@ qt_todos = QtObject.create(todos, "/todos")
 	.creates(qt_todo_item)
 	.with_public_props(
 		|model| {
-			remaining: model.entries.count_if(|entry| !entry.done),
+			remaining: model.entries.fold(0.U64, |count, entry| if entry.done { count } else { count + 1 }),
 			draft: model.draft,
 			draft_error: draft_error(model),
 			can_add: can_add(model),
@@ -117,11 +120,11 @@ qt_todos = QtObject.create(todos, "/todos")
 					Add => if can_add(state) { add!(slots, { ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
 					# One object talking to many.
 					MarkAllDone => {
-						state.entries.for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
+						state.entries.items().for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
 						state
 					}
 					Opened(id) => {
-						state.entries.drop_if(|entry| entry.id == id).for_each!(|entry| todo_items.at(entry.id).send!(CloseDetails))
+						state.entries.items().drop_if(|entry| entry.id == id).for_each!(|entry| todo_items.at(entry.id).send!(CloseDetails))
 						state
 					}
 					_ => update(state, slot)
@@ -179,26 +182,28 @@ main = |{}|
 
 # A model with two todos, as `start!` makes them. `item` holds nothing here.
 test_model = {
-	entries: [
-		{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
-		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
-	],
+	entries: QtList.from_list(
+		[
+			{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
+			{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
+		],
+	),
 	draft: "",
 }
 
 expect {
 	model = test_model |> update(SetDraft(" Docs ")) |> update(Changed({ id: 2, done: Bool.True }))
-	model.entries.map(|entry| (entry.id, entry.done)) == [(1, Bool.True), (2, Bool.True)] and can_add(model)
+	model.entries.items().map(|entry| (entry.id, entry.done)) == [(1, Bool.True), (2, Bool.True)] and can_add(model)
 }
 
 expect {
 	model = test_model |> update(ClearDone)
-	model.entries.map(|entry| entry.id) == [2]
+	model.entries.items().map(|entry| entry.id) == [2]
 }
 
 expect {
 	model = test_model |> update(Remove(1))
-	model.entries.map(|entry| entry.id) == [2]
+	model.entries.items().map(|entry| entry.id) == [2]
 }
 
 expect !can_add(test_model)

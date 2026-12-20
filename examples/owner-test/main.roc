@@ -79,7 +79,7 @@ qt_board = QtObject.create(board, "/board")
 					item = slots.create!(new_item(slots, "paired"))
 					partner = slots.create!(qt_partner.new({ owner: slots.me(), item: item.address() }))
 					item.address().send!(Meet(partner.address()))
-					Ok(({ ..state, pairs: state.pairs.append({ item, partner }) }, []))
+					Ok(({ ..state, pairs: state.pairs.append({ item: item, partner: partner }) }, []))
 				}
 				PokeFirst => {
 					match state.rows.get(0) {
@@ -90,21 +90,21 @@ qt_board = QtObject.create(board, "/board")
 				}
 				# The item pokes its partner, which reports to the board.
 				PokeFirstPartner => {
-					match state.pairs.first() {
+					match state.pairs.get(0) {
 						Ok(pair) => pair.item.address().send!(PokePartner)
 						Err(_) => {}
 					}
 					Ok((state, []))
 				}
 				RemoveFirst => Ok(({ ..state, rows: state.rows.remove(0) }, []))
-				RemovePairs => Ok(({ ..state, pairs: [] }, []))
+				RemovePairs => Ok(({ ..state, pairs: state.pairs.replace([]) }, []))
 				Poked(id) => Ok(({ ..state, poked: state.poked.append(id) }, []))
 			},
 	)
 
 main = |{}|
 	QApp.new({})
-		.register(qt_board.init(QtSingleton({ rows: QtList.from_list([]), pairs: [], poked: [] })))
+		.register(qt_board.init(QtSingleton({ rows: QtList.from_list([]), pairs: QtList.from_list([]), poked: [] })))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

@@ -52,7 +52,7 @@
     (fill (text-area "details text") "kept")
     ; A field the list's state didn't have: it takes its first value. (A new field
     ; in the state of a kind of objects can't: a kind has no first state.)
-    (edit-file "main.roc" "initial = { entries: [], draft: \"\" }" "initial = { entries: [], draft: \"\", stars: 3.U64 }")
+    (edit-file "main.roc" "initial = { entries: QtList.from_list([]), draft: \"\" }" "initial = { entries: QtList.from_list([]), draft: \"\", stars: 3.U64 }")
     (edit-file "main.roc" "can_add: can_add(model)," "can_add: can_add(model), stars: model.stars,")
     (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + \": \" + Todos.stars + \" stars\" }")
     ; Only the new code has stars. A fresh app has none of the rest.

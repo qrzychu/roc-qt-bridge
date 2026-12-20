@@ -396,11 +396,11 @@ isn't the simplest way to write a todo app ([README](../examples/todos/README.md
 
 Read first:
 
-- [main.roc:60-86](../examples/todos/main.roc#L60-L86): the list's `update`, with a draft that
+- [main.roc:64-89](../examples/todos/main.roc#L64-L89): the list's `update`, with a draft that
   is checked as it is typed.
-- [main.roc:88-132](../examples/todos/main.roc#L88-L132): objects made with `slots.create!` (the first
+- [main.roc:91-135](../examples/todos/main.roc#L91-L135): objects made with `slots.create!` (the first
   ones by `init!`) and kept by their entries, and one object sending to many.
-- [main.roc:143-166](../examples/todos/main.roc#L143-L166): `create_many`, one object per todo.
+- [main.roc:146-169](../examples/todos/main.roc#L146-L169): `create_many`, one object per todo.
 
 Shows: writable props, `create_many`, `address.send!`. Measured: editing one of 10,000 todos took
 247 µs, against 3.5 µs in C++ written for the measurement

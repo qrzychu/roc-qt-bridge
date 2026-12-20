@@ -46,14 +46,18 @@ QtObject(state, props, msg, signal, err, left) := {
 	setters : List(Setter(state)),
 
 	# An error, and a message that isn't one of `msg`, come with the state the
-	# object keeps.
-	run! : Context(state, msg), List(QtValue.Node) => Ran(state, signal, err),
+	# object keeps. `run!` calls the effects after a slot changed the state.
+	run! : Context(state, msg), List(QtValue.Node), (Effects(state, msg), msg => {}) => Ran(state, signal, err),
+	effects! : Effects(state, msg), msg => {},
 	on_error! : Context(state, msg), err => Try({}, left),
 	on_bad_message! : Context(state, msg), Str => {},
 }.{
 
 	## What the handlers get.
 	Context(state, msg) : { state : state, logger : Logger, slots : Slots(msg), id : U64 }
+
+	## What `with_effects` gets: the state before and after the slot.
+	Effects(state, msg) : { before : state, after : state, logger : Logger, slots : Slots(msg), id : U64 }
 
 	## A write from QML into the state: the prop's name and the value QML wrote.
 	## The state comes back unchanged for a prop of another setter, or a value
@@ -374,7 +378,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		problems: [],
 		write_specs: [],
 		setters: [],
-		run!: |ctx, message| Bad(ctx.state, QtValue.render(message)),
+		run!: |ctx, message, _| Bad(ctx.state, QtValue.render(message)),
+		effects!: |_, _| {},
 		on_error!: |_, e| Err(e),
 		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
 	}
@@ -393,6 +398,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -422,6 +428,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			write_specs: builder.write_specs,
 			setters: builder.setters,
 			run!: builder.run!,
+			effects!: builder.effects!,
 			on_error!: builder.on_error!,
 			on_bad_message!: builder.on_bad_message!,
 		}
@@ -461,6 +468,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -490,6 +498,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -527,6 +536,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -577,6 +587,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			},
 		),
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -607,7 +618,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 
 	## All slots in one pure function, for an object whose slots only change the
-	## state: no effects, no signals, no errors.
+	## state: no signals, no errors. Effects go next to it in `with_effects`.
 	##
 	##     .with_update(update)
 	##
@@ -633,7 +644,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		QtObject(state, props, msg, signal, err, left), (Context(state, msg), msg => Try((state, List(signal)), err)) -> QtObject(state, props, msg, signal, err, left)
 			where [msg.QtValue.Parseable]
 	with_slots = |builder, handler| {
-		run! = |ctx, nodes| {
+		run! = |ctx, nodes, effects!| {
 			parsed : Try(msg, [InvalidQtValue])
 			parsed = QtValue.parse(nodes)
 			match parsed {
@@ -642,7 +653,10 @@ QtObject(state, props, msg, signal, err, left) := {
 					# it for that means the handler changes a copy of what it changes.
 					before = ctx.state
 					match handler(ctx, message) {
-						Ok((state, signals)) => Done(state, signals)
+						Ok((state, signals)) => {
+							effects!({ before, after: state, logger: ctx.logger, slots: ctx.slots, id: ctx.id }, message)
+							Done(state, signals)
+						}
 						Err(e) => Failed(before, e)
 					}
 				}
@@ -651,6 +665,44 @@ QtObject(state, props, msg, signal, err, left) := {
 		}
 
 		{ ..builder, run!: run! }
+	}
+
+	## Effects next to a pure `update`, for slots that also tell other objects,
+	## start something or write somewhere. They run after the slot changed the
+	## state, and get the state from before and after it:
+	##
+	##     .with_update(change_pickers)
+	##     .with_effects(
+	##         |_, slot|
+	##             match slot {
+	##                 Copy(text) => Clipboard.write!(text)
+	##                 _ => {}
+	##             },
+	##     )
+	##
+	##     # only when it changed
+	##     .with_effects(
+	##         |{ before, after, .. }, _| {
+	##             if taskbar(after) != taskbar(before) {
+	##                 Taskbar.show!(taskbar(after))
+	##             }
+	##         },
+	##     )
+	##
+	## Effects can't change the state or fail: what should change the state
+	## goes to a slot (`slots.trigger!`). They don't run after an error, a bad
+	## message or a write from `with_setters_for`. Use it after `with_update`
+	## or `with_slots`, and more than once if wanted: they run in order.
+	with_effects : QtObject(state, props, msg, signal, err, left), (Effects(state, msg), msg => {}) -> QtObject(state, props, msg, signal, err, left)
+	with_effects = |builder, effects!| {
+		earlier! = builder.effects!
+		{
+			..builder,
+			effects!: |about, message| {
+				earlier!(about, message)
+				effects!(about, message)
+			},
+		}
 	}
 
 	## Runs when the handler returns `Err`. Return `Err(e)` for errors you don't
@@ -668,6 +720,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
+		effects!: builder.effects!,
 		on_error!: handler,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -750,7 +803,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		ran =
 			match QtObject.written_prop(message) {
 				Ok(prop) => QtObject.write(builder.setters, state, prop, message.drop_first(1), message)
-				Err(NotAWrite) => (builder.run!)({ state, id, logger, slots }, message)
+				Err(NotAWrite) => (builder.run!)({ state, id, logger, slots }, message, builder.effects!)
 			}
 		match ran {
 			Done(new_state, signals) => {

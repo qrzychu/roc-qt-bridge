@@ -107,10 +107,11 @@ QApp(err) := {
 			problems: registration.problems,
 			many: registration.many,
 			snapshot: registration.snapshot,
+			listens: registration.listens,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
 			start!: |{}| QApp.erase(start!({}), on_error!),
-			invoke!: |message| {
-				result = run!(message)
+			invoke!: |message, told| {
+				result = run!(message, told)
 				if !result.unhandled.is_empty() {
 					ctx = {
 						object,
@@ -120,7 +121,7 @@ QApp(err) := {
 					}
 					result.unhandled.for_each!(|error| on_error!(ctx, error))
 				}
-				{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals }
+				{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals, changed: result.changed, listens: result.listens }
 			},
 		}
 	}

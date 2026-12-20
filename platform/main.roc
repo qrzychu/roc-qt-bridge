@@ -124,8 +124,8 @@ init_for_host = |{}| Box.box(main({}))
 describe_for_host : Box(Bridge.App) -> { qml : Str, objects : List(Bridge.ObjectInfo) }
 describe_for_host = |boxed| Bridge.describe(boxed)
 
-invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
-invoke_for_host! = |boxed, index, message| Bridge.invoke!(boxed, index, message)
+invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node), Bool => Bridge.Invoked
+invoke_for_host! = |boxed, index, message, told| Bridge.invoke!(boxed, index, message, told)
 
 start_for_host! : Box(Bridge.App) => Box(Bridge.App)
 start_for_host! = |boxed| Bridge.start!(boxed)

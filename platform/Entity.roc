@@ -33,8 +33,14 @@ Entity := {
 	many : Bool,
 
 	## Handle one slot call; the argument is the message (`Update(Inc)`, or
-	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it).
-	invoke! : List(QtValue.Node) => Invoked,
+	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it). The
+	## flag says that the object it is for has subscribers: see `Invoked.changed`.
+	invoke! : List(QtValue.Node), Bool => Invoked,
+
+	## What its objects listen to (`with_subscriptions`), for the start and a hot
+	## reload: a list of an id (-1 for an object of its own) and a list of
+	## `Object` nodes for each object that listens. Empty for an object that listens to nothing.
+	listens : {} -> List(QtValue.Node),
 
 	## Hot reload: the whole state, and the same object with a state parsed
 	## from a snapshot another build of the app took.
@@ -58,6 +64,15 @@ Entity := {
 
 		## The signals, one value after another (`CounterAtZero`, `Saved({...})`).
 		signals : List(QtValue.Node),
+
+		## `Changed` with the props, for the subscribers: only when the host said
+		## there are some and the props changed, or when the host asked for it
+		## (`~changed`, for a new subscriber). Not for QML.
+		changed : List(QtValue.Node),
+
+		## Nothing, or what the object of the call listens to now: its id and a
+		## list of `Object` nodes.
+		listens : List(QtValue.Node),
 	}
 
 	## Stands in the app's list for the entity that is handling a call. While it
@@ -72,7 +87,8 @@ Entity := {
 		parts: [],
 		problems: [],
 		many: Bool.False,
-		invoke!: |_| { entity: Entity.away({}), changes: [], signals: [] },
+		invoke!: |_, _| { entity: Entity.away({}), changes: [], signals: [], changed: [], listens: [] },
+		listens: |{}| [],
 		snapshot: |{}| [],
 		restore: |_| Err(InvalidQtValue),
 		start!: |{}| Entity.away({}),

@@ -352,12 +352,14 @@ Host::Described Host::describe()
             info.writeSpecs.append({roc::strToQString(writeSpecs[w].prop), roc::strToQString(writeSpecs[w].slot)});
         info.parts = texts(o.parts);
         info.problems = texts(o.problems);
+        info.listens = qtvalue::copy(qtvalue::Nodes(o.listens));
         result.objects.append(info);
     }
     roc::strDecref(described.qml);
     roc::listDecref<DescribeForHostObjects>(described.objects, [](const DescribeForHostObjects &o) {
         roc::strDecref(o.object);
         qtvalue::release(o.properties);
+        qtvalue::release(o.listens);
         roc::listDecref<DescribeForHostObjectsWrites>(o.writes, [](const DescribeForHostObjectsWrites &w) {
             roc::strDecref(w.prop);
             roc::strDecref(w.slot);
@@ -718,6 +720,7 @@ bool Host::start(const RocAppApi &api)
         return false;
     }
     buildObjects(described);
+    listenAll(described);
     release(described);
     makeObjects(); // those `init!` made, before the QML sees the props that name them
     return loadQml() || (m_dev && m_root);
@@ -849,6 +852,9 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         loadQml();
         result.qmlReloaded = true;
     }
+    // What every object listens to, from the restored states: nothing about it
+    // is in a snapshot. Each listener gets the current `Changed` again.
+    listenAll(described);
     release(described);
     makeObjects(); // those a fresh `init!` made
     return result;
@@ -927,8 +933,18 @@ void Host::invoke(quint64 index, RocList message)
             return;
         }
     }
+    // Which object the message is for: of a group, the id after `At`, `Create` or `Remove`.
+    Address target;
+    if (index < m_objects.size()) {
+        const Exposed &exposed = m_objects[index];
+        const qtvalue::Nodes nodes(message);
+        target = exposed.group ? Address{exposed.group->name(), nodes.count >= 2 ? nodes[1].int_field : -1}
+                               : Address{exposed.object->name(), -1};
+    }
+    const std::optional<Address> replyTo = std::exchange(m_replyTo, std::nullopt);
+    const QList<Address> listeners = m_listeners.isEmpty() ? QList<Address>() : m_listeners.value(target);
     m_inRoc = true;
-    const InvokeForHost result = m_api->invoke(m_app, index, message);
+    const InvokeForHost result = m_api->invoke(m_app, index, message, !listeners.isEmpty());
     m_inRoc = false;
     m_app = result.qapp;
     makeObjects();
@@ -943,12 +959,132 @@ void Host::invoke(quint64 index, RocList message)
             m_objects[index].object->applyChanges(changes);
             m_objects[index].object->emitRocSignals(signalNodes, 0);
         }
+
+        // The listeners get `Changed` first, then the signals, in order.
+        const qtvalue::Nodes changed(result.changed);
+        if (changed.count > 0)
+            ++m_changedCount[target.first];
+        if (replyTo) {
+            tell(target, qtvalue::copy(changed), {*replyTo});
+        } else if (!listeners.isEmpty()) {
+            tell(target, qtvalue::copy(changed), listeners);
+            for (size_t pos = m_objects[index].group ? 1 : 0, next; pos < signalNodes.count; pos = next) {
+                next = qtvalue::skip(signalNodes, pos);
+                tell(target, qtvalue::copy(signalNodes.slice(pos, next)), listeners);
+            }
+        }
+
+        // What the object listens to now: its id, and the objects in a list.
+        const qtvalue::Nodes listens(result.listens);
+        if (listens.count >= 2 && listens[0].kind == qtvalue::Int) {
+            QList<Address> objects;
+            for (size_t pos = 2; pos < listens.count && listens[pos].kind == qtvalue::Object; ++pos)
+                objects.append({roc::strToQString(listens[pos].text), listens[pos].int_field});
+            listen({target.first, listens[0].int_field}, objects);
+        }
+        if (changes.count >= 2 && changes[0].kind == qtvalue::Tag && roc::strToBytes(changes[0].text) == "Removed")
+            forget({target.first, changes[1].int_field});
     }
     qtvalue::release(result.changes);
     qtvalue::release(result.signals);
+    qtvalue::release(result.changed);
+    qtvalue::release(result.listens);
     // EXPERIMENT (owning-research): what this call freed the last handle of goes now,
     // before the next message that waits: see objectGone.
     roc::tokens::flush();
+}
+
+// A new subscription gets the current `Changed` at once; one that is gone ends.
+void Host::listen(const Address &listener, QList<Address> objects)
+{
+    objects.removeIf([&, seen = QList<Address>()](const Address &object) mutable {
+        if (seen.contains(object))
+            return true;
+        seen.append(object);
+        return false;
+    });
+    const QList<Address> before = m_listening.value(listener);
+    for (const Address &object : before) {
+        if (objects.contains(object))
+            continue;
+        auto found = m_listeners.find(object);
+        if (found != m_listeners.end() && (found->removeAll(listener), found->isEmpty()))
+            m_listeners.erase(found);
+    }
+    if (objects.isEmpty())
+        m_listening.remove(listener);
+    else
+        m_listening.insert(listener, objects);
+    for (const Address &object : objects) {
+        if (before.contains(object))
+            continue;
+        m_listeners[object].append(listener);
+        askChanged(object, listener);
+    }
+}
+
+// At the start and after a hot reload: everything again, from the states.
+void Host::listenAll(const Described &described)
+{
+    m_listeners.clear();
+    m_listening.clear();
+    for (const ObjectInfo &info : described.objects) {
+        // A list of an id and a list of objects for each object that listens.
+        const std::vector<qtvalue::OwnedNode> &nodes = info.listens;
+        for (size_t pos = 1; pos + 1 < nodes.size() && nodes[pos].kind == qtvalue::Int;) {
+            const int64_t id = nodes[pos].value;
+            QList<Address> objects;
+            for (pos += 2; pos < nodes.size() && nodes[pos].kind == qtvalue::Object; ++pos)
+                objects.append({QString::fromUtf8(nodes[pos].text), nodes[pos].value});
+            ++pos; // End
+            listen({info.name, id}, objects);
+        }
+    }
+}
+
+// An object that went neither listens nor is listened to. Those that listened
+// to it hear `~gone` (`QtObject.on_gone`).
+void Host::forget(const Address &object)
+{
+    listen(object, {});
+    tell(object, {{qtvalue::Tag, 0, "~gone"}}, m_listeners.take(object));
+}
+
+void Host::askChanged(const Address &object, const Address &listener)
+{
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, listener] {
+        const auto found = m_indexByName.constFind(object.first);
+        if (found == m_indexByName.constEnd() || !m_listening.value(listener).contains(object))
+            return;
+        std::vector<qtvalue::OwnedNode> nodes;
+        if (object.second >= 0) {
+            nodes.push_back({qtvalue::Tag, 2, "At"});
+            nodes.push_back({qtvalue::Int, object.second, {}});
+        }
+        nodes.push_back({qtvalue::Tag, 0, "~changed"});
+        m_replyTo = listener;
+        invoke(found.value(), qtvalue::toRoc(nodes));
+        m_replyTo.reset();
+    });
+}
+
+// Each listener gets `~heard`, the object it came from and the value: a
+// message like any other, queued.
+void Host::tell(const Address &from, const std::vector<qtvalue::OwnedNode> &copied, const QList<Address> &listeners)
+{
+    if (copied.empty())
+        return;
+    for (const Address &listener : listeners) {
+        std::vector<qtvalue::OwnedNode> nodes;
+        if (listener.second >= 0) {
+            nodes.push_back({qtvalue::Tag, 2, "At"});
+            nodes.push_back({qtvalue::Int, listener.second, {}});
+        }
+        nodes.push_back({qtvalue::Tag, 2, "~heard"});
+        nodes.push_back({qtvalue::Object, from.second, from.first.toUtf8()});
+        nodes.insert(nodes.end(), copied.begin(), copied.end());
+        post(listener.first, qtvalue::toRoc(nodes));
+    }
 }
 
 // The object is removed at once, not by a message at the end of the queue: a

@@ -25,10 +25,12 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "RocApp.h"
 #include "RocGroup.h"
+#include "QtValue.h"
 #include "RocObject.h"
 
 class QQmlApplicationEngine;
@@ -93,6 +95,9 @@ public:
     bool typesFound() const { return m_typesFound; }
     // One line per Roc object, with the values of its props.
     QStringList objectSummaries() const;
+    // How many times Roc gave an object's `Changed` (its name, or its kind's): only an
+    // object with subscribers does. For the UI tests.
+    int changedCount(const QString &object) const { return m_changedCount.value(object); }
 
 private:
     struct ObjectInfo
@@ -106,6 +111,7 @@ private:
         QStringList parts;    // the builder of each part of the props, see TypeInfo propProblems
         QStringList problems; // mistakes in the order of the builders, from Roc
         ObjectTypes types;
+        std::vector<qtvalue::OwnedNode> listens; // what its objects listen to, see Entity.listens
     };
     // What QML sees of one Roc registration: an object or a group.
     struct Exposed
@@ -145,6 +151,22 @@ private:
     // The QObject Roc names `name` (an object's, or its kind's, with `id`), or null.
     QObject *objectFor(const QString &name, int64_t id) const;
     void makeObjects();
+
+    // Subscriptions (`with_subscriptions`): an object is its name, or its kind's,
+    // and its id (-1 for an object of its own). Roc says what each object listens
+    // to; the host keeps who listens to whom, tells Roc which objects have
+    // listeners, and passes their `Changed` and signals on as `~heard` messages.
+    using Address = QPair<QString, int64_t>;
+    void listen(const Address &listener, QList<Address> objects);
+    void listenAll(const Described &described);
+    void forget(const Address &object);
+    // Ask `object` for its `Changed`, for `listener` only (a new subscription).
+    void askChanged(const Address &object, const Address &listener);
+    void tell(const Address &from, const std::vector<qtvalue::OwnedNode> &value, const QList<Address> &listeners);
+    QHash<Address, QList<Address>> m_listeners; // an object -> who listens to it
+    QHash<Address, QList<Address>> m_listening; // who listens -> to which objects
+    std::optional<Address> m_replyTo; // set for the call that answers askChanged
+    QHash<QString, int> m_changedCount;
     // EXPERIMENT (owning-research): the last handle of an object of a group is gone.
     void objectGone(uint64_t kind, uint64_t id);
     // A message for later. A reload copies those that wait, as their texts can be

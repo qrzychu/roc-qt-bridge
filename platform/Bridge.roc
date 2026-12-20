@@ -13,12 +13,14 @@ Bridge := [].{
 	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
 	## values type them), the writable props, and `send(...)` invokables. The
 	## signals and the row types come from the app's types (`roc.types.json`).
-	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), writes : List(Entity.WriteSpec), parts : List(Str), problems : List(Str), many : Bool }
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), writes : List(Entity.WriteSpec), parts : List(Str), problems : List(Str), many : Bool, listens : List(QtValue.Node) }
 
 	Invoked : {
 		qapp : Box(Bridge.App),
 		changes : List(QtValue.Node),
 		signals : List(QtValue.Node),
+		changed : List(QtValue.Node),
+		listens : List(QtValue.Node),
 	}
 
 	Snapshot : { object : Str, state : List(QtValue.Node) }
@@ -37,6 +39,7 @@ Bridge := [].{
 					parts: entity.parts,
 					problems: entity.problems,
 					many: entity.many,
+					listens: (entity.listens)({}),
 				},
 			),
 		}
@@ -51,9 +54,10 @@ Bridge := [].{
 	## them into its typed properties and emits their NOTIFY signals. Of a list
 	## only the rows that changed are there, and of a group only the object that
 	## changed. `signals` are the emitted signal values, one after another, in
-	## order.
-	invoke! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
-	invoke! = |boxed, index, message| {
+	## order. `told`: the object the message is for has subscribers, so its
+	## `Changed` comes back in `changed` if its props changed.
+	invoke! : Box(Bridge.App), U64, List(QtValue.Node), Bool => Bridge.Invoked
+	invoke! = |boxed, index, message, told| {
 		# The entity is taken out of the app, and of it only `invoke!` is kept, so
 		# that nothing but the call names the object's state. The handler can then
 		# change the state where it is.
@@ -61,11 +65,13 @@ Bridge := [].{
 		match entities.replace(index, Entity.away({})) {
 			Ok({ list, prev }) => {
 				{ invoke!: run!, .. } = prev
-				result = run!(message)
+				result = run!(message, told)
 				{
 					qapp: Box.box({ qml, entities: Bridge.put_back(list, index, result.entity) }),
 					changes: result.changes,
 					signals: result.signals,
+					changed: result.changed,
+					listens: result.listens,
 				}
 			}
 			Err(OutOfBounds) => {
@@ -75,6 +81,8 @@ Bridge := [].{
 					qapp: Box.box({ qml, entities }),
 					changes: [],
 					signals: [],
+					changed: [],
+					listens: [],
 				}
 			}
 		}

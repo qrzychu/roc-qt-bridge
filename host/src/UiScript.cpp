@@ -1,6 +1,7 @@
 #include "UiScript.h"
 #include "roc_rt.h"
 
+#include "Host.h"
 #include "Motion.h"
 #include "Taskbar.h"
 
@@ -845,6 +846,13 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
                    : "no warning has \"" + argument(1).text + "\"; there are: " + (all.isEmpty() ? "none" : all.join(" | "));
     }
 
+    // How many times an object (or kind) gave its `Changed` for subscribers: an
+    // object nobody listens to gives none. `(expect-changed-count "Board" 0)`.
+    if (verb == "expect-changed-count") {
+        retry = true;
+        const int count = Host::instance() ? Host::instance()->changedCount(argument(1).text) : -1;
+        return count == argument(2).text.toInt() ? QString() : QString("%1 gave its Changed %2 times").arg(argument(1).text).arg(count);
+    }
     if (verb == "watch-allocations") {
         roc::largestAllocation(true);
         return {};

@@ -64,6 +64,10 @@ QtObject(state, props, msg, signal, err, left) := {
 
 	# The signals the handler returned, encoded: `with_slots` knows how.
 	encode_signals : List(signal) -> List(QtValue.Node),
+
+	# What `with_subscriptions` made: for the object's address and a state, what
+	# it listens to. Empty for an object that listens to nothing.
+	listening : List({ me : Slots.Address(msg, signal), state : state } -> Listening(state)),
 	on_error! : Context(state, msg, signal), err => Try(state, left),
 	on_bad_message! : Context(state, msg, signal), Str => {},
 }.{
@@ -90,6 +94,15 @@ QtObject(state, props, msg, signal, err, left) := {
 			encode_state = State.encoder_for(format)
 			|self, nodes| encode_state(self.state, nodes)
 		}
+
+		## For a subscriber that gets the props in `Changed`.
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Whole(state), rest : QtValue.Cursor }, [InvalidQtValue]))
+			where [state.parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : state, rest : QtValue.Cursor }, [InvalidQtValue]))]
+		parser_for = |format| {
+			StateType : state
+			parse = StateType.parser_for(format)
+			|cursor| parse(cursor).map_ok(|{ value, rest }| { value: { state: value }, rest })
+		}
 	}
 
 	## The props of `with_more_props`: every field of the state. Unlike
@@ -103,6 +116,15 @@ QtObject(state, props, msg, signal, err, left) := {
 			encode_state = State.encoder_for(format)
 			|self, nodes| encode_state(self.state, nodes)
 		}
+
+		## For a subscriber that gets the props in `Changed`.
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : AllFields(state), rest : QtValue.Cursor }, [InvalidQtValue]))
+			where [state.parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : state, rest : QtValue.Cursor }, [InvalidQtValue]))]
+		parser_for = |format| {
+			StateType : state
+			parse = StateType.parser_for(format)
+			|cursor| parse(cursor).map_ok(|{ value, rest }| { value: { state: value }, rest })
+		}
 	}
 
 	## The props `with_setters_for` adds, each top-level field of `fields` one
@@ -114,6 +136,15 @@ QtObject(state, props, msg, signal, err, left) := {
 			Fields : fields
 			encode_fields = Fields.encoder_for(format)
 			|self, nodes| encode_fields(self.fields, nodes)
+		}
+
+		## For a subscriber that gets the props in `Changed`.
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Writable(fields), rest : QtValue.Cursor }, [InvalidQtValue]))
+			where [fields.parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : fields, rest : QtValue.Cursor }, [InvalidQtValue]))]
+		parser_for = |format| {
+			FieldsType : fields
+			parse = FieldsType.parser_for(format)
+			|cursor| parse(cursor).map_ok(|{ value, rest }| { value: { fields: value }, rest })
 		}
 	}
 
@@ -353,7 +384,15 @@ QtObject(state, props, msg, signal, err, left) := {
 		## `QApp.run` registers them, and the kinds they make, once each.
 		kinds : List(Registration(err)),
 
-		invoke! : List(QtValue.Node) => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), unhandled : List(err) },
+		## One message. `told`: the object it is for has subscribers, so it
+		## gives its `Changed` (in `changed`) when its props changed. `listens`:
+		## nothing, or what that object listens to now: its id (-1 for an object
+		## of its own) and a list of `Object` nodes.
+		invoke! : List(QtValue.Node), Bool => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), changed : List(QtValue.Node), listens : List(QtValue.Node), unhandled : List(err) },
+
+		## What each object listens to now, as in `invoke!`, in a list; for the
+		## start and a hot reload.
+		listens : {} -> List(QtValue.Node),
 
 		## The whole state (not just the public props), for hot reload.
 		snapshot : {} -> List(QtValue.Node),
@@ -436,6 +475,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: |_, _| {},
 		has_effects: Bool.False,
 		encode_signals: |_| [],
+		listening: [],
 		on_error!: |_, e| Err(e),
 		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
 	}
@@ -538,6 +578,214 @@ QtObject(state, props, msg, signal, err, left) := {
 		}
 	}
 
+	## What one object hears from others, worked out from its state, like its
+	## props (Elm's `subscriptions`):
+	##
+	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+	##         .with_subscriptions(
+	##             |todo| todo.details,
+	##             |details, me| [
+	##                 QtObject.on(details, |shown| shown.state.todo, |todo| Send(Shown(todo == Display(me)))),
+	##             ],
+	##         )
+	##
+	## The first function picks a key from the state; the second makes the
+	## subscriptions from the key and this object's own address. It runs again
+	## only when the key is another one (`==`), as for `with_computed`. Each
+	## subscription lasts for as long as the list has it: one that is new gets
+	## the object's `Changed` with its props at once, so this object starts out
+	## right; one that is gone ends. An object that goes sends nothing more.
+	##
+	## The messages are this object's slots (Roc checks them against its
+	## handler), queued like `address.send!(...)`. A hot reload keeps them: the
+	## platform works them out again from the restored states, as it does the
+	## props, and sends the current `Changed` again.
+	##
+	## The other way to talk is to send (`address.send!`), when the one that
+	## changes knows who to tell: many children and one parent.
+	with_subscriptions : QtObject(state, props, msg, signal, err, left), (state -> key), (key, Slots.Address(msg, signal) -> List(Subscription(msg))) -> QtObject(state, props, msg, signal, err, left)
+		where [key.is_eq : key, key -> Bool]
+	with_subscriptions = |builder, key_of, subscriptions_of| {
+		..builder,
+		listening: builder.listening.append(|{ me, state }| Listening.kept(key_of, |key| subscriptions_of(key, me), key_of(state))),
+	}
+
+	## Hear when a part of another object's props changes: `key_of` picks it
+	## from the props of each `Changed`, and only when it is another one than
+	## the last time (`==` of its encoding) does `messages_of` run with it. The
+	## first `Changed`, at once when the subscription starts, always does.
+	##
+	##     QtObject.on(details, |shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))))
+	##
+	## `Changed` comes after a call or a write from QML that changed the
+	## props, before that call's own signals. The last key is kept encoded by
+	## the object that listens, not as a part of the other object's state.
+	on : Slots.Address(to, [Changed(props), ..others]), (props -> key), (key -> [Send(by), Skip]) -> Subscription(by)
+		where [props.QtValue.Parseable, key.QtValue.Encodable([]), by.QtValue.Encodable([])]
+	on = |target, key_of, messages_of| {
+		object: target.object,
+		id: QtObject.id_of(target),
+		kind: Keyed,
+		hear: |nodes| {
+			# `Changed` and its payload.
+			parsed : Try(props, [InvalidQtValue])
+			parsed = QtValue.parse(nodes.drop_first(1))
+			match parsed {
+				Ok(props) => {
+					key = key_of(props)
+					{ key: QtValue.encode(key), message: |{}| QtObject.sent_of(messages_of(key)) }
+				}
+				Err(_) => { key: [], message: |{}| [] }
+			}
+		},
+	}
+
+	## Hear the other object's own signals, the ones its handler returns, in
+	## order. (`Changed` comes through `on`.)
+	on_signal : Slots.Address(to, signal), (signal -> [Send(by), Skip]) -> Subscription(by)
+		where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
+	on_signal = |target, messages_of| {
+		object: target.object,
+		id: QtObject.id_of(target),
+		kind: Signals,
+		hear: |nodes| {
+			parsed : Try(signal, [InvalidQtValue])
+			parsed = QtValue.parse(nodes)
+			match parsed {
+				Ok(heard) => { key: [], message: |{}| QtObject.sent_of(messages_of(heard)) }
+				Err(_) => { key: [], message: |{}| [] }
+			}
+		},
+	}
+
+	## Get `message` when the other object goes (its maker let go of it, or
+	## removed it). After that it sends nothing more; a message to it is dropped.
+	on_gone : Slots.Address(to, signal), by -> Subscription(by)
+		where [by.QtValue.Encodable([])]
+	on_gone = |target, message| {
+		encoded = QtValue.encode(message)
+		{ object: target.object, id: QtObject.id_of(target), kind: Gone, hear: |_| { key: [], message: |{}| encoded } }
+	}
+
+	id_of : Slots.Address(to, signal) -> I64
+	id_of = |target| if target.path.is_empty() { -1 } else { target.id().to_i64_wrap() }
+
+	sent_of : [Send(by), Skip] -> List(QtValue.Node)
+		where [by.QtValue.Encodable([])]
+	sent_of = |what|
+		match what {
+			Send(message) => QtValue.encode(message)
+			Skip => []
+		}
+
+	## One subscription (`on`, `on_signal`, `on_gone`). `by`: the slots of the
+	## object that hears; the other object's types are erased, so one object
+	## can hear objects of several kinds. `hear` gets the value the other
+	## object sent, and gives the key (for `on`) and the message.
+	Subscription(_by) := { object : Str, id : I64, kind : [Keyed, Signals, Gone], hear : List(QtValue.Node) -> Heard }
+
+	Heard : { key : List(QtValue.Node), message : {} -> List(QtValue.Node) }
+
+	## What one subscription keeps: `last` is the key of the last `Changed`
+	## (encoded; empty before the first).
+	Entry : { object : Str, id : I64, kind : [Keyed, Signals, Gone], last : List(QtValue.Node), hear : List(QtValue.Node) -> Heard }
+
+	## What one `with_subscriptions` gave for a state, and how to get it for the
+	## next one: again only when the key is another one.
+	Listening(state) := {
+		entries : List(Entry),
+		next : state -> [Same, Now(Listening(state))],
+	}.{
+		kept : (state -> key), (key -> List(Subscription(by))), key -> Listening(state)
+			where [key.is_eq : key, key -> Bool]
+		kept = |key_of, subscriptions_of, key| {
+			entries: subscriptions_of(key).map(|sub| { object: sub.object, id: sub.id, kind: sub.kind, last: [], hear: sub.hear }),
+			next: |later| {
+				new_key = key_of(later)
+				if new_key == key { Same } else { Now(Listening.kept(key_of, subscriptions_of, new_key)) }
+			},
+		}
+
+		## For a new state. `changed`: what an object listens to is another
+		## list. An entry that was there before keeps its last key.
+		advance : List(Listening(state)), state -> { listening : List(Listening(state)), changed : Bool }
+		advance = |all, state|
+			all.fold(
+				{ listening: [], changed: Bool.False },
+				|so_far, one|
+					match (one.next)(state) {
+						Same => { ..so_far, listening: so_far.listening.append(one) }
+						Now(other) => { listening: so_far.listening.append({ ..other, entries: Listening.carry(one.entries, other.entries) }), changed: Bool.True }
+					},
+			)
+
+		## The last keys of the old entries in the new ones: the n-th entry for
+		## an object and kind takes the n-th old one's.
+		carry : List(Entry), List(Entry) -> List(Entry)
+		carry = |old, now|
+			now.map_with_index(
+				|entry, at| {
+					same = |other| other.object == entry.object and other.id == entry.id and other.kind == entry.kind
+					nth = now.take_first(at).count_if(same)
+					match old.keep_if(same).get(nth) {
+						Ok(before) => { ..entry, last: before.last }
+						Err(_) => entry
+					}
+				},
+			)
+
+		## What the host gets: the objects listened to, as `Object` nodes in a list.
+		watched : List(Listening(state)) -> List(QtValue.Node)
+		watched = |all|
+			all.fold([QtValue.list_start], |nodes, one| one.entries.fold(nodes, |so_far, entry| so_far.append(QtValue.node(QtValue.kind_object, entry.object, entry.id)))).append(QtValue.end)
+
+		## The object at `object` and `path` heard `message`: `~heard`, the
+		## `Object` node of the object that sent it, and the value: `Changed`,
+		## `~gone` or one of its signals. Its messages are queued for it.
+		hear! : List(Listening(state)), Str, List(QtValue.Node), List(QtValue.Node) => List(Listening(state))
+		hear! = |all, object, path, message| {
+			from = message.get(1) ?? QtValue.null
+			value = message.drop_first(2)
+			head = value.first() ?? QtValue.null
+			value_kind = if head.kind == QtValue.kind_tag and head.text == "Changed" { Keyed } else if head.kind == QtValue.kind_tag and head.text == "~gone" { Gone } else { Signals }
+			var $all = []
+			for one in all {
+				var $entries = []
+				for entry in one.entries {
+					if entry.object == from.text and entry.id == from.int and entry.kind == value_kind {
+						heard = (entry.hear)(value)
+						if value_kind != Keyed or heard.key != entry.last {
+							nodes = (heard.message)({})
+							if !nodes.is_empty() {
+								Host.post!(object, path.concat(nodes))
+							}
+						}
+						$entries = $entries.append({ ..entry, last: heard.key })
+					} else {
+						$entries = $entries.append(entry)
+					}
+				}
+				$all = $all.append({ ..one, entries: $entries })
+			}
+			$all
+		}
+	}
+
+	## The signal `Changed` with the props, as a subscriber parses it.
+	changed_of : props -> List(QtValue.Node)
+		where [props.QtValue.Encodable([])]
+	changed_of = |props| [QtValue.tag("Changed", 1)].concat(QtValue.encode(props))
+
+	## A message from the host, not a slot: `~changed` asks for the object's
+	## `Changed`, `~heard` brings what it listens to. No slot can have the name.
+	host_message : List(QtValue.Node) -> [Ask, Heard, Slot]
+	host_message = |message|
+		match message.first() {
+			Ok(head) if head.kind == QtValue.kind_tag and head.text == "~changed" => Ask
+			Ok(head) if head.kind == QtValue.kind_tag and head.text == "~heard" => Heard
+			_ => Slot
+		}
+
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
 	with_public_props : QtObject(state, _old, msg, signal, err, left), (state -> props) -> QtObject(state, props, msg, signal, err, left)
@@ -555,6 +803,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -587,6 +836,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			effects!: builder.effects!,
 			has_effects: builder.has_effects,
 			encode_signals: builder.encode_signals,
+			listening: builder.listening,
 			on_error!: builder.on_error!,
 			on_bad_message!: builder.on_bad_message!,
 		}
@@ -629,6 +879,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -661,6 +912,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -701,6 +953,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -769,6 +1022,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -903,6 +1157,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: |ctx, e| handler(ctx, e).map_ok(|{}| ctx.state),
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -930,6 +1185,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		effects!: builder.effects!,
 		has_effects: builder.has_effects,
 		encode_signals: builder.encode_signals,
+		listening: builder.listening,
 		on_error!: |{ state, .. }, e| handler(state, e),
 		on_bad_message!: builder.on_bad_message!,
 	}
@@ -997,12 +1253,12 @@ QtObject(state, props, msg, signal, err, left) := {
 
 	registration : QtObject(state, props, msg, signal, err, left), state -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
-	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
+	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state), builder.listening.map(|make| make({ me: { object: builder.object, path: [], never: [] }, state })))
 
-	## `parts`: the props of `state`.
-	registered : QtObject(state, props, msg, signal, err, left), state, List(Part(state)) -> Registration(left)
+	## `parts`: the props of `state`; `listening`: what it listens to.
+	registered : QtObject(state, props, msg, signal, err, left), state, List(Part(state)), List(Listening(state)) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
-	registered = |builder, state, parts| {
+	registered = |builder, state, parts, listened| {
 		object: builder.object,
 		uri: builder.uri,
 		properties: |{}| Part.merge(parts, state),
@@ -1018,17 +1274,29 @@ QtObject(state, props, msg, signal, err, left) := {
 			parsed = QtValue.parse(nodes)
 			parsed.map_ok(|restored| QtObject.registration(builder, restored))
 		},
-		start!: |{}| QtObject.registered(builder, state, parts),
-		invoke!: |message| {
-			result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
-			next = Part.advance(parts, result.state)
-			{
-				registration: QtObject.registered(builder, result.state, next.parts),
-				changes: next.changes,
-				signals: result.signals,
-				unhandled: result.unhandled,
-			}
-		},
+		start!: |{}| QtObject.registered(builder, state, parts, listened),
+		listens: |{}| if listened.is_empty() { [] } else { [QtValue.list_start, QtValue.int(-1)].concat(Listening.watched(listened)).append(QtValue.end) },
+		invoke!: |message, told|
+			match QtObject.host_message(message) {
+				Ask => { registration: QtObject.registered(builder, state, parts, listened), changes: [], signals: [], changed: QtObject.changed_of((builder.public)(state)), listens: [], unhandled: [] }
+				Heard => {
+					now = Listening.hear!(listened, builder.object, [], message)
+					{ registration: QtObject.registered(builder, state, parts, now), changes: [], signals: [], changed: [], listens: [], unhandled: [] }
+				}
+				Slot => {
+					result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
+					next = Part.advance(parts, result.state)
+					heard = Listening.advance(listened, result.state)
+					{
+						registration: QtObject.registered(builder, result.state, next.parts, heard.listening),
+						changes: next.changes,
+						signals: result.signals,
+						changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
+						listens: if heard.changed { [QtValue.int(-1)].concat(Listening.watched(heard.listening)) } else { [] },
+						unhandled: result.unhandled,
+					}
+				}
+			},
 	}
 
 	## Run the handlers of one object for one message. `typed`: the signals
@@ -1099,23 +1367,25 @@ QtObject(state, props, msg, signal, err, left) := {
 	registration_many : QtObject(state, props, msg, signal, err, left), List(Watcher(state, msg, signal)), List({ id : U64, by : Str, state : state }) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration_many = |builder, watchers, members|
-		QtObject.registered_many(builder, watchers, members.map(|{ id, by, state }| { id, by, live: Live(QtObject.alive(builder, watchers, by, state)) }))
+		QtObject.registered_many(builder, watchers, members.map(|{ id, by, state }| { id, by, live: Live(QtObject.alive(builder, watchers, by, id, state)) }))
 
 	## One object of a group. `by`: the address of the object that made it, as
 	## text (`Slots.text_of`). `parts`: the props of its state. `keys`: what
-	## the watches of its maker picked from the state, encoded. `Away` while
+	## the watches of its maker picked from the state, encoded. `listening`:
+	## what it listens to (`with_subscriptions`). `Away` while
 	## its handler runs: the group must not hold the state then, or the handler
 	## could only change a copy of it.
 	Member(state) : { id : U64, by : Str, live : [Live(Live(state)), Away] }
 
-	Live(state) : { state : state, parts : List(Part(state)), keys : List(List(QtValue.Node)) }
+	Live(state) : { state : state, parts : List(Part(state)), keys : List(List(QtValue.Node)), listening : List(Listening(state)) }
 
-	alive : QtObject(state, props, msg, signal, err, left), List(Watcher(state, msg, signal)), Str, state -> Live(state)
+	alive : QtObject(state, props, msg, signal, err, left), List(Watcher(state, msg, signal)), Str, U64, state -> Live(state)
 		where [props.QtValue.Encodable([])]
-	alive = |builder, watchers, by, state| {
+	alive = |builder, watchers, by, id, state| {
 		state,
 		parts: builder.parts_of(state),
 		keys: QtObject.watchers_of(watchers, by).map(|watcher| (watcher.key)(state)),
+		listening: builder.listening.map(|make| make({ me: { object: builder.object, path: Slots.path_to(id), never: [] }, state })),
 	}
 
 	## The watches of the object that made a member.
@@ -1171,7 +1441,20 @@ QtObject(state, props, msg, signal, err, left) := {
 		snapshot: |{}| QtObject.by_id(members, Bool.True, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, watchers, restored)),
 		start!: |{}| QtObject.registered_many(builder, watchers, members),
-		invoke!: |message| {
+		listens: |{}|
+			if builder.listening.is_empty() {
+				[]
+			} else {
+				members.fold(
+					[QtValue.list_start],
+					|nodes, member|
+						match member.live {
+							Live(live) => nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(Listening.watched(live.listening))
+							Away => nodes
+						},
+				).append(QtValue.end)
+			},
+		invoke!: |message, told| {
 			head = message.first() ?? QtValue.null
 			made_by = message.get(1) ?? QtValue.null
 			id = made_by.int.to_u64_wrap()
@@ -1180,22 +1463,36 @@ QtObject(state, props, msg, signal, err, left) := {
 
 			# Made where it is needed, not up here: it would hold `members`, and the
 			# list could then not be changed where it is.
-			same = |all| { registration: QtObject.registered_many(builder, watchers, all), changes: [], signals: [], unhandled: [] }
+			same = |all| { registration: QtObject.registered_many(builder, watchers, all), changes: [], signals: [], changed: [], listens: [], unhandled: [] }
 			match members.find_first_index(|member| member.id == id) {
 				Ok(row) =>
-					if head.text == "At" {
+					if head.text == "At" and QtObject.host_message(body) != Slot {
+						match members.get(row) {
+							Ok({ live: Live(live), by, .. }) =>
+								if QtObject.host_message(body) == Ask {
+									{ ..same(members), changed: QtObject.changed_of((builder.public)(live.state)) }
+								} else {
+									now = Listening.hear!(live.listening, builder.object, Slots.path_to(id), body)
+									same(QtObject.put_member(members, row, { id, by, live: Live({ ..live, listening: now }) }))
+								}
+							_ => same(members)
+						}
+					} else if head.text == "At" {
 						match members.replace(row, { id, by: "", live: Away }) {
 							Ok({ list, prev }) =>
 								match prev.live {
-									Live({ state, parts, keys }) => {
+									Live({ state, parts, keys, listening: listened }) => {
 										sender = { object: builder.object, path: Slots.path_to(id), never: [] }
 										result = builder.call!(sender, id, state, body)
 										next = Part.advance(parts, result.state)
-										told = QtObject.tell!(watchers, prev.by, sender, keys, result.state, result.typed)
+										keys_now = QtObject.tell!(watchers, prev.by, sender, keys, result.state, result.typed)
+										heard = Listening.advance(listened, result.state)
 										{
-											registration: QtObject.registered_many(builder, watchers, QtObject.put_member(list, row, { id, by: prev.by, live: Live({ state: result.state, parts: next.parts, keys: told }) })),
+											registration: QtObject.registered_many(builder, watchers, QtObject.put_member(list, row, { id, by: prev.by, live: Live({ state: result.state, parts: next.parts, keys: keys_now, listening: heard.listening }) })),
 											changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
 											signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
+											changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
+											listens: if heard.changed { [QtValue.int(id.to_i64_wrap())].concat(Listening.watched(heard.listening)) } else { [] },
 											unhandled: result.unhandled,
 										}
 									}
@@ -1204,7 +1501,7 @@ QtObject(state, props, msg, signal, err, left) := {
 							Err(OutOfBounds) => same(members)
 						}
 					} else if head.text == "Remove" {
-						{ registration: QtObject.registered_many(builder, watchers, members.drop_at(row)), changes: about("Removed"), signals: [], unhandled: [] }
+						{ registration: QtObject.registered_many(builder, watchers, members.drop_at(row)), changes: about("Removed"), signals: [], changed: [], listens: [], unhandled: [] }
 					} else {
 						same(members)
 					}
@@ -1214,9 +1511,9 @@ QtObject(state, props, msg, signal, err, left) := {
 						parsed = QtValue.parse(body)
 						match parsed {
 							Ok(state) => {
-								first = QtObject.alive(builder, watchers, made_by.text, state)
+								first = QtObject.alive(builder, watchers, made_by.text, id, state)
 								changes = about("Created").concat(Part.merge(first.parts, state))
-								{ registration: QtObject.registered_many(builder, watchers, members.append({ id, by: made_by.text, live: Live(first) })), changes, signals: [], unhandled: [] }
+								{ registration: QtObject.registered_many(builder, watchers, members.append({ id, by: made_by.text, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [QtValue.int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [] }
 							}
 							Err(_) => same(members)
 						}

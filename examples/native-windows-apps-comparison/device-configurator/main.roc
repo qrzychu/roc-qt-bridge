@@ -37,6 +37,21 @@ Busy : [Idle, Opening, Running(Devices.Command)]
 
 Traffic : { number : U64, side : Str, count : U64, hex : Str, ascii : Str }
 
+## The connection settings and the command, as the user enters them.
+Settings : {
+	saved : Str,
+	baud : Str,
+	bits : Str,
+	parity : Str,
+	stops : Str,
+	flow : Str,
+	dtr : Bool,
+	rts : Bool,
+	format : Str,
+	payload : Str,
+	feature : Str,
+}
+
 Model : {
 	# The real devices, if they are listed, and the simulated ones that are
 	# not plugged in.
@@ -50,17 +65,8 @@ Model : {
 	listening : Bool,
 	status : Str,
 	problem : Str,
-	saved : Str,
-	baud : Str,
-	bits : Str,
-	parity : Str,
-	stops : Str,
-	flow : Str,
-	dtr : Bool,
-	rts : Bool,
-	format : Str,
-	payload : Str,
-	feature : Str,
+	# Props that QML writes: see `with_setters_for` below.
+	settings : Settings,
 	# The newest row first. `frames` counts all there were.
 	frames : U64,
 	rows : QtList(Traffic),
@@ -79,17 +85,19 @@ initial = {
 	listening: Bool.False,
 	status: "Apply the settings to connect. The echo device needs no hardware.",
 	problem: "",
-	saved: "",
-	baud: "115200",
-	bits: "8",
-	parity: "None",
-	stops: "1",
-	flow: "None",
-	dtr: Bool.True,
-	rts: Bool.False,
-	format: "ASCII",
-	payload: "PING",
-	feature: "01 00 00 00",
+	settings: {
+		saved: "",
+		baud: "115200",
+		bits: "8",
+		parity: "None",
+		stops: "1",
+		flow: "None",
+		dtr: Bool.True,
+		rts: Bool.False,
+		format: "ASCII",
+		payload: "PING",
+		feature: "01 00 00 00",
+	},
 	frames: 0,
 	rows: QtList.from_list([]),
 	selected: 0,
@@ -160,28 +168,28 @@ append = |model, side, bytes| {
 	{ ..model, frames, rows: model.rows.prepend(row).remove(256), selected: frames }
 }
 
-serial_settings : Model, Str -> Devices.SerialSettings
-serial_settings = |model, port| {
+serial_settings : Settings, Str -> Devices.SerialSettings
+serial_settings = |settings, port| {
 	port,
-	baud: U32.from_str(model.baud) ?? 0,
-	data_bits: U8.from_str(model.bits) ?? 0,
-	parity: match model.parity {
+	baud: U32.from_str(settings.baud) ?? 0,
+	data_bits: U8.from_str(settings.bits) ?? 0,
+	parity: match settings.parity {
 		"Odd" => Odd
 		"Even" => Even
 		_ => NoParity
 	},
-	stop_bits: match model.stops {
+	stop_bits: match settings.stops {
 		"1.5" => OnePointFive
 		"2" => Two
 		_ => One
 	},
-	flow: match model.flow {
+	flow: match settings.flow {
 		"RTS/CTS" => RtsCts
 		"XON/XOFF" => XonXoff
 		_ => NoFlow
 	},
-	dtr: model.dtr,
-	rts: model.rts,
+	dtr: settings.dtr,
+	rts: settings.rts,
 }
 
 ## Have the app handle the answer of a simulated device as if it came from a
@@ -189,11 +197,11 @@ serial_settings = |model, port| {
 simulate! = |slots, answer| slots.trigger!(DeviceAnswer({ id: connection_id, answer }))
 
 ## 1.5 stop bits only go with 5 data bits, and 2 only with more.
-impossible_framing : Model -> Bool
-impossible_framing = |model|
-	match model.stops {
-		"1.5" => model.bits != "5"
-		"2" => model.bits == "5"
+impossible_framing : Settings -> Bool
+impossible_framing = |settings|
+	match settings.stops {
+		"1.5" => settings.bits != "5"
+		"2" => settings.bits == "5"
 		_ => Bool.False
 	}
 
@@ -204,14 +212,14 @@ connect! = |model, slots| {
 	match model.target {
 		NoTarget => closed
 		EchoDevice => {
-			simulate!(slots, if impossible_framing(model) { Failed(InvalidSettings) } else { Opened })
+			simulate!(slots, if impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
 			{ ..opening, connection: Simulated(Simulation.echo) }
 		}
 		Picked(device) if !allowed(device) => { ..closed, problem: "NotGranted · Choose a serial port or a HID device that this app allows." }
 		Picked(device) if !model.real =>
-			match Simulation.open(device.address, { dtr: model.dtr, rts: model.rts }) {
+			match Simulation.open(device.address, { dtr: model.settings.dtr, rts: model.settings.rts }) {
 				Ok(state) => {
-					simulate!(slots, if device.bus == Serial and impossible_framing(model) { Failed(InvalidSettings) } else { Opened })
+					simulate!(slots, if device.bus == Serial and impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
 					{ ..opening, connection: Simulated(state) }
 				}
 				Err(problem) => {
@@ -221,7 +229,7 @@ connect! = |model, slots| {
 			}
 		Picked(device) => {
 			target = match device.bus {
-				Serial => SerialPort(serial_settings(model, device.address))
+				Serial => SerialPort(serial_settings(model.settings, device.address))
 				Hid => HidDevice(device.address)
 			}
 			Devices.open!(configurator, connection_id, target)
@@ -276,7 +284,7 @@ on_answer! = |model, slots, answer| {
 			status = "Received ${bytes.len().to_str()} bytes"
 			logged = { ..append(sent, "RX", bytes), status }
 			match model.busy {
-				Running(GetFeature(_)) => { ..logged, feature: Protocol.hex(bytes) }
+				Running(GetFeature(_)) => { ..logged, settings: { ..logged.settings, feature: Protocol.hex(bytes) } }
 				_ => logged
 			}
 		}
@@ -304,9 +312,9 @@ on_answer! = |model, slots, answer| {
 }
 
 ## Bytes to send, or why they can't be.
-command_bytes : Model -> Try(List(U8), Str)
-command_bytes = |model| {
-	parsed = if model.format == "Hex" { Protocol.parse_hex(model.payload) } else { Protocol.parse_ascii(model.payload) }
+command_bytes : Settings -> Try(List(U8), Str)
+command_bytes = |settings| {
+	parsed = if settings.format == "Hex" { Protocol.parse_hex(settings.payload) } else { Protocol.parse_ascii(settings.payload) }
 	parsed.map_err(
 		|problem|
 			match problem {
@@ -319,7 +327,7 @@ command_bytes = |model| {
 }
 
 feature! = |model, slots, command_of|
-	match Protocol.parse_hex(model.feature) {
+	match Protocol.parse_hex(model.settings.feature) {
 		Ok(bytes) => run!(model, slots, command_of(bytes))
 		Err(_) => { ..model, problem: "Enter a report ID followed by any data bytes in hex." }
 	}
@@ -396,17 +404,6 @@ qt_configurator = QtObject.create(configurator, "/devices")
 				state: connection_state(model),
 				status: model.status,
 				problem: model.problem,
-				saved: model.saved,
-				baud: model.baud,
-				bits: model.bits,
-				parity: model.parity,
-				stops: model.stops,
-				flow: model.flow,
-				dtr: model.dtr,
-				rts: model.rts,
-				format: model.format,
-				payload: model.payload,
-				feature: model.feature,
 				frames: model.frames,
 				rows: model.rows,
 				selected: model.selected,
@@ -414,21 +411,10 @@ qt_configurator = QtObject.create(configurator, "/devices")
 			}
 		},
 	)
+	.with_setters_for(|model| model.settings, |model, settings| { ..model, settings })
 	.with_slots(
 		|{ state, slots, .. }, slot| {
 			next = match slot {
-				SetBaud(baud) => { ..state, baud }
-				SetBits(bits) => { ..state, bits }
-				SetParity(parity) => { ..state, parity }
-				SetStops(stops) => { ..state, stops }
-				SetFlow(flow) => { ..state, flow }
-				SetDtr(dtr) => { ..state, dtr }
-				SetRts(rts) => { ..state, rts }
-				SetFormat(format) => { ..state, format }
-				SetPayload(payload) => { ..state, payload }
-				SetFeature(feature) => { ..state, feature }
-				SetSaved(saved) => { ..state, saved }
-
 				ListReal(real) => {
 					if real {
 						Devices.watch!(configurator, watch_id)
@@ -466,7 +452,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 				Open => connect!(state, slots)
 				Close => close!(state)
 				SendCommand =>
-					match command_bytes(state) {
+					match command_bytes(state.settings) {
 						Ok(bytes) => run!(state, slots, Exchange(bytes))
 						Err(problem) => { ..state, problem }
 					}
@@ -516,11 +502,11 @@ expect !allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 2, usage_page: 0
 expect allowed({ ..adapter, bus: Hid, vendor: 0x1209, product: 1, usage_page: 0xFF00 })
 
 # 1.5 stop bits only go with 5 data bits, and 2 only with more.
-expect !impossible_framing(initial)
+expect !impossible_framing(initial.settings)
 
-expect impossible_framing({ ..initial, stops: "1.5" }) and !impossible_framing({ ..initial, stops: "1.5", bits: "5" })
+expect impossible_framing({ ..initial.settings, stops: "1.5" }) and !impossible_framing({ ..initial.settings, stops: "1.5", bits: "5" })
 
-expect impossible_framing({ ..initial, stops: "2", bits: "5" }) and !impossible_framing({ ..initial, stops: "2" })
+expect impossible_framing({ ..initial.settings, stops: "2", bits: "5" }) and !impossible_framing({ ..initial.settings, stops: "2" })
 
 # Only the newest rows are kept, but all are counted.
 expect {
@@ -545,4 +531,4 @@ expect detail(initial) == "Send a command to see the reply here."
 
 expect detail(append(initial, "RX", "PONG".to_utf8())) == "RX · 50 4F 4E 47 · PONG"
 
-expect command_bytes({ ..initial, format: "Hex", payload: "50 4" }) == Err("Enter complete hex pairs such as 50 49 4E 47.")
+expect command_bytes({ ..initial.settings, format: "Hex", payload: "50 4" }) == Err("Enter complete hex pairs such as 50 49 4E 47.")

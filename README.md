@@ -23,7 +23,8 @@ Each Roc object becomes a real `QObject`, a QML singleton type (`Counter`, from 
 - native list models for `List` props;
 - one Qt signal per tag of its signal type (`[CounterAtZero, Saved({ count : U64 })]`);
 - `send(tag, payload)` for slots;
-- writable props for two-way bindings, through slots like `SetDraft`.
+- writable props for two-way bindings: fields that are only stored (`with_setters_for`), or
+  through slots like `SetDraft`.
 
 To see what apps look like, start with [the showcase](docs/showcase.md).
 
@@ -475,8 +476,30 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **signals**: each tag of the object's signal type is a QML signal with a
   lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
   A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
-- **writable props**: a slot `SetDraft(Str)` makes the prop `draft : Str` writable
-  in QML (`max_count` goes with `SetMaxCount`). `Todos.draft = text` runs the slot
+- **writable props**: for fields that are only stored, `with_setters_for` makes
+  each top-level field of a record in the state a prop that QML may assign:
+
+  ```roc
+  Model : { settings : { baud : Str, dtr : Bool }, status : Str }
+
+  qt_device = QtObject.create(device, "/device")
+  	.with_public_props(|model| { status: model.status })
+  	.with_setters_for(|model| model.settings, |model, settings| { ..model, settings })
+  ```
+
+  `Device.baud = "9600"` in QML puts the value into the field, and the second
+  function puts the record back into the state, synchronously, with no slot.
+  A value of the wrong type changes nothing, is logged as a bad message
+  (`[Device] bad message {"=baud":5}`), and QML's bindings read the prop again. A
+  field that is a record is written as a whole (for its own fields, call
+  `with_setters_for` on it too), and a list field is a list model QML can only
+  read. It can be used more than once; for an object whose whole state is stored,
+  `.with_setters_for(|todo| todo, |_, todo| todo)`. See
+  `examples/native-windows-apps-comparison/device-configurator`.
+
+  A slot `SetDraft(Str)` makes the prop `draft : Str` writable too
+  (`max_count` goes with `SetMaxCount`), for a write that Roc checks:
+  `Todos.draft = text` runs the slot
   with the value, synchronously, so validation on every
   keystroke works: Roc can keep, change or reject the value. If the prop then
   differs from what QML wrote, the host emits `<prop>Changed()` anyway, and a

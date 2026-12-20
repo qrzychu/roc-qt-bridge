@@ -206,9 +206,9 @@ part for real hardware has never been tried with a device.
 
 Read first:
 
-- [main.roc:152-161](../examples/native-windows-apps-comparison/device-configurator/main.roc#L152-L161):
+- [main.roc:160-169](../examples/native-windows-apps-comparison/device-configurator/main.roc#L160-L169):
   a row for the log, a `QtList` that keeps the newest 256.
-- [main.roc:200-255](../examples/native-windows-apps-comparison/device-configurator/main.roc#L200-L255):
+- [main.roc:208-263](../examples/native-windows-apps-comparison/device-configurator/main.roc#L208-L263):
   connecting, to the simulation or to `Devices.open!`.
 
 Shows: `Devices`, `QtList`, a simulation that answers with the same messages as a device, so the
@@ -334,7 +334,7 @@ Read first:
   number box that works out `12 * 3`.
 
 Shows: nine objects that send each other messages, `WindowFrame`, `Clipboard`, `Files`. Against the
-original: 1,120 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
+original: 1,030 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
 Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 ## Roc and C++ together

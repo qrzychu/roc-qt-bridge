@@ -11,7 +11,7 @@ are three kinds of objects:
 | For | the count, finding duplicates, "Clear done" | its own row, highlighted while shown | the details pane |
 
 `TodoDetails` is not a singleton: `Todos` makes it with its first state, keeps it, and gives its address to
-every todo it makes. A todo asks to be shown with `slots.send!(details, Show(slots.me()))` (a push: it knows
+every todo it makes. A todo asks to be shown with `outbox.send!(details, Show(me))` (a push: it knows
 whom to tell). The details don't know who wants to know which todo they show: each todo listens to
 them instead (a pull), and hears when the shown todo is another one:
 
@@ -31,26 +31,26 @@ Objects can't read each other's state; they send messages. So the list keeps wha
 every todo, and a todo that is ticked tells the list:
 
 ```roc
-slots.send!(todos, Changed({ id, done }))
+outbox.send!(todos, Changed({ id, done }))
 ```
 
-The list makes each todo with `slots.create!(qt_todo_item.new(...))` and keeps what that returns in
+The list makes each todo with `objects.create!(qt_todo_item.new(...))` and keeps what that returns in
 the entry: when the entry goes, so does the object. Its first state holds objects (the details and
 the first two todos), so a function makes it, which the platform runs when the app starts:
 
 ```roc
-.register(qt_todos.init_with!(|slots| {
-	details = Slots.create!(slots, qt_details.new({ todo: None }))
+.register(qt_todos.init_with!(|{ objects, .. }| {
+	details = objects.create!(qt_details.new({ todo: None }))
 	var $model = { entries: QtList.from_list([]), draft: "", details }
 	for item in first_items {
-		$model = add!(slots, $model, item)
+		$model = add!(objects, $model, item)
 	}
 	$model
 }))
 ```
 
-`add!` is the one the `Add` slot uses: it only makes an object, which this `slots` may do (it can't
-send: a `slots.send!` here doesn't compile, since it would send again on a hot reload). After a hot reload that adds a field to this state, the
+`add!` is the one the `Add` slot uses: it only makes an object, which `objects` may do here. There is
+no `outbox` here, so a `send!` doesn't compile: it would send again on a hot reload. After a hot reload that adds a field to this state, the
 function runs on the new build for the new field's value; the objects it made for the rest are
 dropped and never made (the tests check that by the objects' ids).
 

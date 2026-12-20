@@ -96,7 +96,7 @@ In order of payoff:
    already send a move as `beginMoveRows`, so the delegate stays. A plain `List` prop still matches
    rows by position and content: a row that moves far is removed and inserted, so its delegate is
    made again.
-4. **Batching.** Several `trigger!`ed messages could be applied before one
+4. **Batching.** Several messages an object sends itself could be applied before one
    notification pass.
 
 What can't be removed: Roc values are immutable and refcounted, while Qt

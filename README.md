@@ -498,14 +498,14 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   ```
 
   Effects go next to it in `with_effects`, which runs after the slot changed the
-  state and gets `{ before, after, slots, logger, id }` and the slot. It can't
+  state and gets `{ before, after, me, objects, outbox, logger, id }` and the slot. It can't
   change the state or fail: what should change the state goes to a slot
-  (`slots.trigger!`). It also covers "only when it changed":
+  (`outbox.send!(me, msg)`). It also covers "only when it changed":
 
   ```roc
   .with_update(change_look)
   .with_effects(
-  	|{ before, after, slots, .. }, slot| {
+  	|{ before, after, .. }, slot| {
   		match slot {
   			Copy(text) => Clipboard.write!(text)
   			_ => {}
@@ -521,7 +521,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   long list in the state changes a copy of it there: keep those on `with_slots`.
 
   `with_slots` is the general form, for slots that emit signals, fail, or run
-  effects that decide the next state. Its handler gets `{ state, slots, logger, id }`
+  effects that decide the next state. Its handler gets `{ state, me, objects, outbox, logger, id }`
   and the slot, and returns `Ok((state, signals))` or `Err(e)`:
   `.with_slots(|{ state, .. }, slot| match slot { Save => Ok((state, [Saved(state.count)])) })`.
   `with_effects` works after it too.
@@ -620,20 +620,22 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `"1.5 KiB"`. `Text.compare(a, b)` orders two texts, capital or not (ASCII letters only; the rest by
   its bytes), and `Text.compare_exact` by their bytes; both give `[Before, Same, After]`, as
   `List.sort_with` takes it. Roc 0.1.0 has neither number formatting nor an order for `Str`.
-- **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object at that
-  address, and Roc checks that it has the slot. `slots.trigger!(Save)` sends to the object
-  itself. Messages are queued. `slots` is what a handler, `with_effects` and `init!`'s `start!`
-  get; its type says what it may do (`Slots(msg, signal, [Send])`). The one `init_with!` gets is
-  `Slots(msg, signal, [])`: it can make objects but not send, so a `send!` there doesn't compile.
-  To send to an object this one holds, use `slots.send!(owned.address(), msg)`.
+- **what a handler gets**: `{ state, me, objects, outbox, logger, id }`. `me` is the object's own
+  address. `objects` makes and removes objects (`objects.create!`, `objects.remove!`). `outbox`
+  sends messages. `with_effects`, `handle_errors`, `on_bad_message` and `init!`'s `start!` get
+  `me`, `objects` and `outbox` too; `init_with!` gets only `me` and `objects`. Only the platform
+  makes an `objects` or an `outbox` (`Slots.Objects`, `Slots.Outbox`).
+- **messages between objects**: `outbox.send!(todos, Remove(3))` sends to the object at that
+  address, and Roc checks that it has the slot. `outbox.send!(me, Save)` sends to the object
+  itself. Messages are queued. To send to an object this one holds, use
+  `outbox.send!(owned.address(), msg)`.
 - **at the start**: a first state that is a value: `.register(qt_board.init(QtSingleton(initial)))`.
-  One that holds objects is made by a function, which gets the object's own `slots` (the
-  handler's, but with `[]` for what it may do; `create!` takes any, so a helper like `add!`
-  works in both):
+  One that holds objects is made by a function, which gets `me` and `objects`, as a handler
+  does, but no `outbox` (so a helper like `add!` that makes objects works in both):
 
   ```roc
-  .register(qt_todos.init_with!(|slots| {
-  	details = Slots.create!(slots, qt_details.new({ todo: None }))
+  .register(qt_todos.init_with!(|{ objects, .. }| {
+  	details = objects.create!(qt_details.new({ todo: None }))
   	{ entries: QtList.from_list([]), draft: "", details }
   }))
   ```
@@ -641,8 +643,8 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   It runs when the app starts, before the QML loads, and not after a hot reload that keeps the
   state. When a hot reload adds a field to the state, it runs on the new build and the new field
   takes its value from what it returns; the objects it made into the other fields are dropped at
-  once, and never made. So it may only make objects: no messages (Roc refuses `slots.send!` and
-  `slots.trigger!` there), no services (not checked: start them in `init!`). Services start in
+  once, and never made. So it may only make objects: no messages (there is no `outbox`, so a
+  `send!` there doesn't compile), no services (not checked: start them in `init!`). Services start in
   `init!` (until they are subscriptions): `.register(qt_clips.init!(QtSingleton(initial), start!))` runs `start!` once when the app
   starts, with what a handler gets and `initial` as the state, and it returns the state to start
   with (`Clipboard.watch_all!`, `Motion.watch!`). Not after a hot reload: only when the state starts
@@ -650,10 +652,10 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `examples/native-windows-apps-comparison/clipboard-history`.
 - **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
   `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
-  `slots.create!(qt_todo_item.new(state))`. The platform picks the object's id. The
+  `objects.create!(qt_todo_item.new(state))`. The platform picks the object's id. The
   object whose handler makes them says so on its builder, `.creates(qt_todo_item)`:
   that is how the platform knows the kind before any of its objects exist and after a
-  hot reload. `slots.remove!(todo_items, id)` removes one at once. Each is a QObject:
+  hot reload. `objects.remove!(todo_items, id)` removes one at once. Each is a QObject:
   in QML, `TodoItem` is their type and `TodoItemModel` a list model of all. See
   `examples/todos`, `examples/owner-test` and `examples/owning-test`.
   A kind's builder takes what any object's does: `with_update`, `with_effects`,
@@ -672,7 +674,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
   can't keep each other alive. Everything else uses a `Slots.Address(msg, signal)`, the weak
   handle: `owned.address()`, `todo_items.at(id)`, `QtObject.address(Todos)`, or
-  `slots.me()` for the object's own. An address keeps nothing alive; put it in
+  `me` for the object's own. An address keeps nothing alive; put it in
   states, messages, props (see below), or use it as a `Dict` key or
   in a `Set` (equal by object and id). Give a child its owner's address, and children
   each other's addresses: when the owner drops the strong handles, they all go. A
@@ -697,7 +699,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `[None, Some(address)]` of a `with_setters_for` record is an object prop QML may assign, like
   C++'s writable `Todo *selected`: `Shelf.chosen = book`, or `= null`. See
   `examples/object-props`.
-- **talking to other objects**: send to an address (`slots.send!(address, msg)`, a push), or listen to
+- **talking to other objects**: send to an address (`outbox.send!(address, msg)`, a push), or listen to
   another object with `with_subscriptions` (a pull): see
   [Objects talking to each other](#objects-talking-to-each-other).
 - **errors** (`recover`, `handle_errors`): per object, then app-wide. An
@@ -730,7 +732,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   A message QML sends that isn't one of the slots is a bug in the QML, not an
   error of the app's: the platform logs `[Browser] bad message <the message>`
   through the object's logger, and the state stays as it is. To do more, give
-  the object `.on_bad_message(|{ logger, slots, .. }, text| ...)`.
+  the object `.on_bad_message(|{ logger, me, outbox, .. }, text| ...)`.
 
   The objects of a kind (`.creates(qt_item)`) go the same way: what their own `recover` or
   `handle_errors` leaves goes to the app's handler, with the errors of the object that makes
@@ -747,12 +749,12 @@ An object can't read another's state. There are two ways to hear from another ob
 
 | | push: the sender sends | pull: the receiver listens |
 | --- | --- | --- |
-| Written as | `slots.send!(parent, Changed({ id, done }))` in a slot or in `with_effects` | `.with_subscriptions(key_of, subscriptions_of)` on the receiver |
+| Written as | `outbox.send!(parent, Changed({ id, done }))` in a slot or in `with_effects` | `.with_subscriptions(key_of, subscriptions_of)` on the receiver |
 | Who knows whom | the sender holds the receiver's address | the receiver holds the sender's handle; the sender doesn't know who listens |
 | Good for | many children and one parent: 10,000 todos each tell `Todos` | siblings, and many listeners of one object: each todo listens to the details |
 | Costs | only the sender's own change | the receiver works out its list again when its key changes; the sender works out its `Changed` after each change, only while someone listens |
 
-Push needs nothing new: give the child its parent's address (`slots.me()`) when you make it, or
+Push needs nothing new: give the child its parent's address (`me`) when you make it, or
 use a top-level address. Pull is worked out from the state, like the props:
 
 ```roc
@@ -778,7 +780,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
   handler returns, in order, after that call's `Changed`.
 - `msg` is a slot of the receiver, so Roc checks that its handler has it, and the address's type
   has the sender's signals and props, so Roc checks the `match` and the fields too. The messages
-  are queued like `slots.send!`.
+  are queued like `outbox.send!`.
 - `Changed`'s payload is the props' type: `Whole(state)` for an object that shows its whole state
   (`shown.state.todo`), the record for `with_public_props`, and a tuple of the parts after
   `with_computed` or `with_setters_for` (`|(shown, written)| ...`). QML doesn't see `Changed`: it

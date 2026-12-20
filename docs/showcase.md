@@ -328,7 +328,7 @@ A gallery of Fluent 2 controls with one theme, backdrop and density, and a comma
 Read first:
 
 - [main.roc:76-121](../examples/native-windows-apps-comparison/fluent/main.roc#L76-L121): commands
-  that go to other objects with `slots.send!(address, msg)`.
+  that go to other objects with `outbox.send!(address, msg)`.
 - [main.roc:268-286](../examples/native-windows-apps-comparison/fluent/main.roc#L268-L286): a pure
   change, then the effects (`with_effects`): a toast and `WindowFrame.set!`.
 - [Forms.roc:104-121](../examples/native-windows-apps-comparison/fluent/Forms.roc#L104-L121): a
@@ -399,12 +399,12 @@ Read first:
 
 - [main.roc:63-87](../examples/todos/main.roc#L63-L87): the list's `update`, with a draft that
   is checked as it is typed.
-- [main.roc:89-140](../examples/todos/main.roc#L89-L140): objects made with `slots.create!` and kept
+- [main.roc:89-140](../examples/todos/main.roc#L89-L140): objects made with `objects.create!` and kept
   by their entries, and one object sending to many.
 - [main.roc:142-184](../examples/todos/main.roc#L142-L184): `create_many`, one object per todo.
 - [main.roc:209-222](../examples/todos/main.roc#L209-L222): the first state, with its objects, made by
   `init_with!`.
 
-Shows: writable props, `create_many`, `slots.send!`. Measured: editing one of 10,000 todos took
+Shows: writable props, `create_many`, `outbox.send!`. Measured: editing one of 10,000 todos took
 247 µs, against 3.5 µs in C++ written for the measurement
 ([performance.md](performance.md#with-a-plain-list)).

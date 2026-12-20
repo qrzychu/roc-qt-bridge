@@ -33,8 +33,8 @@
    box with the entities and the QML path.
    Then `roc_qt_start` runs the functions given to `QtObject.init_with!` (they make the first
    state, with its objects) and `QtObject.init!` (they start services), once, in the order of the
-   registrations; their states are the ones QML sees first. An `init_with!` function gets a
-   `slots` that can make objects but not send (`Slots(msg, signal, [])`; handlers get `[Send]`), so
+   registrations; their states are the ones QML sees first. An `init_with!` function gets `me` and
+   `objects`, which make objects, but no `outbox` to send with (handlers get all three), so
    it starts nothing that would happen again on a hot reload. An `init_with!` object has no state
    before that. Not after a hot reload, whose states come from the snapshots (see
    [hot reload](hot-reload.md) for new fields and a fresh state). The types-only run
@@ -68,7 +68,7 @@
    `Tag("Update", 1), Str("Inc")`. The overload is picked by argument count.
 2. `Host::invoke` → `roc_qt_invoke(app, index, nodes)`.
 3. In Roc, `Entity.invoke!` parses the nodes into the slot union and runs the
-   slot. Effects run here: SQLite, logging, `slots.send!` and `trigger!`, which are queued
+   slot. Effects run here: SQLite, logging, `outbox.send!`, which is queued
    and never re-enter Roc. Then the effects of `with_effects`, with the state before and after the
    slot, and after an error the slot's error handlers instead. A message that
    doesn't parse never reaches the slot: the object's `on_bad_message!` gets
@@ -172,7 +172,7 @@ address by its slot union, so `roc.qmltypes` types the prop (`RocTodoItem`).
 The other way, a `RocObject` in what QML sends is the same `Object` node, which parses as the
 address.
 
-`slots.create!` posts `Create`, and the host makes the object right after the call that asked
+`objects.create!` posts `Create`, and the host makes the object right after the call that asked
 for it, before that call's changes go to QML (`Host::makeObjects`). So a prop or a row that
 names a new object finds it.
 

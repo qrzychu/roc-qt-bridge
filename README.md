@@ -449,7 +449,8 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
-  union; anything else is a `BadMessage` error.
+  union. Anything else never reaches the handler: the platform logs
+  `[Counter] bad message <the message>` and the state stays (see errors below).
 - **signals**: each tag of the object's signal type is a QML signal with a
   lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
   A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
@@ -526,9 +527,31 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   `slots.create!(todo_items, 3, state)` and `slots.remove!(todo_items, 3)`, and
   `todo_items.at(3)` is the address of one. Each is a QObject: in QML, `TodoItem`
   is their type and `TodoItemModel` a list model of all. See `examples/todos`.
-- **errors** (`handle_errors`): per object, then app-wide. The app-wide
-  handler's `match` without a wildcard makes every new error a compile error
-  until it's handled.
+- **errors** (`handle_errors`): per object, then app-wide. An object's handler
+  returns `Ok({})` for what it handled and `Err(e)` for what it leaves to the
+  app's. `QApp.run` only compiles when no error is left over, so an error a slot
+  can return is a compile error until a handler handles it. The app-wide
+  handler's `match` without a wildcard keeps it so for every new error. An app
+  whose slots return no errors, or whose objects handle all of theirs, needs no
+  app-wide handler:
+
+  ```roc
+  qt_browser = QtObject.create(browser, "/database")
+      .with_slots(...)
+      .handle_errors(
+          |{ slots, .. }, err|
+              match err {
+                  QueryFailed(message) | WriteFailed(message) => Ok(slots.trigger!(ShowProblem(message)))
+              },
+      )
+
+  main = |{}| QApp.new({}).register(qt_browser.init(QtSingleton(initial))).load_qml("qml/Main.qml").run()
+  ```
+
+  A message QML sends that isn't one of the slots is a bug in the QML, not an
+  error of the app's: the platform logs `[Browser] bad message <the message>`
+  through the object's logger, and the state stays as it is. To do more, give
+  the object `.on_bad_message(|{ logger, slots, .. }, text| ...)`.
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.

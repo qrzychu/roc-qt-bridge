@@ -10,7 +10,7 @@ comes from.
 
 ## Where to look first
 
-1. [calculator](#calculator): the same QML in front of Roc and of C++, about 114 lines against 188.
+1. [calculator](#calculator): the same QML in front of Roc and of C++, about 108 lines against 188.
 2. [subscription](#subscription): rules as plain functions of the state, next to Qt's bindable
    properties.
 3. [data-grid](#data-grid): a table of 10,000 people, searched and sorted, from a `QtCache` and a
@@ -39,12 +39,12 @@ Read first:
   [cpp/calculator.cpp:56-99](../examples/qt-comparison/calculator/cpp/calculator.cpp#L56-L99).
 - [main.roc:72-134](../examples/qt-comparison/calculator/main.roc#L72-L134): `update`, one branch
   per button.
-- [main.roc:152-184](../examples/qt-comparison/calculator/main.roc#L152-L184): tests that press
+- [main.roc:146-178](../examples/qt-comparison/calculator/main.roc#L146-L178): tests that press
   keys and read the display.
 
 Shows: `with_public_props`, `with_slots`, a `Try` per operation, `expect` tests of the logic.
 
-Against C++: 114 lines of Roc against 188 of C++, of which 53 are the header
+Against C++: 108 lines of Roc against 188 of C++, of which 53 are the header
 ([README](../examples/qt-comparison/calculator/README.md)). The C++ is easy to read too; most of
 the difference is the declarations. In C++ the slots change the object, so the order of the
 statements matters; in Roc a slot returns a new state. The numbers are `Dec` in Roc and `double`
@@ -62,7 +62,7 @@ Read first:
 
 Shows: props computed from the state on every message, tags as props (`country`).
 
-Against C++: 55 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
+Against C++: 49 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
 C++ uses Qt's bindable properties, which find out by themselves what a rule depends on; Roc works
 every prop out again and compares the results, which doesn't matter for a price. Each C++ property
 is declared four times. The C++ QML compares with real enum values, ours with text, so a typo
@@ -83,7 +83,7 @@ Read first:
 
 Shows: a plain `List` of records as a list model; the host finds the rows that changed.
 
-Against C++: 54 lines against Qt's 104 of `contactmodel.h` and `.cpp`
+Against C++: 48 lines against Qt's 104 of `contactmodel.h` and `.cpp`
 ([README](../examples/qt-comparison/contactlist/README.md)). The C++ names every field in an enum,
 `data`, `roleNames`, `get`, `append` and `set`, and needs the right `beginInsertRows` for each
 change. C++ does better at sorting text (Roc 0.1.0 has no order for text, so the app compares
@@ -108,7 +108,7 @@ Read first: [main.roc:6-28](../examples/native-windows-apps-comparison/counter/m
 
 Shows: an object in three lines. In the original a button changes the count itself; here it sends
 a message (`Counter.increase()`) and Roc decides what it means
-([README](../examples/native-windows-apps-comparison/counter/README.md)). 39 lines of Roc, the
+([README](../examples/native-windows-apps-comparison/counter/README.md)). 33 lines of Roc, the
 original's test unchanged.
 
 ### http
@@ -127,7 +127,7 @@ Read first:
 Shows: `Http`, `Clipboard.write!`, signals. Against the original: there a request lives in a cell
 and changing the cell cancels it; here that is `Http.cancel!`
 ([README](../examples/native-windows-apps-comparison/http/README.md)). The tests run against a TLS
-server inside the test runner. 166 lines of Roc.
+server inside the test runner. 160 lines of Roc.
 
 ### tcp
 
@@ -145,7 +145,7 @@ Read first:
 
 Shows: `Tcp`, `QtList`. Against the original: there the connection is a task that can wait, which
 is shorter for a conversation with steps; here everything is a message and the state remembers how
-far it is ([README](../examples/native-windows-apps-comparison/tcp/README.md)). 371 lines of Roc.
+far it is ([README](../examples/native-windows-apps-comparison/tcp/README.md)). 365 lines of Roc.
 
 ### clipboard-history
 
@@ -178,7 +178,7 @@ Read first:
 
 Shows: `Files` (describe, list, read, hash, watch). Against the original: there a watcher on the
 selection asks for the digest, so nothing has to be stopped by hand; here `inspect!` stops and
-starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 403 lines
+starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 397 lines
 of Roc.
 
 ### database-browser
@@ -189,7 +189,7 @@ Read first:
 
 - [main.roc:65-95](../examples/native-windows-apps-comparison/database-browser/main.roc#L65-L95):
   a page read in the background, and the app's own queries.
-- [main.roc:129-191](../examples/native-windows-apps-comparison/database-browser/main.roc#L129-L191):
+- [main.roc:129-190](../examples/native-windows-apps-comparison/database-browser/main.roc#L129-L190):
   the slots, `QueryDone`, and errors of this object turned into a message.
 - [Browser.roc:5-22](../examples/native-windows-apps-comparison/database-browser/Browser.roc#L5-L22):
   parameters from text.
@@ -295,7 +295,7 @@ Read first:
 
 - [main.roc:356-376](../examples/native-windows-apps-comparison/media-player/main.roc#L356-L376):
   the object, with two computed props and the taskbar progress.
-- [main.roc:390-426](../examples/native-windows-apps-comparison/media-player/main.roc#L390-L426):
+- [main.roc:384-420](../examples/native-windows-apps-comparison/media-player/main.roc#L384-L420):
   tests of the queue and the seeking.
 
 Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, signals, and `RocQt.Audio`, a C++ QML module
@@ -348,7 +348,7 @@ that become bars.
 
 Shows: a list prop as a JS array (`Savings.paid.values`) for a C++ component, and a click on a bar
 as a message. Neither side knows about the other; they meet in QML
-([README](../examples/roc-and-cpp/README.md)). 62 lines of Roc. For C++ of your own,
+([README](../examples/roc-and-cpp/README.md)). 56 lines of Roc. For C++ of your own,
 `RocQt.Audio` in [host/audio](../host/audio) is the example.
 
 ## Lists and tables

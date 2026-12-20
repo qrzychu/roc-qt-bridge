@@ -12,7 +12,7 @@ behind the same QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 188 lines (header 53) | 56 |
-| Roc | 114 lines | 55 |
+| Roc | 108 lines | 55 |
 
 The two QML files differ in one `import`. Both versions pass `tests/calculator.scm`.
 

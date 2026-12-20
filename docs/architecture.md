@@ -51,7 +51,9 @@
 2. `Host::invoke` → `roc_qt_invoke(app, index, nodes)`.
 3. In Roc, `Entity.invoke!` parses the nodes into the slot union and runs the
    slot. Effects run here: SQLite, logging, `trigger!`, which is queued and
-   never re-enters Roc. The slot's error handlers run too.
+   never re-enters Roc. The slot's error handlers run too. A message that
+   doesn't parse never reaches the slot: the object's `on_bad_message!` gets
+   it as text (by default it logs `bad message <text>`), and the state stays.
 4. Roc re-projects the props and diffs them against the old props
    (`QtValue.changed_fields`). It returns the new app box, only the changed
    fields as `Field(index)` + value, and the signals as tags. Of a list it

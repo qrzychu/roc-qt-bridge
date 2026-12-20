@@ -11,7 +11,7 @@ and the same technique, bindable properties, behind QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 84 lines | 55 |
-| Roc | 55 lines | 54 |
+| Roc | 49 lines | 54 |
 
 Both versions pass `tests/subscription.scm`.
 

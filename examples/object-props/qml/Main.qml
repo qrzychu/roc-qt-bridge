@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.FluentWinUI3
 import QtQuick.Layouts
 
 // Shelf.books is a list of Book objects; Shelf.selected is one, or null.

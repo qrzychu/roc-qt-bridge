@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.FluentWinUI3
 
 // EXPERIMENT (owning-research): see main.roc.
 ApplicationWindow {

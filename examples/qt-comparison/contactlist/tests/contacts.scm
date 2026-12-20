@@ -67,6 +67,7 @@
   (steps
     (edit-file "main.roc" "{ items: list }" "{ items: list.map(|c| if c.fullName == \"Angel Hogan\" { { ..c, fullName: \"Angel Hogan!\" } } else { c }) }")
     (expect-visible (button "Angel Hogan!"))
+    (scroll-to (button "Stephanie Moss"))
     (hold (button "Stephanie Moss"))
     (click (button "Edit..."))
     (expect-text (text-field "Full Name") "Stephanie Moss")

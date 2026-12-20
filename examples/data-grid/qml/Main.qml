@@ -1,5 +1,5 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.FluentWinUI3
 import QtQuick.Layouts
 
 // People.rows is a view of a QtCache in Roc (main.roc): filtered and sorted

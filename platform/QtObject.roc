@@ -73,10 +73,10 @@ QtObject(state, props, msg, signal, err, left) := {
 }.{
 
 	## What the handlers get.
-	Context(state, msg, signal) : { state : state, logger : Logger, slots : Slots(msg, signal), id : U64 }
+	Context(state, msg, signal) : { state : state, logger : Logger, slots : Slots(msg, signal, [Send]), id : U64 }
 
 	## What `with_effects` gets: the state before and after the slot.
-	Effects(state, msg, signal) : { before : state, after : state, logger : Logger, slots : Slots(msg, signal), id : U64 }
+	Effects(state, msg, signal) : { before : state, after : state, logger : Logger, slots : Slots(msg, signal, [Send]), id : U64 }
 
 	## A write from QML into the state: the prop's name and the value QML wrote.
 	## The state comes back unchanged for a prop of another setter, or a value
@@ -433,7 +433,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	##
 	##     todos = QtObject.address(Todos)
 	##     qt_todos = QtObject.create(todos, "/todos")
-	##     todos.send!(ClearDone)
+	##     slots.send!(todos, ClearDone)
 	address : tag -> Slots.Address(msg, signal)
 		where [tag.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
@@ -445,7 +445,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	##
 	##     # in the handler of an object built with `.creates(qt_todo_item)`:
 	##     todo = slots.create!(qt_todo_item.new(new_todo("Docs")))
-	##     todo.address().send!(Toggle)
+	##     slots.send!(todo.address(), Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
 	kind : tag -> Slots.Kind(state, msg, signal)
@@ -517,11 +517,11 @@ QtObject(state, props, msg, signal, err, left) := {
 	## right; one that is gone ends. An object that goes sends nothing more.
 	##
 	## The messages are this object's slots (Roc checks them against its
-	## handler), queued like `address.send!(...)`. A hot reload keeps them: the
+	## handler), queued like `slots.send!(...)`. A hot reload keeps them: the
 	## platform works them out again from the restored states, as it does the
 	## props, and sends the current `Changed` again.
 	##
-	## The other way to talk is to send (`address.send!`), when the one that
+	## The other way to talk is to send (`slots.send!(address, msg)`), when the one that
 	## changes knows who to tell: many children and one parent.
 	with_subscriptions : QtObject(state, props, msg, signal, err, left), (state -> key), (key, Slots.Address(msg, signal) -> List(Slots.Subscription(msg))) -> QtObject(state, props, msg, signal, err, left)
 		where [key.is_eq : key, key -> Bool]
@@ -1068,8 +1068,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The first state, made by a function, for a state that holds objects. It
-	## gets the object's own `slots`, the same as its handler gets, so a helper
-	## that makes objects works here and in a slot:
+	## gets the object's own `slots`, of the same object as its handler gets but
+	## with `can = []`, so a helper that makes objects works here and in a slot:
 	##
 	##     qt_todos.init_with!(|slots| {
 	##         details = Slots.create!(slots, qt_details.new({ todo: None }))
@@ -1083,10 +1083,12 @@ QtObject(state, props, msg, signal, err, left) := {
 	## those in a new field are kept. A fresh state runs it again. The
 	## types-only run (`roc-qt types`) runs it too, and makes nothing.
 	##
-	## So it may only make objects (`slots.create!`, `slots.me()`): no messages
-	## (`send!`, `trigger!`) and no services, which would happen again on a hot
-	## reload. Services start in `init!`.
-	init_with! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), (Slots(msg, [Changed(props), ..signal]) => state) -> Registration(left)
+	## So it may only make objects (`slots.create!`, `slots.me()`). Messages would
+	## be sent again on a hot reload: `slots.send!` and `slots.trigger!` need
+	## `[Send]`, so Roc refuses them here. Services would start again too: they
+	## start in `init!` (not checked by the types; they are module functions).
+	## Start no services here.
+	init_with! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), (Slots(msg, [Changed(props), ..signal], []) => state) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init_with! = |builder, first!| {
 		object: builder.object,

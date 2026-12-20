@@ -3,12 +3,17 @@ import QtValue
 import Token
 
 ## What a handler gets as `ctx.slots`, to send messages to objects, its own
-## included. `msg` is this object's slot union. Messages are queued: each runs
-## after the handlers that are running now.
+## included, and to make objects. `msg` is this object's slot union. Messages
+## are queued: each runs after the handlers that are running now.
+##
+## `can` says what the context may do. A handler, `with_effects` and
+## `init!`'s `start!` get `[Send]`: they may send (`send!`, `trigger!`).
+## `init_with!` gets `[]`: it may only make objects, so a `send!` there is a
+## type error. `create!`, `me()` and `remove!` take any `can`.
 ##
 ## A message goes to an address, which says which messages it takes, so Roc
 ## checks every message against the slots of the object that gets it.
-Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
+Slots(_msg, _signal, _can) := { object : Str, path : List(QtValue.Node) }.{
 
 	## Where one object gets its messages (`QtObject.address`, `slots.me()`,
 	## `owned.address()`, or `at` for one object of a kind). `path` comes before
@@ -18,11 +23,6 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 	## a message, a prop, a `Dict` key or a `Set` (equal and hashed by the object
 	## and its id). A message to an object that is gone is dropped.
 	Address(to, _signal) := { object : Str, path : List(QtValue.Node), never : List(to) }.{
-		## Send it a message: `todo.send!(SetDone(Bool.True))`.
-		send! : Slots.Address(to, signal), to => {}
-			where [to.QtValue.Encodable([])]
-		send! = |address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
-
 		## The id of one of a kind; 0 for a single object.
 		id : Slots.Address(to, signal) -> U64
 		id = |address|
@@ -129,14 +129,22 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 
 	## This object's own address, to hand to another object, e.g. to an object it
 	## makes, which keeps it in its state to report to its owner.
-	me : Slots(msg, signal) -> Slots.Address(msg, signal)
+	me : Slots(msg, signal, can) -> Slots.Address(msg, signal)
 	me = |slots| { object: slots.object, path: slots.path, never: [] }
 
-	for_address : Slots.Address(msg, signal) -> Slots(msg, signal)
+	for_address : Slots.Address(msg, signal) -> Slots(msg, signal, can)
 	for_address = |address| { object: address.object, path: address.path }
 
+	## Send a message to an object: `slots.send!(todo, SetDone(Bool.True))`. Roc
+	## checks it against the slots of the object at `address`. Only a context
+	## that may send has this (`[Send]`, see `Slots`); to send to an object this
+	## one holds, use `owned.address()`.
+	send! : Slots(msg, signal, [Send]), Slots.Address(to, to_signal), to => {}
+		where [to.QtValue.Encodable([])]
+	send! = |_, address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
+
 	## Queue another call of one of this object's own slots: `slots.trigger!(Save)`.
-	trigger! : Slots(msg, signal), msg => {}
+	trigger! : Slots(msg, signal, [Send]), msg => {}
 		where [msg.QtValue.Encodable([])]
 	trigger! = |slots, message| Host.post!(slots.object, slots.path.concat(QtValue.encode(message)))
 
@@ -281,7 +289,7 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 	##
 	## The message is `Create`, the id (an `Int` node whose text is the address
 	## of the object that made it, see `text_of`) and the state.
-	create! : Slots(msg, my_signal), Slots.New(state, to, signal) => Slots.Owned(to, signal)
+	create! : Slots(msg, my_signal, can), Slots.New(state, to, signal) => Slots.Owned(to, signal)
 		where [state.QtValue.Encodable([StrongHandle])]
 	create! =|slots, new| {
 		id = Host.token_stat!(20)
@@ -293,7 +301,7 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 
 	## Remove an object now, whoever still holds it: the handles left are then
 	## addresses of nothing.
-	remove! : Slots(msg, my_signal), Slots.Kind(state, to, signal), U64 => {}
+	remove! : Slots(msg, my_signal, can), Slots.Kind(state, to, signal), U64 => {}
 	remove! = |_, kind, id| Host.post!(kind.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
 
 	## `Counter` encodes as `[Tag "Counter" 0]`; its name is the Qt name.

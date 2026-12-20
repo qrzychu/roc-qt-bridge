@@ -47,7 +47,8 @@ Keys, in the app's window:
    `build/roc.types.json`. The signals, row types and the shape of an empty group come from there, so an object without
    types is an error (see "Editor support" in the [README](../README.md#editor-support)).
 3. `Host::reload` takes a **snapshot** of every object with the old code: its state, not its public props, encoded with
-   the `QtValue` codecs, and copies it out of Roc's memory.
+   the `QtValue` codecs, and copies it out of Roc's memory. A strong handle (`Slots.Owned`) in a state goes along: the
+   host keeps the object while its token is only in the copy, and the new build gets a new token for the same id.
 4. The messages that wait in the host's queue (`Host::keep`) are copied too, because their texts can be literals inside
    the old DLL. Then the old code frees its own app (`drop`) and the new code starts (`init`).
 5. The new code **restores** all the snapshots, or none:

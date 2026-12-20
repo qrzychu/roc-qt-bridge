@@ -518,20 +518,29 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **sound**: Qt Multimedia plays, from QML. `import RocQt.Audio` adds what it has only for C++:
   `Listener`, the samples of what is playing, and `Synth`, a tone. It is a DLL of its own
   (`host/audio`), so only apps that import it need Qt Multimedia. See `.../media-player`.
-- **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
-  made from that address, and Roc checks that it has the slot. `slots.trigger!`
-  sends to the object itself. Messages are queued.
+- **messages between objects**: `todos.send!(Remove(3))` sends to the object at that
+  address, and Roc checks that it has the slot. `slots.trigger!` sends to the object
+  itself. Messages are queued.
 - **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
   `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
-  `slots.create!(qt_todo_item.new(state))`, which returns a `Slots.Owned`: the object
-  lives as long as that value, or a copy of it, is kept somewhere (best in a `QtList`
-  or `QtCache` row). The platform picks the object's id. The object whose handler
-  makes them says so on its builder, `.creates(qt_todo_item)`: that is how the
-  platform knows the kind before any of its objects exist and after a hot reload.
-  `owned.address(todo_items)` and `todo_items.at(id)` are addresses of one, and
-  `slots.remove!(todo_items, id)` removes one at once. Each is a QObject: in QML,
-  `TodoItem` is their type and `TodoItemModel` a list model of all. See
-  `examples/todos` and `examples/owning-test`.
+  `slots.create!(qt_todo_item.new(state))`. The platform picks the object's id. The
+  object whose handler makes them says so on its builder, `.creates(qt_todo_item)`:
+  that is how the platform knows the kind before any of its objects exist and after a
+  hot reload. `slots.remove!(todo_items, id)` removes one at once. Each is a QObject:
+  in QML, `TodoItem` is their type and `TodoItemModel` a list model of all. See
+  `examples/todos`, `examples/owner-test` and `examples/owning-test`.
+- **strong and weak handles**: `create!` returns a `Slots.Owned(msg)`, the strong
+  handle. The object lives as long as that value, or a copy of it, is kept in the
+  state of the object that made it (best in a `QtList` or `QtCache` row). It can't go
+  into a message, a signal or a prop: that does not compile (the type error names
+  `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
+  can't keep each other alive. Everything else uses a `Slots.Address(msg)`, the weak
+  handle: `owned.address()`, `todo_items.at(id)`, `QtObject.address(Todos)`, or
+  `slots.me()` for the object's own. An address keeps nothing alive; put it in
+  states, messages, props (QML sees `TodoItem#1000000`), or use it as a `Dict` key or
+  in a `Set` (equal by object and id). Give a child its owner's address, and children
+  each other's addresses: when the owner drops the strong handles, they all go. A
+  message to an object that is gone is dropped.
 - **errors** (`handle_errors`): per object, then app-wide. The app-wide
   handler's `match` without a wildcard makes every new error a compile error
   until it's handled.

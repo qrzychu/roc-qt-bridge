@@ -327,7 +327,7 @@ A gallery of Fluent 2 controls with one theme, backdrop and density, and a comma
 Read first:
 
 - [main.roc:76-119](../examples/native-windows-apps-comparison/fluent/main.roc#L76-L119): commands
-  that go to other objects with `slots.send!`.
+  that go to other objects with `address.send!`.
 - [main.roc:266-285](../examples/native-windows-apps-comparison/fluent/main.roc#L266-L285): a pure
   change, then the effects: a toast and `WindowFrame.set!`.
 - [Forms.roc:104-121](../examples/native-windows-apps-comparison/fluent/Forms.roc#L104-L121): a
@@ -402,6 +402,6 @@ Read first:
   entries, and one object sending to many.
 - [main.roc:146-169](../examples/todos/main.roc#L146-L169): `create_many`, one object per todo.
 
-Shows: writable props, `create_many`, `slots.send!`. Measured: editing one of 10,000 todos took
+Shows: writable props, `create_many`, `address.send!`. Measured: editing one of 10,000 todos took
 247 µs, against 3.5 µs in C++ written for the measurement
 ([performance.md](performance.md#with-a-plain-list)).

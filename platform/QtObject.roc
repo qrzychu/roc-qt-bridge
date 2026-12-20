@@ -13,7 +13,8 @@ import Slots
 ##
 ## - `state`  : the model; from the handler and the value given to `init`
 ## - `props`  : what QML sees; `Whole(state)`, the whole state, unless
-##              `with_public_props` or a `with_*` that adds props is used.
+##              `with_public_props` or a `with_*` that adds props is used;
+##              `(AllFields(state), more)` after `with_more_props`.
 ##              `(props, more)` after `with_computed`, `(props, Writable(fields))`
 ##              after `with_setters_for`
 ## - `msg`    : the object's slots, one tag per slot carrying its message

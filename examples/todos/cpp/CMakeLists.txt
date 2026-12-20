@@ -7,6 +7,11 @@ set(CMAKE_CXX_STANDARD 20)
 find_package(Qt6 6.8 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql)
 qt_standard_project_setup(REQUIRES 6.8)
 
+# Next to the programs, so they find Qt's plugins and QML modules without
+# environment variables (only Qt's bin folder on PATH, for its DLLs).
+file(WRITE "${CMAKE_BINARY_DIR}/qt.conf"
+    "[Paths]\nPrefix = ${QT6_INSTALL_PREFIX}\nPlugins = ${QT6_INSTALL_PLUGINS}\nQmlImports = ${QT6_INSTALL_QML}\n")
+
 set(HOST "${CMAKE_CURRENT_SOURCE_DIR}/../../../host/src")
 set(COMPARISON "${CMAKE_CURRENT_SOURCE_DIR}/../../qt-comparison")
 

@@ -393,7 +393,8 @@ struct Builder
     QString object; // Todos
 };
 
-QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder> &builders, QStringList &problems)
+QJsonArray readDocs(const QDir &docs, const QString &module, const QStringList &appModules, const QList<Builder> &builders,
+                    QStringList &problems)
 {
     static const auto dotAll = QRegularExpression::DotMatchesEverythingOption;
     static const QRegularExpression entry(
@@ -410,6 +411,19 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         const QRegularExpressionMatch match = typeModule.match(readText(docs.filePath(dir + "/index.html")));
         if (dir != module && match.hasMatch())
             declare(declarations, match.captured(1).trimmed(), plainText(match.captured(2)));
+    }
+    // The types inside the app's own modules (`TodoItem.Msg`), which `roc docs`
+    // prints without the module's name. Where two modules have the same name,
+    // the first one, by file name, is taken; main.roc's own come after and win.
+    for (const QString &other : appModules) {
+        const QString html = readText(docs.filePath(other + "/index.html"));
+        for (auto it = entry.globalMatch(html); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            const QRegularExpressionMatch codeMatch = code.match(match.captured(3));
+            const QString name = match.captured(2).mid(other.size() + 1);
+            if (match.captured(1) == "type" && codeMatch.hasMatch() && !declarations.contains(name))
+                declare(declarations, name, plainText(codeMatch.captured(1)));
+        }
     }
 
     QHash<QString, QString> values;
@@ -463,27 +477,69 @@ ProbedTypes probeTypes(const QString &mainRoc)
 {
     const QFileInfo main(mainRoc);
     const QString source = readText(mainRoc);
+
+    // main.roc, then the app's modules beside it (`Todos.roc`), which may have
+    // builders too: `qt = QtObject.create_many(TodoItem, ...)` inside `TodoItem := [].{ ... }`.
+    struct File
+    {
+        QString module; // "" for main.roc
+        QString text;
+    };
+    QList<File> files{{{}, source}};
+    QStringList appModules;
+    static const QRegularExpression header("^\\s*(app|platform|package)\\s*\\[");
+    for (const QFileInfo &file : main.absoluteDir().entryInfoList({"*.roc"}, QDir::Files, QDir::Name)) {
+        if (file == main || file.fileName().startsWith(ProbeFilePrefix))
+            continue;
+        const QString text = readText(file.absoluteFilePath());
+        if (!header.match(text).hasMatch()) {
+            files.append({file.completeBaseName(), text});
+            appModules.append(file.completeBaseName());
+        }
+    }
+
     static const auto multiline = QRegularExpression::MultilineOption;
     static const QRegularExpression address(
-        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.(?:address|kind)\\(\\s*([A-Z][A-Za-z0-9_]*)", multiline);
-    static const QRegularExpression create(
-        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.create(?:_many)?\\(\\s*([a-z_][A-Za-z0-9_]*)", multiline);
+        "^\\s*([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.address\\(\\s*([A-Z][A-Za-z0-9_]*)", multiline);
+    // The target: a tag (`TodoItem`), `QtObject.address(Todos)`, or a name
+    // given an address (`todos`, `Types.todos`).
+    static const QRegularExpression create("^\\s*([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.create(?:_many)?\\(\\s*"
+                                           "(?:QtObject\\.address\\(\\s*)?([A-Za-z_][A-Za-z0-9_.]*)",
+                                           multiline);
     QHash<QString, QString> tagOf; // todos -> Todos
-    for (auto it = address.globalMatch(source); it.hasNext();) {
-        const QRegularExpressionMatch match = it.next();
-        tagOf.insert(match.captured(1), match.captured(2));
-    }
+    for (const File &file : files)
+        for (auto it = address.globalMatch(file.text); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            tagOf.insert(match.captured(1), match.captured(2));
+        }
     QList<Builder> builders;
     QString probeSource = source + '\n';
-    for (auto it = create.globalMatch(source); it.hasNext();) {
-        const QRegularExpressionMatch match = it.next();
-        if (!tagOf.contains(match.captured(2)))
-            continue;
-        builders.append({match.captured(1), tagOf.value(match.captured(2))});
-        probeSource += QString("\n%1%2 = %2\n").arg(ProbeFilePrefix, match.captured(1));
+    for (const File &file : files) {
+        bool imported = false;
+        for (auto it = create.globalMatch(file.text); it.hasNext();) {
+            const QRegularExpressionMatch match = it.next();
+            const QString target = match.captured(2);
+            const QString object = target[0].isUpper() && !target.contains('.') ? target
+                                                                                : tagOf.value(target.section('.', -1));
+            if (object.isEmpty())
+                continue;
+            if (file.module.isEmpty()) {
+                builders.append({match.captured(1), object});
+                probeSource += QString("\n%1%2 = %2\n").arg(ProbeFilePrefix, match.captured(1));
+                continue;
+            }
+            // `TodoItem.qt`, from a module that main.roc may not import.
+            if (!imported)
+                probeSource += "\nimport " + file.module + '\n';
+            imported = true;
+            const QString alias = "module_" + file.module.toLower() + '_' + match.captured(1);
+            builders.append({alias, object});
+            probeSource += QString("\n%1%2 = %3.%4\n").arg(ProbeFilePrefix, alias, file.module, match.captured(1));
+        }
     }
     if (builders.isEmpty())
-        return {{}, "found no objects made with QtObject.address and QtObject.create in " + main.fileName()};
+        return {{}, "found no objects made with QtObject.create or QtObject.create_many in " + main.fileName() +
+                        " or the modules beside it"};
 
     const QString module = ProbeFilePrefix + main.completeBaseName();
     QFile probe(main.absoluteDir().filePath(module + ".roc"));
@@ -502,7 +558,7 @@ ProbedTypes probeTypes(const QString &mainRoc)
         return {{}, "roc docs failed: " + (finished ? QString::fromUtf8(docs.readAll()) : docs.errorString())};
     try {
         QStringList problems;
-        const QJsonArray objects = readDocs(QDir(out.path()), module, builders, problems);
+        const QJsonArray objects = readDocs(QDir(out.path()), module, appModules, builders, problems);
         problems.removeDuplicates();
         return {QJsonDocument(QJsonObject{{"objects", objects}}).toJson(), {}, problems,
                 source.contains("# roc-qt: handles in a List on purpose")};

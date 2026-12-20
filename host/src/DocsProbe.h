@@ -7,8 +7,11 @@
 // relative, and takes the aliases' types from the HTML that `roc docs` writes.
 //
 // The limits of that: it depends on the HTML of this version of Roc, and only
-// finds objects written as `name = QtObject.create(address, ...)`, with
-// `address = QtObject.address(Tag)`, at the top level of main.roc.
+// finds objects written as `name = QtObject.create(address, ...)` (with
+// `address = QtObject.address(Tag)`, or inline) or
+// `name = QtObject.create_many(Tag, ...)`, in main.roc or in a module beside it
+// (`qt = ...` inside `TodoItem := [].{ ... }` in TodoItem.roc: the alias is
+// then `TodoItem.qt`, and the probe imports the module).
 #pragma once
 
 #include <QByteArray>

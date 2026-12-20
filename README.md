@@ -40,6 +40,7 @@ rows that changed, and of a group of objects only the one that changed. See
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
+| `examples/pin-lock` | A state with an opaque type (`::`) in it: the PIN and the rules for it live in `Lock.roc`, out of reach of the rest of the app and of QML |
 | `examples/prop-mistakes` | Two mistakes in the props that stop an app at start, and the UI test that expects their messages |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
@@ -393,7 +394,8 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,
-  `parser_for : _` and `is_eq : _`.
+  `parser_for : _` and `is_eq : _`. Use `::` (opaque) to hide the fields from
+  other modules; `:=` leaves them open. See `examples/pin-lock`.
 - **props** (`with_public_props`): what QML sees. Without it, and without anything
   below that adds props, this is the state itself. Fields become properties,
   typed by their first value:

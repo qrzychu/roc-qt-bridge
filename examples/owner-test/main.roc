@@ -21,16 +21,16 @@ partners = QtObject.kind(Partner)
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, pokes: item.pokes })
 	.with_slots(
-		|{ state, id, .. }, slot|
+		|{ state, id, slots, .. }, slot|
 			match slot {
 				# The item tells its owner, whoever that is.
 				Poke => {
-					state.owner.send!(Poked(id))
+					slots.send!(state.owner, Poked(id))
 					Ok(({ ..state, pokes: state.pokes + 1 }, []))
 				}
 				PokePartner => {
 					match state.partner {
-						Partner(partner) => partner.send!(Poke)
+						Partner(partner) => slots.send!(partner, Poke)
 						NoPartner => {}
 					}
 					Ok((state, []))
@@ -46,10 +46,10 @@ qt_partner = QtObject.create_many(partners, "/partner")
 	# holds itself.
 	.with_public_props(|partner| { owner: partner.owner })
 	.with_slots(
-		|{ state, id, .. }, slot|
+		|{ state, id, slots, .. }, slot|
 			match slot {
 				Poke => {
-					state.owner.send!(Poked(id))
+					slots.send!(state.owner, Poked(id))
 					Ok((state, []))
 				}
 			},
@@ -80,12 +80,12 @@ qt_board = QtObject.create(board, "/board")
 				AddPair => {
 					item = slots.create!(new_item(slots, "paired"))
 					partner = slots.create!(qt_partner.new({ owner: slots.me(), item: item.address() }))
-					item.address().send!(Meet(partner.address()))
+					slots.send!(item.address(), Meet(partner.address()))
 					Ok(({ ..state, pairs: state.pairs.append({ item: item, partner: partner }) }, []))
 				}
 				PokeFirst => {
 					match state.rows.get(0) {
-						Ok(row) => row.item.address().send!(Poke)
+						Ok(row) => slots.send!(row.item.address(), Poke)
 						Err(_) => {}
 					}
 					Ok((state, []))
@@ -93,7 +93,7 @@ qt_board = QtObject.create(board, "/board")
 				# The item pokes its partner, which reports to the board.
 				PokeFirstPartner => {
 					match state.pairs.get(0) {
-						Ok(pair) => pair.item.address().send!(PokePartner)
+						Ok(pair) => slots.send!(pair.item.address(), PokePartner)
 						Err(_) => {}
 					}
 					Ok((state, []))

@@ -101,7 +101,7 @@ qt_board = QtObject.create(board, "/board")
 			# The address of the lamp in row `at`.
 			send_to! = |at, message|
 				match state.rows.get(at) {
-					Ok(row) => row.lamp.address().send!(message)
+					Ok(row) => slots.send!(row.lamp.address(), message)
 					Err(_) => {}
 				}
 			next =
@@ -114,7 +114,7 @@ qt_board = QtObject.create(board, "/board")
 					RemoveFirst => { ..state, rows: state.rows.remove(0) }
 					Watch(at) => {
 						match state.rows.get(at) {
-							Ok(row) => watcher.send!(Watch(row.lamp.address()))
+							Ok(row) => slots.send!(watcher, Watch(row.lamp.address()))
 							Err(_) => {}
 						}
 						state

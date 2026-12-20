@@ -124,7 +124,7 @@ qt_todos = QtObject.create(todos, "/todos")
 					}
 					# One object talking to many.
 					MarkAllDone => {
-						state.entries.items().for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
+						state.entries.items().for_each!(|entry| slots.send!(todo_items.at(entry.id), SetDone(Bool.True)))
 						state
 					}
 					# Roc 0.1.0 doesn't narrow `other => update(state, other)` to the tags left,
@@ -165,19 +165,19 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 		|{ state, id, slots, .. }, slot|
 			match slot {
 				SetDone(done) => {
-					todos.send!(Changed({ id, done }))
+					slots.send!(todos, Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
 				SetDescription(description) => Ok(({ ..state, description }, []))
 				ToggleDetails => {
-					state.details.send!(if state.showing { Close } else { Show(slots.me()) })
+					slots.send!(state.details, if state.showing { Close } else { Show(slots.me()) })
 					Ok((state, []))
 				}
 				Shown(showing) => Ok(({ ..state, showing }, []))
 				# The list decides: it removes the entry, and then this object. The
 				# details hear that it went.
 				Delete => {
-					todos.send!(Remove(id))
+					slots.send!(todos, Remove(id))
 					Ok((state, []))
 				}
 			},

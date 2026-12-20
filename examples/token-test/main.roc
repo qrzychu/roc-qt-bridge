@@ -99,7 +99,7 @@ qt_lab = QtObject.create(lab, "/lab")
 				Give =>
 					match state.items.first() {
 						Ok(item) => {
-							shelf.send!(Keep(item.token))
+							slots.send!(shelf, Keep(item.token))
 							Ok(({ ..state, items: state.items.drop_if(|other| other.token == item.token) }, []))
 						}
 						Err(_) => Ok((state, []))
@@ -109,7 +109,7 @@ qt_lab = QtObject.create(lab, "/lab")
 				Show =>
 					match state.items.first() {
 						Ok(item) => {
-							shelf.send!(Look(item.token))
+							slots.send!(shelf, Look(item.token))
 							Ok(({ ..state, items: state.items.drop_if(|other| other.token == item.token) }, []))
 						}
 						Err(_) => Ok((state, []))

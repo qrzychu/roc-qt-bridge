@@ -74,7 +74,7 @@ qt_gallery = QtObject.create(gallery, "/gallery")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot| {
+		|{ state, slots, .. }, slot| {
 			next = match slot {
 				SetPage(page) => { ..state, page }
 				SetQuery(query) => { ..state, query }
@@ -87,20 +87,20 @@ qt_gallery = QtObject.create(gallery, "/gallery")
 					match Str.split_first(key, ":") {
 						Ok({ before: "page", after: page }) => { ..done, page }
 						Ok({ before: "mode", after: mode }) => {
-							look.send!(SetMode(mode))
+							slots.send!(look, SetMode(mode))
 							done
 						}
 						Ok({ before: "density", after: density }) => {
-							look.send!(SetDensity(density))
+							slots.send!(look, SetDensity(density))
 							done
 						}
 						Ok({ before: "theme", after: theme }) => {
-							look.send!(SetTheme(theme))
+							slots.send!(look, SetTheme(theme))
 							done
 						}
 						Ok({ before: "open", after: "inspector" }) => { ..done, inspector: !state.inspector }
 						Ok({ before: "open", .. }) => {
-							overlays.send!(OpenDialog)
+							slots.send!(overlays, OpenDialog)
 							{ ..done, page: "status-overlays" }
 						}
 						_ => state
@@ -112,7 +112,7 @@ qt_gallery = QtObject.create(gallery, "/gallery")
 				# Undo is the only button a toast has so far.
 				DismissUndo => { ..state, toasts: Catalog.dismiss_actions(state.toasts) }
 				PressToastButton(id) => {
-					look.send!(UndoTheme)
+					slots.send!(look, UndoTheme)
 					{ ..state, toasts: Catalog.dismiss(state.toasts, id) }
 				}
 			}
@@ -267,16 +267,16 @@ qt_look = QtObject.create(look, "/look")
 	)
 	.with_update(change_look)
 	.with_effects(
-		|{ before, after, .. }, slot| {
+		|{ before, after, slots, .. }, slot| {
 			match slot {
 				ApplyTheme(theme) => {
-					gallery.send!(DismissUndo)
+					slots.send!(gallery, DismissUndo)
 					if theme != before.choice.theme {
-						gallery.send!(ShowToast({ title: "${Theme.find(theme).label} applied", message: "The theme was ${Theme.find(before.choice.theme).label}.", severity: "success", action: "Undo" }))
+						slots.send!(gallery, ShowToast({ title: "${Theme.find(theme).label} applied", message: "The theme was ${Theme.find(before.choice.theme).label}.", severity: "success", action: "Undo" }))
 					}
 				}
 				# Another theme was chosen: too late to undo.
-				SetTheme(_) | Revert | Reset => gallery.send!(DismissUndo)
+				SetTheme(_) | Revert | Reset => slots.send!(gallery, DismissUndo)
 				_ => {}
 			}
 			if slot == WindowReady or frame_of(after) != frame_of(before) {
@@ -455,9 +455,9 @@ qt_basics = QtObject.create(basics, "/basics")
 	)
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
 	.with_slots(
-		|{ state, .. }, slot| {
+		|{ state, slots, .. }, slot| {
 			if slot == Next and state.wizard.step == last_step {
-				gallery.send!(toast("Workspace provisioned", "Created ${state.wizard.project.text.trim()}.", "success"))
+				slots.send!(gallery, toast("Workspace provisioned", "Created ${state.wizard.project.text.trim()}.", "success"))
 			}
 			Ok((change_basics(state, slot), []))
 		},
@@ -874,13 +874,13 @@ qt_overlays = QtObject.create(overlays, "/overlays")
 	.with_update(change_overlays)
 	.with_effects(
 		# What the others are told.
-		|_, slot|
+		|{ slots, .. }, slot|
 			match slot {
-				PushSuccess => gallery.send!(toast("Tokens synchronized", "Applied Fluent 2 tokens across surfaces.", "success"))
-				TriggerAlert => gallery.send!(toast("Contrast violation", "Override contrast dropped below 4.5:1.", "critical"))
-				ApplyDialog => gallery.send!(toast("Preset applied", "Updated active Fluent 2 preset.", "success"))
-				ChooseTheme(theme) => look.send!(ApplyTheme(theme))
-				ChooseMode(mode) => look.send!(SetMode(mode))
+				PushSuccess => slots.send!(gallery, toast("Tokens synchronized", "Applied Fluent 2 tokens across surfaces.", "success"))
+				TriggerAlert => slots.send!(gallery, toast("Contrast violation", "Override contrast dropped below 4.5:1.", "critical"))
+				ApplyDialog => slots.send!(gallery, toast("Preset applied", "Updated active Fluent 2 preset.", "success"))
+				ChooseTheme(theme) => slots.send!(look, ApplyTheme(theme))
+				ChooseMode(mode) => slots.send!(look, SetMode(mode))
 				_ => {}
 			},
 	)

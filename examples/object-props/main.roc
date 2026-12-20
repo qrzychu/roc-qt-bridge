@@ -36,9 +36,9 @@ qt_book = QtObject.create_many(books, "/book")
 	)
 	# Effects next to the update, for an object of a kind too. Not after a write.
 	.with_effects(
-		|_, slot| {
+		|{ slots, .. }, slot| {
 			if slot == Toggle {
-				shelf.send!(Toggled)
+				slots.send!(shelf, Toggled)
 			}
 		},
 	)

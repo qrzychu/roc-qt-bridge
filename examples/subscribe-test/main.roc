@@ -24,18 +24,18 @@ qt_item = QtObject.create_many(items, "/item")
 		|{ state, slots, .. }, slot|
 			match slot {
 				Toggle => {
-					state.owner.send!(Done(slots.me(), !state.done))
+					slots.send!(state.owner, Done(slots.me(), !state.done))
 					Ok(({ ..state, done: !state.done }, []))
 				}
 				Rename(title) => {
 					if title != state.title and title != "quiet" {
-						state.owner.send!(Renamed(slots.me(), title))
+						slots.send!(state.owner, Renamed(slots.me(), title))
 					}
 					Ok(({ ..state, title }, []))
 				}
 				Bump => Ok(({ ..state, count: state.count + 1 }, []))
 				Delete => {
-					state.owner.send!(Remove(slots.me()))
+					slots.send!(state.owner, Remove(slots.me()))
 					Ok((state, []))
 				}
 				Ping => Ok((state, []))
@@ -55,10 +55,10 @@ Row : { item : Slots.Owned(ItemMsg, ItemSignal) }
 short : Slots.Address(ItemMsg, ItemSignal) -> Str
 short = |address| (address.id() % 1000000).to_str()
 
-send_first! : QtList(Row), ItemMsg => {}
-send_first! = |rows, message|
+send_first! : Slots(msg, signal, [Send]), QtList(Row), ItemMsg => {}
+send_first! = |slots, rows, message|
 	match rows.get(0) {
-		Ok(row) => row.item.address().send!(message)
+		Ok(row) => slots.send!(row.item.address(), message)
 		Err(_) => {}
 	}
 
@@ -79,23 +79,23 @@ qt_board = QtObject.create(board, "/board")
 						{ ..state, rows: state.rows.append({ item: made }) }
 					}
 					ToggleFirst => {
-						send_first!(state.rows, Toggle)
+						send_first!(slots, state.rows, Toggle)
 						state
 					}
 					RenameFirst(title) => {
-						send_first!(state.rows, Rename(title))
+						send_first!(slots, state.rows, Rename(title))
 						state
 					}
 					BumpFirst => {
-						send_first!(state.rows, Bump)
+						send_first!(slots, state.rows, Bump)
 						state
 					}
 					PingFirst => {
-						send_first!(state.rows, Ping)
+						send_first!(slots, state.rows, Ping)
 						state
 					}
 					DeleteFirst => {
-						send_first!(state.rows, Delete)
+						send_first!(slots, state.rows, Delete)
 						state
 					}
 					# The board lets go of the item, and keeps its address: an
@@ -109,7 +109,7 @@ qt_board = QtObject.create(board, "/board")
 					# nothing, and nothing comes back.
 					ToggleDropped => {
 						match state.dropped {
-							Dropped(item) => item.send!(Toggle)
+							Dropped(item) => slots.send!(item, Toggle)
 							NoneDropped => {}
 						}
 						state

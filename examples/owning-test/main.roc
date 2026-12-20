@@ -49,15 +49,15 @@ rename = |row| { ..row, title: "${row.title}!" }
 # A new item, and the row that owns it.
 new_row! = |slots, title| { title, item: slots.create!(qt_item.new({ title, pokes: 0.U64 })) }
 
-poke! = |row| row.item.address().send!(Poke)
+poke! = |slots, row| slots.send!(row.item.address(), Poke)
 
 qt_item = QtObject.create_many(items, "/item")
 	.with_slots(
-		|{ state, id, .. }, slot|
+		|{ state, id, slots, .. }, slot|
 			match slot {
 				# The item tells the board, as a todo tells its list that it is done.
 				Poke => {
-					board.send!(Poked(id))
+					slots.send!(board, Poked(id))
 					Ok(({ ..state, pokes: state.pokes + 1 }, []))
 				}
 			},
@@ -84,7 +84,7 @@ qt_board = QtObject.create(board, "/board")
 				InsertLeftFront => Ok(({ ..state, left: state.left.prepend(new_row!(slots, "front")), made: state.made + 1 }, []))
 				PokeLeftFirst => {
 					match state.left.get(0) {
-						Ok(row) => poke!(row)
+						Ok(row) => poke!(slots, row)
 						Err(_) => {}
 					}
 					Ok((state, []))
@@ -93,7 +93,7 @@ qt_board = QtObject.create(board, "/board")
 				# The message to the item waits while its row goes: it must not come.
 				PokeAndRemoveLeftFirst => {
 					match state.left.get(0) {
-						Ok(row) => poke!(row)
+						Ok(row) => poke!(slots, row)
 						Err(_) => {}
 					}
 					Ok(({ ..state, left: state.left.remove(0) }, []))
@@ -135,7 +135,7 @@ qt_board = QtObject.create(board, "/board")
 				CachePokeAndRemoveFirst =>
 					match state.cache.rows().first() {
 						Ok(row) => {
-							poke!(row)
+							poke!(slots, row)
 							Ok(({ ..state, cache: state.cache.remove(row.item.id()) }, []))
 						}
 						Err(_) => Ok((state, []))

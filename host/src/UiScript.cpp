@@ -570,6 +570,28 @@ void clickAt(QQuickWindow *window, QPointF at)
 
 } // namespace
 
+// Whether a test has an `edit-file` step.
+static bool edits(const Spec &spec)
+{
+    return spec.head() == "edit-file" || std::any_of(spec.items.cbegin(), spec.items.cend(), [](const Spec &item) { return edits(item); });
+}
+
+// The dev host's `--build` command, run to the end.
+static void rebuild(const QStringList &arguments)
+{
+    const qsizetype at = arguments.indexOf("--build");
+    if (at < 0 || at + 1 >= arguments.size())
+        return;
+    QStringList command = QProcess::splitCommand(arguments[at + 1]);
+    if (command.isEmpty())
+        return;
+    QProcess build;
+    build.setProcessChannelMode(QProcess::MergedChannels);
+    build.start(command.takeFirst(), command);
+    if (!build.waitForFinished(-1) || (build.exitCode() != 0 && build.exitCode() != 2))
+        print("  couldn't build the app again after the test: " + QString::fromLocal8Bit(build.readAll()).trimmed());
+}
+
 int UiScript::runAll(const QString &path, const QStringList &arguments)
 {
     QStringList files;
@@ -640,6 +662,10 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
                 if (!skip && (!ok || line.startsWith("    (") || line.contains("Error")))
                     print("  " + line.trimmed());
             }
+            // The test edited the app and put it back: the next one must not start
+            // from the build of the edited files.
+            if (edits(tests[i]))
+                rebuild(arguments);
         }
     }
     print(QString("ui-test: %1 passed, %2 failed").arg(passed).arg(failed));

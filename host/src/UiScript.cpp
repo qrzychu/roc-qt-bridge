@@ -13,6 +13,8 @@
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMimeData>
@@ -20,6 +22,9 @@
 #include <QNetworkProxy>
 #include <QProcess>
 #include <QPointingDevice>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSslCertificate>
@@ -266,6 +271,30 @@ void collect(QQuickItem *item, QList<Control> &out)
             out.append({partRole(item, accessible->role()), name, {}, false, item->isEnabled(), item});
     for (QQuickItem *child : item->childItems())
         collect(child, out);
+}
+
+// The warnings since the test started, for `expect-log`; they go on to the
+// handler there was before as well.
+QStringList &loggedWarnings()
+{
+    static QStringList all;
+    return all;
+}
+
+QtMessageHandler &earlierHandler()
+{
+    static QtMessageHandler handler = nullptr;
+    return handler;
+}
+
+void recordMessage(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtWarningMsg || type == QtCriticalMsg)
+        loggedWarnings().append(message);
+    if (earlierHandler())
+        earlierHandler()(type, context, message);
+    else
+        fprintf(stderr, "%s\n", qPrintable(message));
 }
 
 QQuickWindow *appWindow()
@@ -659,6 +688,7 @@ bool UiScript::start()
         return false;
     }
     uidialogs::install();
+    earlierHandler() = qInstallMessageHandler(recordMessage);
     // Closing the last window would end the app and skip the steps after it.
     QGuiApplication::setQuitOnLastWindowClosed(false);
     connect(qApp, &QGuiApplication::lastWindowClosed, this, [this] { m_closed = true; });
@@ -781,6 +811,26 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
         if (m_copies != argument(1).text.toInt())
             return QString("the app copied %1 times").arg(m_copies);
         return text == argument(2).text ? QString() : "the clipboard has \"" + text + '"';
+    }
+
+    if (verb == "send") {
+        QQuickWindow *window = appWindow();
+        QQmlContext *context = window ? QQmlEngine::contextForObject(window) : nullptr;
+        if (!context)
+            return "no window to send from";
+        QStringList arguments;
+        for (const Spec &part : step.items.mid(2))
+            arguments.append(QString::fromUtf8(QJsonDocument(QJsonArray{part.text}).toJson(QJsonDocument::Compact)).mid(1).chopped(1));
+        QQmlExpression call(context, window, argument(1).text + ".send(" + arguments.join(", ") + ")");
+        call.evaluate();
+        return call.hasError() ? call.error().toString() : QString();
+    }
+    if (verb == "expect-log") {
+        retry = true;
+        const QStringList &all = loggedWarnings();
+        return std::any_of(all.begin(), all.end(), [&](const QString &line) { return line.contains(argument(1).text); })
+                   ? QString()
+                   : "no warning has \"" + argument(1).text + "\"; there are: " + (all.isEmpty() ? "none" : all.join(" | "));
     }
 
     if (verb == "watch-allocations") {

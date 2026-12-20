@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QSet>
 #include <QStringList>
 #include <QTemporaryDir>
 
@@ -210,6 +211,13 @@ QHash<QString, QString> &kindBySlots()
     return kinds;
 }
 
+// The type declarations read from the app's other modules (see `readDocs`).
+QSet<QString> &moduleTypes()
+{
+    static QSet<QString> names;
+    return names;
+}
+
 QJsonArray membersToJson(const Type &tags, const Declarations &declarations, int depth)
 {
     QJsonArray out;
@@ -248,7 +256,10 @@ QJsonObject toJson(const Type &type, const Declarations &declarations, const QSt
         const auto declared = declarations.constFind(type.name);
         if (declared == declarations.constEnd())
             return other;
-        return toJson(*declared, declarations, type.name.section('.', -1), depth + 1);
+        // A record from another module keeps no name, as when it wasn't read:
+        // QML's row types are then named after the prop, as before.
+        const QString declaredName = moduleTypes().contains(type.name) ? QString() : type.name.section('.', -1);
+        return toJson(*declared, declarations, declaredName, depth + 1);
     }
     case Type::Record: {
         QJsonArray fields;
@@ -415,14 +426,17 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QStringList &
     // The types inside the app's own modules (`TodoItem.Msg`), which `roc docs`
     // prints without the module's name. Where two modules have the same name,
     // the first one, by file name, is taken; main.roc's own come after and win.
+    moduleTypes().clear();
     for (const QString &other : appModules) {
         const QString html = readText(docs.filePath(other + "/index.html"));
         for (auto it = entry.globalMatch(html); it.hasNext();) {
             const QRegularExpressionMatch match = it.next();
             const QRegularExpressionMatch codeMatch = code.match(match.captured(3));
             const QString name = match.captured(2).mid(other.size() + 1);
-            if (match.captured(1) == "type" && codeMatch.hasMatch() && !declarations.contains(name))
+            if (match.captured(1) == "type" && codeMatch.hasMatch() && !declarations.contains(name)) {
                 declare(declarations, name, plainText(codeMatch.captured(1)));
+                moduleTypes().insert(name);
+            }
         }
     }
 
@@ -435,8 +449,10 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QStringList &
             continue;
         const QString name = match.captured(2).mid(module.size() + 1);
         const QString text = plainText(codeMatch.captured(1));
-        if (match.captured(1) == "type")
+        if (match.captured(1) == "type") {
             declare(declarations, name, text);
+            moduleTypes().remove(name);
+        }
         else
             values.insert(name, text.mid(text.indexOf(':') + 1).trimmed());
     }

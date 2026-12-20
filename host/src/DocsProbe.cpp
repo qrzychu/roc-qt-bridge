@@ -337,7 +337,7 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         if (text.isEmpty())
             throw std::runtime_error("no type for " + builder.name.toStdString());
         const Type type = Parser(text).parse();
-        if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 5)
+        if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 6)
             throw std::runtime_error("unexpected type for " + builder.name.toStdString());
         QJsonArray propList;
         int part = 0;

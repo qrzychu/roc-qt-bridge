@@ -350,12 +350,6 @@ main = |{}|
 		.register(qt_region_map.init(QtSingleton(initial_map)))
 		.register(qt_report.init(QtSingleton(initial_report)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 # A drag with Shift marks samples, and zooms to them when it ends.

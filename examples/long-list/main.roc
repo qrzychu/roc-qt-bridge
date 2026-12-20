@@ -126,7 +126,6 @@ main = |{}|
 				match err {
 					Failed => logger.log_error!("a slot failed, as it was asked to")
 					OutOfBounds => logger.log_error!("no such row")
-					BadMessage(text) => logger.log_error!("bad message ${text}")
 				},
 		)
 		.run()

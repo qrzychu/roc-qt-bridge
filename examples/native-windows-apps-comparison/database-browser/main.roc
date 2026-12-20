@@ -186,7 +186,6 @@ qt_browser = QtObject.create(browser, "/database")
 		|{ slots, .. }, err|
 			match err {
 				QueryFailed(message) | WriteFailed(message) => Ok(slots.trigger!(ShowProblem(message)))
-				other => Err(other)
 			},
 	)
 
@@ -194,13 +193,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_browser.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
-				},
-		)
 		.run()
 
 expect file_name("file:///C:/data/sample.db") == "sample.db"

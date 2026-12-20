@@ -186,12 +186,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_clips.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 copied = |content| { content, html: Bool.False, own: Bool.False, source: "notepad.exe" }

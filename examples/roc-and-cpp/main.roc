@@ -70,12 +70,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_savings.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 # Without interest, the savings are what was paid.

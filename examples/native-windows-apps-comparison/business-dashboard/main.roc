@@ -253,12 +253,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_quarter.init(QtSingleton(start(Harbourline.default_seed))))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 # Closing a week keeps the policy, drops the purchase, and picks the week that closed.

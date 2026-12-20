@@ -170,12 +170,6 @@ main = |{}|
 			),
 		)
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ object, message, logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("${object} ${message}: bad message ${text}")
-				},
-		)
 		.run()
 
 expect {

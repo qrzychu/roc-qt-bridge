@@ -160,12 +160,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_client.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect badge_tone(Status(200)) == "good"

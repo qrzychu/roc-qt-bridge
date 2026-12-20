@@ -18,8 +18,12 @@ import Slots
 ##              (`[Update([Inc, Dec]), Save]`); from the `match` in `with_slots`
 ## - `signal` : every signal the handler emits, and `NoSignals`, which is never
 ##              sent: it gives the type a tag when there are no signals
-## - `err`    : every error the handler returns, plus `BadMessage`
-QtObject(state, props, msg, signal, err) := {
+## - `err`    : every error the handler returns. A message QML sends that isn't
+##              one of `msg` is not one of them: the platform logs it (see
+##              `on_bad_message`)
+## - `left`   : the errors `handle_errors` leaves for the app's handler; `err`
+##              without one
+QtObject(state, props, msg, signal, err, left) := {
 	object : Str,
 	uri : Str,
 	public : state -> props,
@@ -28,10 +32,18 @@ QtObject(state, props, msg, signal, err) := {
 	parts : List(state -> Part(state)),
 	write_specs : List(Entity.WriteSpec),
 
-	# An error comes with the state the object keeps.
-	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), (state, err)),
-	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
+	# An error, and a message that isn't one of `msg`, come with the state the
+	# object keeps.
+	run! : Context(state, msg), List(QtValue.Node) => Ran(state, signal, err),
+	on_error! : Context(state, msg), err => Try({}, left),
+	on_bad_message! : Context(state, msg), Str => {},
 }.{
+
+	## What the handlers get.
+	Context(state, msg) : { state : state, logger : Logger, slots : Slots(msg), id : U64 }
+
+	## What came of one message.
+	Ran(state, signal, err) : [Done(state, List(signal)), Failed(state, err), Bad(state, Str)]
 
 	## Some of the props, for one state.
 	Part(state) := {
@@ -286,26 +298,27 @@ QtObject(state, props, msg, signal, err) := {
 		where [tag.QtValue.Encodable([])]
 	group = |tag| { object: Slots.tag_name(tag) }
 
-	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], err, err)
 	create = |target, uri| QtObject.named(target.object, uri)
 
-	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], err, err)
 	create_many = |target, uri| QtObject.named(target.object, uri)
 
-	named : Str, Str -> QtObject(state, state, msg, signal, [BadMessage(Str), ..err])
+	named : Str, Str -> QtObject(state, state, msg, signal, err, err)
 	named = |object, uri| {
 		object,
 		uri,
 		public: |state| state,
 		parts: [],
 		write_specs: [],
-		run!: |ctx, message| Err((ctx.state, BadMessage(QtValue.render(message)))),
+		run!: |ctx, message| Bad(ctx.state, QtValue.render(message)),
 		on_error!: |_, e| Err(e),
+		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
 	}
 
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
-	with_public_props : QtObject(state, _old, msg, signal, err), (state -> props) -> QtObject(state, props, msg, signal, err)
+	with_public_props : QtObject(state, _old, msg, signal, err, left), (state -> props) -> QtObject(state, props, msg, signal, err, left)
 	with_public_props = |builder, project| {
 		object: builder.object,
 		uri: builder.uri,
@@ -314,6 +327,7 @@ QtObject(state, props, msg, signal, err) := {
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
+		on_bad_message!: builder.on_bad_message!,
 	}
 
 	## More props, for what takes long to work out or is a long list. They are only
@@ -329,7 +343,7 @@ QtObject(state, props, msg, signal, err) := {
 	## must be covered by the key, or the props go stale; nothing checks that, so
 	## prefer the key. Use it after `with_public_props`, and more than once if
 	## parts change separately.
-	with_computed : QtObject(state, props, msg, signal, err), (state -> key), (state, key -> more) -> QtObject(state, (props, more), msg, signal, err)
+	with_computed : QtObject(state, props, msg, signal, err, left), (state -> key), (state, key -> more) -> QtObject(state, (props, more), msg, signal, err, left)
 		where [props.QtValue.Encodable([]), key.is_eq : key, key -> Bool, more.QtValue.Encodable([])]
 	with_computed = |builder, key_of, compute| {
 		object: builder.object,
@@ -339,6 +353,7 @@ QtObject(state, props, msg, signal, err) := {
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
+		on_bad_message!: builder.on_bad_message!,
 	}
 
 	## A list prop of which only the rows that changed are encoded and sent:
@@ -354,7 +369,7 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	## It gets only the rows that changed, so it must not sort, filter or count
 	## them, and has to return this one list. Use it after `with_public_props`.
-	with_rows : QtObject(state, props, msg, signal, err), (state -> List(row)), (List(row) -> more) -> QtObject(state, (props, more), msg, signal, err)
+	with_rows : QtObject(state, props, msg, signal, err, left), (state -> List(row)), (List(row) -> more) -> QtObject(state, (props, more), msg, signal, err, left)
 		where [props.QtValue.Encodable([]), row.is_eq : row, row -> Bool, more.QtValue.Encodable([])]
 	with_rows = |builder, list_of, wrap| {
 		object: builder.object,
@@ -364,6 +379,7 @@ QtObject(state, props, msg, signal, err) := {
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
+		on_bad_message!: builder.on_bad_message!,
 	}
 
 	## A table that QML shows filtered and sorted, from a `QtCache` in the state,
@@ -383,7 +399,7 @@ QtObject(state, props, msg, signal, err) := {
 	## rows are filtered and sorted again first.
 	##
 	## Use it after `with_public_props`, and more than once for several views.
-	with_view : QtObject(state, props, msg, signal, err), QtView(state, key, row, out, on), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err)
+	with_view : QtObject(state, props, msg, signal, err, left), QtView(state, key, row, out, on), (List(out), QtCache.Info -> more) -> QtObject(state, (props, more), msg, signal, err, left)
 		where [props.QtValue.Encodable([]), on.is_eq : on, on -> Bool, out.QtValue.Encodable([]), more.QtValue.Encodable([])]
 	with_view = |builder, defined, wrap| {
 		object: builder.object,
@@ -397,6 +413,7 @@ QtObject(state, props, msg, signal, err) := {
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
+		on_bad_message!: builder.on_bad_message!,
 	}
 
 	## Let QML assign public props through slots with names of their own. Usually
@@ -411,7 +428,7 @@ QtObject(state, props, msg, signal, err) := {
 	## (trim, clamp) or reject it by leaving the state alone. When the prop
 	## then differs from what QML wrote, the host emits `<prop>Changed()`
 	## anyway, so bindings like `text: Todos.draft` show Roc's value.
-	with_writable : QtObject(state, props, msg, signal, err), List((Str, msg)) -> QtObject(state, props, msg, signal, err)
+	with_writable : QtObject(state, props, msg, signal, err, left), List((Str, msg)) -> QtObject(state, props, msg, signal, err, left)
 		where [msg.QtValue.Encodable([])]
 	with_writable = |builder, pairs| {
 		..builder,
@@ -427,10 +444,10 @@ QtObject(state, props, msg, signal, err) := {
 	## All slots in one handler, Elm-style: `|ctx, slot| match slot { ... }`.
 	## The `match` defines the slot union, each tag's payload is that slot's
 	## message, and it returns `Ok((new_state, signals))` or `Err(error)`.
-	## A message QML sends that doesn't parse into `msg` is `BadMessage(text)`,
-	## with the message rendered as JSON-like text.
+	## A message QML sends that doesn't parse into `msg` never gets to the
+	## handler: the platform logs it (see `on_bad_message`).
 	with_slots :
-		QtObject(state, props, msg, signal, [BadMessage(Str), ..err]), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, msg => Try((state, List(signal)), [BadMessage(Str), ..err])) -> QtObject(state, props, msg, signal, [BadMessage(Str), ..err])
+		QtObject(state, props, msg, signal, err, left), (Context(state, msg), msg => Try((state, List(signal)), err)) -> QtObject(state, props, msg, signal, err, left)
 			where [msg.QtValue.Parseable]
 	with_slots = |builder, handler| {
 		run! = |ctx, nodes| {
@@ -442,11 +459,11 @@ QtObject(state, props, msg, signal, err) := {
 					# it for that means the handler changes a copy of what it changes.
 					before = ctx.state
 					match handler(ctx, message) {
-						Ok(done) => Ok(done)
-						Err(e) => Err((before, e))
+						Ok((state, signals)) => Done(state, signals)
+						Err(e) => Failed(before, e)
 					}
 				}
-				Err(_) => Err((ctx.state, BadMessage(QtValue.render(nodes))))
+				Err(_) => Bad(ctx.state, QtValue.render(nodes))
 			}
 		}
 
@@ -454,39 +471,61 @@ QtObject(state, props, msg, signal, err) := {
 	}
 
 	## Runs when the handler returns `Err`. Return `Err(e)` for errors you don't
-	## handle; the app's `QApp.handle_errors` gets them.
+	## handle; the app's `QApp.handle_errors` gets them. When it returns `Err`
+	## for none, the app needs no handler for this object.
 	handle_errors :
-		QtObject(state, props, msg, signal, err), ({ state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err)) -> QtObject(state, props, msg, signal, err)
-	handle_errors = |builder, handler| { ..builder, on_error!: handler }
+		QtObject(state, props, msg, signal, err, _left), (Context(state, msg), err => Try({}, left)) -> QtObject(state, props, msg, signal, err, left)
+	handle_errors = |builder, handler| {
+		object: builder.object,
+		uri: builder.uri,
+		public: builder.public,
+		parts: builder.parts,
+		write_specs: builder.write_specs,
+		run!: builder.run!,
+		on_error!: handler,
+		on_bad_message!: builder.on_bad_message!,
+	}
+
+	## What to do with a message QML sends that isn't one of the slots, instead
+	## of logging `bad message <text>` (`text` is the message as JSON-like
+	## text). Such a message is always a bug in the QML, so the default is
+	## usually right. The state stays as it is:
+	##
+	##     .on_bad_message(|{ logger, slots, .. }, text| {
+	##         logger.log_error!("bad message ${text}")
+	##         slots.trigger!(ShowProblem("Something went wrong"))
+	##     })
+	on_bad_message : QtObject(state, props, msg, signal, err, left), (Context(state, msg), Str => {}) -> QtObject(state, props, msg, signal, err, left)
+	on_bad_message = |builder, handler| { ..builder, on_bad_message!: handler }
 
 	## The state must derive `encoder_for` and `parser_for`: records and tag
 	## unions do; a nominal type opts in with `encoder_for : _` and
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
-	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
+	init : QtObject(state, props, msg, signal, err, left), [QtSingleton(state)] -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	## The objects a group (`create_many`) starts with, maybe none: QML knows the
 	## type of its objects from the app's types.
-	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
+	init_many : QtObject(state, props, msg, signal, err, left), List({ id : U64, state : state }) -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init_many = |builder, initial| QtObject.registration_many(builder, initial)
 
-	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
+	makers : QtObject(state, props, msg, signal, err, left) -> List(state -> Part(state))
 		where [props.QtValue.Encodable([])]
 	makers = |builder| if builder.parts.is_empty() { [|state| Part.public(builder.public, state)] } else { builder.parts }
 
-	parts_of : QtObject(state, props, msg, signal, err), state -> List(Part(state))
+	parts_of : QtObject(state, props, msg, signal, err, left), state -> List(Part(state))
 		where [props.QtValue.Encodable([])]
 	parts_of = |builder, state| builder.makers().map(|make| make(state))
 
-	registration : QtObject(state, props, msg, signal, err), state -> Registration(err)
+	registration : QtObject(state, props, msg, signal, err, left), state -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
 
 	## `parts`: the props of `state`.
-	registered : QtObject(state, props, msg, signal, err), state, List(Part(state)) -> Registration(err)
+	registered : QtObject(state, props, msg, signal, err, left), state, List(Part(state)) -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registered = |builder, state, parts| {
 		object: builder.object,
@@ -513,7 +552,7 @@ QtObject(state, props, msg, signal, err) := {
 	}
 
 	## Run the handlers of one object for one message.
-	call! : QtObject(state, props, msg, signal, err), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(err) }
+	call! : QtObject(state, props, msg, signal, err, left), Slots.Address(msg), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(left) }
 		where [signal.QtValue.Encodable([])]
 	call! = |builder, target, id, state, message| {
 		# The state goes to the handler and is not named here again: what the
@@ -521,12 +560,16 @@ QtObject(state, props, msg, signal, err) := {
 		logger = Logger.for_object(builder.object)
 		slots = Slots.for_address(target)
 		match (builder.run!)({ state, id, logger, slots }, message) {
-			Ok((new_state, signals)) => {
+			Done(new_state, signals) => {
 				state: new_state,
 				signals: signals.fold([], |nodes, signal| QtValue.encode_into(nodes, signal)),
 				unhandled: [],
 			}
-			Err((kept, e)) =>
+			Bad(kept, text) => {
+				(builder.on_bad_message!)({ state: kept, id, logger, slots }, text)
+				{ state: kept, signals: [], unhandled: [] }
+			}
+			Failed(kept, e) =>
 				match (builder.on_error!)({ state: kept, id, logger, slots }, e) {
 					Ok({}) => { state: kept, signals: [], unhandled: [] }
 					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
@@ -542,7 +585,7 @@ QtObject(state, props, msg, signal, err) := {
 	##   as for a single object; `Created`, its id and its props; or `Removed`
 	##   and its id
 	## - the signals of a call come after the id of the object that sent them
-	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
+	registration_many : QtObject(state, props, msg, signal, err, left), List({ id : U64, state : state }) -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registration_many = |builder, members|
 		QtObject.registered_many(builder, members.map(|{ id, state }| { id, live: Live({ state, parts: builder.parts_of(state) }) }))
@@ -552,7 +595,7 @@ QtObject(state, props, msg, signal, err) := {
 	## only change a copy of it.
 	Member(state) : { id : U64, live : [Live({ state : state, parts : List(Part(state)) }), Away] }
 
-	registered_many : QtObject(state, props, msg, signal, err), List(Member(state)) -> Registration(err)
+	registered_many : QtObject(state, props, msg, signal, err, left), List(Member(state)) -> Registration(left)
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	registered_many = |builder, members| {
 		object: builder.object,

@@ -366,12 +366,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_inspector.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(message) => logger.log_error!("bad message ${message}")
-				},
-		)
 		.run()
 
 file_named = |name| { name, path: name, size: 1.U64, url: "file:///${name}" }

@@ -65,12 +65,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_contacts.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 names = |list| list.map(|c| c.fullName)

@@ -759,7 +759,6 @@ qt_collections = QtObject.create(collections, "/collections")
 		|{ slots, .. }, err|
 			match err {
 				WriteFailed(problem) => Ok(slots.trigger!(ExportFailed(problem)))
-				other => Err(other)
 			},
 	)
 
@@ -1049,13 +1048,6 @@ main = |{}|
 		.register(qt_overlays.init(QtSingleton(overlays_start)))
 		.register(qt_graphics.init(QtSingleton(graphics_start)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ object, message, logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("${object} ${message}: bad message ${text}")
-					_ => {}
-				},
-		)
 		.run()
 
 # Revert goes back to what was saved, not to the defaults.

@@ -530,12 +530,6 @@ app_template = |platform_file|
 	\\	QApp.new({})
 	\\		.register(qt_counter.init(QtSingleton(initial)))
 	\\		.load_qml("qml/Main.qml")
-	\\		.handle_errors(
-	\\			|{ object, message, logger, .. }, err|
-	\\				match err {
-	\\					BadMessage(text) => logger.log_error!("%{object} %{message}: bad message %{text}")
-	\\				},
-	\\		)
 	\\		.run()
 	\\
 		.replace_each("PLATFORM", platform_file)

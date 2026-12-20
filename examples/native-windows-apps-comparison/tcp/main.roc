@@ -362,12 +362,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_wire.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect form_target({ host: " example.com ", port: "443", local: Bool.False }) == Ok({ host: "example.com", port: 443, security: Tls })

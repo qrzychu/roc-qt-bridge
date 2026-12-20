@@ -141,12 +141,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_calculator.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 ## Press keys on a new calculator and read the display.

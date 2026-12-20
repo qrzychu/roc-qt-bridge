@@ -379,12 +379,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_aurora.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 after = |model, slots| slots.fold(model, |now, slot| update(now, slot).0)

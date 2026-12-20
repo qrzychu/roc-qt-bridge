@@ -31,12 +31,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_counter.init(QtSingleton({ count: 0.I64 })))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect update(1, Increase) == 2

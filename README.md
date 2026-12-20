@@ -521,11 +521,17 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **messages between objects**: `slots.send!(todos, Remove(3))` sends to the object
   made from that address, and Roc checks that it has the slot. `slots.trigger!`
   sends to the object itself. Messages are queued.
-- **many objects of a kind**: `todo_items = QtObject.group(TodoItem)` with
-  `QtObject.create_many(todo_items, ...)`. Objects come and go with
-  `slots.create!(todo_items, 3, state)` and `slots.remove!(todo_items, 3)`, and
-  `todo_items.at(3)` is the address of one. Each is a QObject: in QML, `TodoItem`
-  is their type and `TodoItemModel` a list model of all. See `examples/todos`.
+- **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
+  `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
+  `slots.create!(qt_todo_item.new(state))`, which returns a `Slots.Owned`: the object
+  lives as long as that value, or a copy of it, is kept somewhere (best in a `QtList`
+  or `QtCache` row). The platform picks the object's id. The object whose handler
+  makes them says so on its builder, `.creates(qt_todo_item)`: that is how the
+  platform knows the kind before any of its objects exist and after a hot reload.
+  `owned.address(todo_items)` and `todo_items.at(id)` are addresses of one, and
+  `slots.remove!(todo_items, id)` removes one at once. Each is a QObject: in QML,
+  `TodoItem` is their type and `TodoItemModel` a list model of all. See
+  `examples/todos` and `examples/owning-test`.
 - **errors** (`handle_errors`): per object, then app-wide. The app-wide
   handler's `match` without a wildcard makes every new error a compile error
   until it's handled.

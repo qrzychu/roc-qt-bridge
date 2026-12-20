@@ -5,7 +5,7 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocGroup       the objects of a `create_many` group, as a list model
+   RocGroup       the objects of a kind (`create_many`), as a list model
    TypeInfo,      the app's Roc types (build/roc.types.json): slot methods, signals, row
    RowType        types, the shape of an empty group; DocsProbe reads them with `roc docs`
    RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved,
@@ -28,7 +28,8 @@
 
 ## Startup
 
-1. `roc_qt_init` runs the app's `main`, which builds the `QApp`. It returns a
+1. `roc_qt_init` runs the app's `main`, which builds the `QApp`: the objects it registers, then the
+   kinds of objects they make (`.creates`), without objects. It returns a
    box with the entities and the QML path.
 2. `roc_qt_describe` lists each object's name, URI, whether it is a group, its initial props
    (as nodes) and its writable props.
@@ -56,7 +57,7 @@
    (`QtValue.changed_fields`). It returns the new app box, only the changed
    fields as `Field(index)` + value, and the signals as tags. Of a list it
    returns only the rows that changed, as splices: "from row 7 on, 1 row goes
-   and these 2 come". Of a group (`create_many`) it returns only the object
+   and these 2 come". Of a kind (`create_many`) it returns only the object
    that changed, was created or was removed.
 5. The host stores each changed value. The rows of a list go to its model,
    which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just

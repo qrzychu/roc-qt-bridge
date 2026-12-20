@@ -54,7 +54,8 @@ Keys, in the app's window:
    - **State kept:** every object parses. Any change that keeps the data shape keeps the state: behaviour, values,
      props, QML, signals, and fields added with a default.
    - **New fields:** if some do not parse, the host adds the fields that only the new code has, with the values of the
-     fresh object (an object of a group takes them from the fresh one with the same id, or else from the first), and
+     fresh object (an object of a kind takes them from the fresh one with the same id, or else from the first; a kind
+     starts without objects, so a new field in the state of a kind can't get a value this way), and
      tries once more. This only goes for fields of the state itself, not for records in it.
    - **Fresh state:** if it still fails, *every* object starts again from the new `init`, and services that need state
      are stopped. The log says `FRESH STATE (an object's state doesn't parse into its new state type)`.

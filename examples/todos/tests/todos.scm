@@ -50,8 +50,11 @@
     (click (checkbox "Hot reload"))
     (click (button "details of Hot reload"))
     (fill (text-area "details text") "kept")
-    (edit-file "main.roc" "done: Bool.False }\n\n# `id`" "done: Bool.False, stars: 3.U64 }\n\n# `id`")
-    (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + \": \" + row.modelData.stars + \" stars\" }")
+    ; A field the list's state didn't have: it takes its first value. (A new field
+    ; in the state of a kind of objects can't: a kind has no first state.)
+    (edit-file "main.roc" "draft: \"\", started: Bool.False }" "draft: \"\", started: Bool.False, stars: 3.U64 }")
+    (edit-file "main.roc" "can_add: can_add(model)," "can_add: can_add(model), stars: model.stars,")
+    (edit-file "qml/TodoRow.qml" "Item { Layout.fillWidth: true }" "Label { text: row.modelData.title + \": \" + Todos.stars + \" stars\" }")
     ; Only the new code has stars. A fresh app has none of the rest.
     (expect-visible (text "Hot reload: 3 stars"))
     (expect-checked (checkbox "Hot reload (done)"))

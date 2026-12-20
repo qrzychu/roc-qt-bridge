@@ -11,20 +11,21 @@ import pf.QApp
 # integer and not a decimal.
 
 # Where the objects get their messages. There is one `Todos`, and any number of
-# `TodoItem`s: `todo_items.at(3)` is the address of number 3. Roc checks every
+# `TodoItem`s: `todo_items.at(id)` is the address of one. Roc checks every
 # message against the slots of the object it goes to.
 todos = QtObject.address(Todos)
 
-todo_items = QtObject.group(TodoItem)
+todo_items = QtObject.kind(TodoItem)
 
 # max_title : U64
 max_title = 40
 
 ## What `Todos` knows about each todo. The rest, like its details, is the
-## todo's own business.
-# Entry : { id : U64, title : Str, done : Bool }
+## todo's own business. `item` keeps the todo's object: when the entry goes,
+## the object goes too. `id` is the object's.
+# Entry : { id : U64, item : Slots.Owned, title : Str, done : Bool }
 
-# TodosModel : { entries : List(Entry), next_id : U64, draft : Str }
+# TodosModel : { entries : List(Entry), draft : Str, started : Bool }
 
 ## Why the draft can't be added yet; "" when it can.
 # draft_error : TodosModel -> Str
@@ -43,16 +44,18 @@ draft_error = |model| {
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
 # initial : TodosModel
-initial = {
-	entries: [
-		{ id: 1.U64, title: "Write the Qt platform", done: Bool.True },
-		{ id: 2, title: "Hot reload", done: Bool.False },
-	],
-	next_id: 3.U64,
-	draft: "",
-}
+initial = { entries: [], draft: "", started: Bool.False }
 
-## The slots of `Todos`: each tag here is a method in QML (`Todos.add()`).
+## The todos there are at the start, made by `Start`.
+# first_items : List(ItemModel)
+first_items = [
+	{ ..new_item("Write the Qt platform"), details: "C++ host, Roc platform, QML", done: Bool.True },
+	new_item("Hot reload"),
+]
+
+## The slots of `Todos` that only change its state: each tag here is a method
+## in QML (`Todos.clearDone()`). The others make objects or talk to them, in
+## the handler below.
 # update : TodosModel, _ -> TodosModel
 update = |model, slot|
 	match slot {
@@ -62,18 +65,11 @@ update = |model, slot|
 		SetDraft(text) => if text.to_utf8().len() > max_title {
 			model
 		} else { ..model, draft: text }
-		Add =>
-			if can_add(model) {
-				{
-					entries: model.entries.append({ id: model.next_id, title: model.draft.trim(), done: Bool.False }),
-					next_id: model.next_id + 1,
-					draft: "",
-				}
-			} else {
-				model
-			}
 		Remove(id) => { ..model, entries: model.entries.drop_if(|entry| entry.id == id) }
 		ClearDone => { ..model, entries: model.entries.drop_if(|entry| entry.done) }
+		# Made in the handler.
+		Start => model
+		Add => model
 		# The todos answer these with `Changed`, so the model waits for that.
 		MarkAllDone => model
 		Opened(_) => model
@@ -90,12 +86,8 @@ update = |model, slot|
 		}
 	}
 
-## The todos in the first model that are not in the second.
-# missing_from : TodosModel, TodosModel -> List(Entry)
-missing_from = |model, other|
-	model.entries.drop_if(|entry| other.entries.any(|o| o.id == entry.id))
-
 qt_todos = QtObject.create(todos, "/todos")
+	.creates(qt_todo_item)
 	.with_public_props(
 		|model| {
 			remaining: model.entries.count_if(|entry| !entry.done),
@@ -106,19 +98,37 @@ qt_todos = QtObject.create(todos, "/todos")
 	)
 	.with_slots(
 		|{ state, slots, .. }, slot| {
-			next = update(state, slot)
-
-			# The objects follow the list: one is made for each new entry, and
-			# deleted with its entry.
-			(next |> missing_from(state)).for_each!(|entry| slots.create!(todo_items, entry.id, new_item(entry.title)))
-			(state |> missing_from(next)).for_each!(|entry| slots.remove!(todo_items, entry.id))
-
-			# One object talking to many.
-			match slot {
-				MarkAllDone => next.entries.for_each!(|entry| slots.send!(todo_items.at(entry.id), SetDone(Bool.True)))
-				Opened(id) => next.entries.drop_if(|entry| entry.id == id).for_each!(|entry| slots.send!(todo_items.at(entry.id), CloseDetails))
-				_ => {}
+			# A new todo is an object, and its entry keeps it.
+			add! = |model, item| {
+				made = slots.create!(qt_todo_item.new(item))
+				{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
 			}
+
+			next =
+				match slot {
+					# QML asks for this when it has loaded, again after a hot reload.
+					Start =>
+						if state.started {
+							state
+						} else {
+							var $model = { ..state, started: Bool.True }
+							for item in first_items {
+								$model = add!($model, item)
+							}
+							$model
+						}
+					Add => if can_add(state) { add!({ ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
+					# One object talking to many.
+					MarkAllDone => {
+						state.entries.for_each!(|entry| slots.send!(todo_items.at(entry.id), SetDone(Bool.True)))
+						state
+					}
+					Opened(id) => {
+						state.entries.drop_if(|entry| entry.id == id).for_each!(|entry| slots.send!(todo_items.at(entry.id), CloseDetails))
+						state
+					}
+					_ => update(state, slot)
+				}
 
 			Ok((next, []))
 		},
@@ -130,7 +140,7 @@ qt_todos = QtObject.create(todos, "/todos")
 # new_item : Str -> ItemModel
 new_item = |title| { title, details: "", open: Bool.False, done: Bool.False }
 
-# `id` is the number this todo has in the group. `details` is writable through
+# `id` is the number the platform gave this todo. `details` is writable through
 # `EditDetails`: a slot called `SetDetails` would be found by its name, like
 # `SetDone` is; any other name has to be mapped with `with_writable`.
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
@@ -161,14 +171,6 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 main = |{}|
 	QApp.new({})
 		.register(qt_todos.init(QtSingleton(initial)))
-		.register(
-			qt_todo_item.init_many(
-				[
-					{ id: 1, state: { ..new_item("Write the Qt platform"), details: "C++ host, Roc platform, QML", done: Bool.True } },
-					{ id: 2, state: new_item("Hot reload") },
-				],
-			),
-		)
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ object, message, logger, .. }, err|
@@ -178,39 +180,41 @@ main = |{}|
 		)
 		.run()
 
-expect {
-	model = initial |> update(SetDraft(" Docs ")) |> update(Add) |> update(Changed({ id: 2, done: Bool.True }))
-	model.entries.map(|entry| (entry.id, entry.done)) == [(1, Bool.True), (2, Bool.True), (3, Bool.False)]
+# A model with two todos, as `Start` makes them. `item` holds nothing here.
+test_model = {
+	entries: [
+		{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
+		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
+	],
+	draft: "",
+	started: Bool.True,
 }
 
 expect {
-	model = initial |> update(ClearDone)
+	model = test_model |> update(SetDraft(" Docs ")) |> update(Changed({ id: 2, done: Bool.True }))
+	model.entries.map(|entry| (entry.id, entry.done)) == [(1, Bool.True), (2, Bool.True)] and can_add(model)
+}
+
+expect {
+	model = test_model |> update(ClearDone)
 	model.entries.map(|entry| entry.id) == [2]
 }
 
-expect (initial |> update(Add)) == initial
-
 expect {
-	model = initial |> update(SetDraft("Docs")) |> update(Add)
-	model.draft == ""
+	model = test_model |> update(Remove(1))
+	model.entries.map(|entry| entry.id) == [2]
 }
+
+expect !can_add(test_model)
 
 # A duplicate can't be added, and says why.
 expect {
-	model = initial |> update(SetDraft("Hot reload"))
-	draft_error(model) == "Already on the list" and (model |> update(Add)).entries == model.entries
+	model = test_model |> update(SetDraft("Hot reload"))
+	draft_error(model) == "Already on the list" and !can_add(model)
 }
 
 # Too long: rejected, the draft stays as it was.
 expect {
-	model = initial |> update(SetDraft("ok")) |> update(SetDraft(Str.repeat("x", 41)))
+	model = test_model |> update(SetDraft("ok")) |> update(SetDraft(Str.repeat("x", 41)))
 	model.draft == "ok"
-}
-
-# Which objects to make and to delete.
-expect {
-	model = initial |> update(SetDraft("Docs")) |> update(Add) |> update(Remove(1))
-	made = model |> missing_from(initial)
-	deleted = initial |> missing_from(model)
-	made.map(|entry| entry.title) == ["Docs"] and deleted.map(|entry| entry.id) == [1]
 }

@@ -7,7 +7,7 @@ todo is split between two objects:
 
 | | `Todos`: an entry per todo | `TodoItem`: an object per todo |
 | --- | --- | --- |
-| Knows | `id`, `title`, `done` | `title`, `details`, `open`, `done` |
+| Knows | `id`, `title`, `done`, and `item`, which keeps the object | `title`, `details`, `open`, `done` |
 | For | the count, finding duplicates, "Clear done" | its own row |
 
 Objects can't read each other's state; they send messages. So the list keeps what it needs about
@@ -16,6 +16,10 @@ every todo, and a todo that is ticked tells the list:
 ```roc
 slots.send!(todos, Changed({ id, done }))
 ```
+
+The list makes each todo with `slots.create!(qt_todo_item.new(...))` and keeps what that returns in
+the entry: when the entry goes, so does the object. The first two todos are made by `Start`, which
+QML calls when the window is there.
 
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
 of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects

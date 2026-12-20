@@ -9,6 +9,8 @@ ApplicationWindow {
     height: 420
     visible: true
     title: "test"
+    // The first todos are made when the window is there.
+    Component.onCompleted: Todos.start()
 
     ColumnLayout {
         anchors.fill: parent

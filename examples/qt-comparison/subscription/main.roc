@@ -41,6 +41,13 @@ price_per_month = |model| price(model) / months(model.duration)
 
 is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
+update = |model, slot|
+	match slot {
+		SetCountry(country) => { ..model, country }
+		SetDuration(duration) => { ..model, duration }
+		SetAge(age) => { ..model, age }
+	}
+
 qt_subscription = QtObject.create(subscription, "/subscription")
 	.with_public_props(
 		|model| {
@@ -51,14 +58,7 @@ qt_subscription = QtObject.create(subscription, "/subscription")
 			valid: is_valid(model),
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetCountry(country) => Ok(({ ..state, country }, []))
-				SetDuration(duration) => Ok(({ ..state, duration }, []))
-				SetAge(age) => Ok(({ ..state, age }, []))
-			},
-	)
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
 	QApp.new({})

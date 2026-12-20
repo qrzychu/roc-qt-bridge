@@ -161,7 +161,7 @@ Data := [].{
 				if depth > limit {
 					{ rows, limit }
 				} else {
-					is_open = List.contains(open, key)
+					is_open = open.contains(key)
 					{
 						rows: rows.append({ key, label, icon, depth, branch, kind, metric, tone, open: is_open }),
 						limit: if branch and !is_open {
@@ -174,7 +174,7 @@ Data := [].{
 		).rows
 
 	toggle : List(Str), Str -> List(Str)
-	toggle = |keys, key| if List.contains(keys, key) {
+	toggle = |keys, key| if keys.contains(key) {
 		keys.drop_if(|k| k == key)
 	} else {
 		keys.append(key)

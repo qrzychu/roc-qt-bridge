@@ -21,15 +21,7 @@ row = |id| { id, title: "Row ${id.to_str()}", score: 0 }
 
 ## `count` rows, numbered from 0.
 numbered : U64 -> List(Row)
-numbered = |count| {
-	var $rows = List.with_capacity(count)
-	var $id = 0
-	while $id < count {
-		$rows = $rows.append(row($id))
-		$id = $id + 1
-	}
-	$rows
-}
+numbered = |count| List.from_iter((0..<count).iter()).map(row)
 
 ## Roc has no order for text, so this compares the bytes.
 before : List(U8), List(U8) -> Bool
@@ -88,10 +80,8 @@ update = |model, slot| {
 		# The first row becomes the fourth, `times` times in one call.
 		Shift(times) => {
 			var $rows = rows
-			var $done = 0
-			while $done < times {
+			for _ in 0..<times {
 				$rows = $rows.move(0, 3)?
-				$done = $done + 1
 			}
 			Ok({ made, rows: $rows })
 		}

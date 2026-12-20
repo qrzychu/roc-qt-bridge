@@ -50,17 +50,17 @@ Series := [].{
 		var $xs = List.with_capacity(buckets * 2)
 		var $ys = List.with_capacity(buckets * 2)
 		if span <= buckets * 2 {
-			for index in first.range_inclusive_to(last) {
+			for index in first..=last {
 				$xs = $xs.append(world_x(index))
 				$ys = $ys.append(world_y(value_at(index)))
 			}
 		} else {
-			for bucket in 0.U64.range_exclusive_to(buckets) {
+			for bucket in 0..<buckets {
 				from = first + span * bucket // buckets
 				to = first + span * (bucket + 1) // buckets
 				var $low = from
 				var $high = from
-				for index in from.range_exclusive_to(to) {
+				for index in from..<to {
 					value = value_at(index)
 					if value < value_at($low) {
 						$low = index
@@ -130,7 +130,7 @@ Series := [].{
 		index = sample_at((x - view.x) / view.scale_x)
 		value = value_at(index)
 		difference = value - 52
-		sign = if difference < 0 "" else "+"
+		sign = if difference < 0 { "" } else { "+" }
 		{
 			x: world_x(index) * view.scale_x + view.x,
 			y: world_y(value),
@@ -186,11 +186,11 @@ generate : U64 -> List(F64)
 generate = |n| {
 	var $values = List.with_capacity(n)
 	var $seed = 2_463_534_242.U64
-	for index in 0.U64.range_exclusive_to(n) {
+	for index in 0..<n {
 		t = index.to_f64()
 		$seed = ($seed * 1_103_515_245 + 12_345) % 2_147_483_648
 		jitter = ($seed.to_f64() / 2_147_483_648 - 0.5) * 6
-		spike = if index % 2_333 == 1_200 28 else 0
+		spike = if index % 2_333 == 1_200 { 28 } else { 0 }
 		$values = $values.append(52 + 18 * (t / 700).sin() + 7 * (t / 95).sin() + 3 * (t / 13).sin() + jitter + spike)
 	}
 	$values

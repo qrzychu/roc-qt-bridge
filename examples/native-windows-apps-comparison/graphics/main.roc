@@ -91,25 +91,21 @@ qt_readings = QtObject.create(readings, "/readings")
 		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				Canvas(event) => Ok((readings_event(state, event), []))
-				Reset => Ok(({ ..state, view: Drawing.at_rest, brush: NoBrush }, []))
+		|{ state, .. }, slot| {
+			next = match slot {
+				Canvas(event) => readings_event(state, event)
+				Reset => { ..state, view: Drawing.at_rest, brush: NoBrush }
 				ExportSvg(path) => {
 					svg = Drawing.to_svg({ w: Series.width, h: Series.height, title: "Sensor readings", view: state.view, colors: paper_colors }, [paper].concat(Series.shapes(state.view)))
-					Files.write!(path, svg)?
-					Ok(({ ..state, status: "Saved as SVG" }, []))
+					match Files.write!(path, svg) {
+						Ok({}) => { ..state, status: "Saved as SVG" }
+						Err(WriteFailed(message)) => { ..state, status: "Export failed: ${message}" }
+					}
 				}
-				PngSaved(ok) => Ok(({ ..state, status: if ok "Saved as PNG" else "The PNG couldn't be saved" }, []))
-				ShowProblem(message) => Ok(({ ..state, status: message }, []))
-			},
-	)
-	.handle_errors(
-		|{ slots, .. }, err|
-			match err {
-				WriteFailed(message) => Ok(slots.trigger!(ShowProblem("Export failed: ${message}")))
-				other => Err(other)
-			},
+				PngSaved(ok) => { ..state, status: if ok { "Saved as PNG" } else { "The PNG couldn't be saved" } }
+			}
+			Ok((next, []))
+		},
 	)
 
 # ---- Node graph ----
@@ -158,11 +154,13 @@ qt_stages = QtObject.create(stages, "/stages")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				Canvas(event) => Ok((stages_event(state, event), []))
-				Reset => Ok(({ ..state, view: Drawing.at_rest }, []))
-			},
+		|{ state, .. }, slot| {
+			next = match slot {
+				Canvas(event) => stages_event(state, event)
+				Reset => { ..state, view: Drawing.at_rest }
+			}
+			Ok((next, []))
+		},
 	)
 
 # ---- Region map ----
@@ -197,7 +195,7 @@ map_event = |state, event|
 map_gesture = |state, phase, from, at, keys| {
 	choose = |ids, kind, label| { ..state, gesture: NoGesture, selected: ids, chosen_by: kind, note: "${label} selected ${ids.len().to_str()} region(s)" }
 	match phase {
-		Begin => { ..state, gesture: if keys.alt Lasso([from, at]) else Rect(from, at) }
+		Begin => { ..state, gesture: if keys.alt { Lasso([from, at]) } else { Rect(from, at) } }
 		Update =>
 			match state.gesture {
 				Rect(corner, _) => { ..state, gesture: Rect(corner, at) }
@@ -233,7 +231,7 @@ map_update = |state, slot|
 		# The arrow keys in the table.
 		SelectNext(by) => {
 			next = match state.selected.first() {
-				Ok(id) => if by > 0 (id + 1).min(Regions.last_id) else (id - 1).max(Regions.first_id)
+				Ok(id) => if by > 0 { (id + 1).min(Regions.last_id) } else { (id - 1).max(Regions.first_id) }
 				Err(_) => Regions.first_id
 			}
 			{ ..state, selected: [next] }
@@ -332,15 +330,17 @@ qt_report = QtObject.create(report, "/report")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
+		|{ state, .. }, slot| {
+			next = match slot {
 				ToggleLine(name) => {
-					hidden = if state.hidden.contains(name) state.hidden.drop_if(|other| other == name) else state.hidden.append(name)
-					Ok(({ ..state, hidden }, []))
+					hidden = if state.hidden.contains(name) { state.hidden.drop_if(|other| other == name) } else { state.hidden.append(name) }
+					{ ..state, hidden }
 				}
-				ToggleTable => Ok(({ ..state, table_shown: !state.table_shown }, []))
-				SelectRow(key) => Ok(({ ..state, row: key }, []))
-			},
+				ToggleTable => { ..state, table_shown: !state.table_shown }
+				SelectRow(row) => { ..state, row }
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
@@ -354,7 +354,6 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
 				},
 		)
 		.run()

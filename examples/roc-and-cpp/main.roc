@@ -35,6 +35,15 @@ by_year = |model| {
 	(1..=model.years).iter().fold([], add_year)
 }
 
+update = |model, slot|
+	match slot {
+		SetMonthly(monthly) => { ..model, monthly }
+		SetRate(rate) => { ..model, rate }
+		SetYears(years) => { ..model, years, selected: years }
+		# The chart counts bars from 0.
+		BarClicked(index) => { ..model, selected: index + 1 }
+	}
+
 qt_savings = QtObject.create(savings, "/savings")
 	.with_public_props(
 		|model| {
@@ -55,16 +64,7 @@ qt_savings = QtObject.create(savings, "/savings")
 			}
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetMonthly(monthly) => Ok(({ ..state, monthly }, []))
-				SetRate(rate) => Ok(({ ..state, rate }, []))
-				SetYears(years) => Ok(({ ..state, years, selected: years }, []))
-				# The chart counts bars from 0.
-				BarClicked(index) => Ok(({ ..state, selected: index + 1 }, []))
-			},
-	)
+	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
 
 main = |{}|
 	QApp.new({})

@@ -117,17 +117,17 @@ Fetch a URL; see the status, the time, the headers and the body.
 
 Read first:
 
-- [main.roc:77-86](../examples/native-windows-apps-comparison/http/main.roc#L77-L86): `fetch!`,
+- [main.roc:78-87](../examples/native-windows-apps-comparison/http/main.roc#L78-L87): `fetch!`,
   which calls `Http.start!`.
-- [main.roc:113-157](../examples/native-windows-apps-comparison/http/main.roc#L113-L157): the
+- [main.roc:114-158](../examples/native-windows-apps-comparison/http/main.roc#L114-L158): the
   object; the answer arrives as `HttpDone`, a failure is a tag per reason, and the slot returns a
   signal.
-- [Show.roc](../examples/native-windows-apps-comparison/http/Show.roc): formatting, with tests.
+- [Show.roc](../examples/native-windows-apps-comparison/http/Show.roc): durations and the start of a body, with tests.
 
 Shows: `Http`, `Clipboard.write!`, signals. Against the original: there a request lives in a cell
 and changing the cell cancels it; here that is `Http.cancel!`
 ([README](../examples/native-windows-apps-comparison/http/README.md)). The tests run against a TLS
-server inside the test runner. 160 lines of Roc.
+server inside the test runner. 145 lines of Roc.
 
 ### tcp
 
@@ -178,7 +178,7 @@ Read first:
 
 Shows: `Files` (describe, list, read, hash, watch). Against the original: there a watcher on the
 selection asks for the digest, so nothing has to be stopped by hand; here `inspect!` stops and
-starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 397 lines
+starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 380 lines
 of Roc.
 
 ### database-browser
@@ -222,11 +222,11 @@ Processor, memory, disk, network and graphics memory over 60 samples, and a tabl
 
 Read first:
 
-- [main.roc:36-44](../examples/native-windows-apps-comparison/system-monitor/main.roc#L36-L44):
+- [main.roc:37-45](../examples/native-windows-apps-comparison/system-monitor/main.roc#L37-L45):
   `follow!`, measuring or not.
-- [main.roc:123-148](../examples/native-windows-apps-comparison/system-monitor/main.roc#L123-L148):
+- [main.roc:124-149](../examples/native-windows-apps-comparison/system-monitor/main.roc#L124-L149):
   the slots, with `Measured`.
-- [Monitor.roc:5-44](../examples/native-windows-apps-comparison/system-monitor/Monitor.roc#L5-L44):
+- [Monitor.roc:6-45](../examples/native-windows-apps-comparison/system-monitor/Monitor.roc#L6-L45):
   the history, the filter and the sort, as in the original.
 
 Shows: `Telemetry`, Qt Graphs for the charts. Against the original: there a watcher on the cells
@@ -259,15 +259,15 @@ Pictures made in Roc: a time series of 12,000 samples, a node graph, a map with 
 
 Read first:
 
-- [main.roc:60-109](../examples/native-windows-apps-comparison/graphics/main.roc#L60-L109): an
+- [main.roc:61-110](../examples/native-windows-apps-comparison/graphics/main.roc#L61-L110): an
   object whose shapes are a computed prop, and an SVG export.
-- [main.roc:125-139](../examples/native-windows-apps-comparison/graphics/main.roc#L125-L139):
+- [main.roc:126-140](../examples/native-windows-apps-comparison/graphics/main.roc#L126-L140):
   clicks, keys and panning on the node graph.
 - [Graph.roc:54-86](../examples/native-windows-apps-comparison/graphics/Graph.roc#L54-L86): the
   graph as a list of shapes.
 
 Shows: `Drawing`, `with_computed`, `Drawing.navigate`, `Drawing.to_svg`. Against the original:
-1,220 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
+1,195 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
 platform ([README](../examples/native-windows-apps-comparison/graphics/README.md)). Measured in
 that README: 500 circles that all change take 15 ms a frame with `Drawing`, 28 with QML's `Canvas`
 and 84 with QML items.
@@ -280,7 +280,7 @@ Read first:
 
 - [main.roc:40-66](../examples/native-windows-apps-comparison/shaders/main.roc#L40-L66): `update`,
   a message per frame.
-- [Studio.roc:67-95](../examples/native-windows-apps-comparison/shaders/Studio.roc#L67-L95): the
+- [Studio.roc:69-97](../examples/native-windows-apps-comparison/shaders/Studio.roc#L69-L97): the
   pacing, with tests below it.
 
 Shows: `Motion.watch!`, a shader's uniforms as props. Against the original: there the platform

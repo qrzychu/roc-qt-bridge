@@ -348,3 +348,11 @@ expect {
 	parsed = QtValue.parse(nodes)
 	owned == same and owned.id() == 5 and owned.address() == { object: "Item", path: Slots.path_to(5), never: [] } and parsed == Ok({ title: "x", item: owned }) and parsed.map_ok(|state| state.item.token.is_held()) == Ok(Bool.True)
 }
+
+# `only`: the same object and id, taking only some of its messages.
+expect {
+	a : Slots.Address([Poke, Rename(Str)], [NoSignals])
+	a = { object: "Item", path: Slots.path_to(5), never: [] }
+	narrow = a.only(|msg| match msg { Rename(name) => Rename(name) })
+	narrow.object == "Item" and narrow.id() == 5 and narrow.path == a.path
+}

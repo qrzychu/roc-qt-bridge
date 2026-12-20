@@ -8,6 +8,7 @@ platform ""
 		"roc_qt_describe": describe_for_host,
 		"roc_qt_init": init_for_host,
 		"roc_qt_invoke": invoke_for_host!,
+		"roc_qt_start": start_for_host!,
 		"roc_qt_snapshot": snapshot_for_host,
 		"roc_qt_restore": restore_for_host,
 		"roc_qt_drop": drop_for_host,
@@ -88,6 +89,9 @@ describe_for_host = |boxed| Bridge.describe(boxed)
 
 invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node) => Bridge.Invoked
 invoke_for_host! = |boxed, index, message| Bridge.invoke!(boxed, index, message)
+
+start_for_host! : Box(Bridge.App) => Box(Bridge.App)
+start_for_host! = |boxed| Bridge.start!(boxed)
 
 snapshot_for_host : Box(Bridge.App) -> List(Bridge.Snapshot)
 snapshot_for_host = |boxed| Bridge.snapshot(boxed)

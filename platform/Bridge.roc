@@ -78,6 +78,20 @@ Bridge := [].{
 		}
 	}
 
+	## Once, when the app starts (not after a hot reload, unless the state
+	## starts fresh): every object's `init!` function, in the order of the
+	## registrations. Before the host reads the props, so QML sees what they
+	## return.
+	start! : Box(Bridge.App) => Box(Bridge.App)
+	start! = |boxed| {
+		{ qml, entities } = Box.unbox(boxed)
+		var $started = []
+		for entity in entities {
+			$started = $started.append((entity.start!)({}))
+		}
+		Box.box({ qml, entities: $started })
+	}
+
 	put_back : List(Entity), U64, Entity -> List(Entity)
 	put_back = |entities, index, entity|
 		match entities.set(index, entity) {

@@ -33,6 +33,9 @@ Entity := {
 	## from a snapshot another build of the app took.
 	snapshot : {} -> List(QtValue.Node),
 	restore : List(QtValue.Node) -> Try(Entity, [InvalidQtValue]),
+
+	## Once when the app starts, not after a hot reload: `QtObject.init!`.
+	start! : {} => Entity,
 }.{
 	## A writable prop and the one-payload slot tag a write is sent as.
 	WriteSpec : { prop : Str, slot : Str }
@@ -63,5 +66,6 @@ Entity := {
 		invoke!: |_| { entity: Entity.away({}), changes: [], signals: [] },
 		snapshot: |{}| [],
 		restore: |_| Err(InvalidQtValue),
+		start!: |{}| Entity.away({}),
 	}
 }

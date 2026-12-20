@@ -270,6 +270,10 @@ QtObject(state, props, msg, signal, err) := {
 
 		## The same object with a state parsed from another build's snapshot.
 		restore : List(QtValue.Node) -> Try(Registration(err), [InvalidQtValue]),
+
+		## Runs once when the app starts, not after a hot reload: the function
+		## given to `init!`. The others give themselves back.
+		start! : {} => Registration(err),
 	}
 
 	## Where the object named `tag` gets its messages. Create the object from it,
@@ -500,6 +504,33 @@ QtObject(state, props, msg, signal, err) := {
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
+	## The same, and `start!` runs once when the app starts, before the QML
+	## loads. It gets what a handler gets, with the first state, and returns the
+	## state to start with. It can make objects and start services:
+	##
+	##     qt_todos.init!(QtSingleton(initial), |{ state, slots, .. }| {
+	##         first = slots.create!(qt_todo_item.new(new_todo("Buy milk")))
+	##         { ..state, todos: state.todos.append(first) }
+	##     })
+	##
+	## Not after a hot reload: the state comes from the snapshot then. Only if
+	## the snapshot doesn't fit the new state (a fresh state) does it run again.
+	## The first state is what QML sees until then, and where a hot reload takes
+	## the value of a new field from.
+	init! : QtObject(state, props, msg, signal, err), [QtSingleton(state)], ({ state : state, logger : Logger, slots : Slots(msg), id : U64 } => state) -> Registration(err)
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	init! = |builder, QtSingleton(initial), start!| {
+		first = QtObject.registration(builder, initial)
+		{
+			..first,
+			start!: |{}| {
+				slots = Slots.for_address({ object: builder.object, path: [], never: [] })
+				started = start!({ state: initial, logger: Logger.for_object(builder.object), slots, id: 0 })
+				QtObject.registration(builder, started)
+			},
+		}
+	}
+
 	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
 		where [props.QtValue.Encodable([])]
 	makers = |builder| if builder.parts.is_empty() { [|state| Part.public(builder.public, state)] } else { builder.parts }
@@ -528,6 +559,7 @@ QtObject(state, props, msg, signal, err) := {
 			parsed = QtValue.parse(nodes)
 			parsed.map_ok(|restored| QtObject.registration(builder, restored))
 		},
+		start!: |{}| QtObject.registered(builder, state, parts),
 		invoke!: |message| {
 			result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
 			next = Part.advance(parts, result.state)
@@ -591,6 +623,7 @@ QtObject(state, props, msg, signal, err) := {
 		kinds: builder.kinds,
 		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
+		start!: |{}| QtObject.registered_many(builder, members),
 		invoke!: |message| {
 			head = message.first() ?? QtValue.null
 			id = (message.get(1) ?? QtValue.null).int.to_u64_wrap()

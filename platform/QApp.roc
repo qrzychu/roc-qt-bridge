@@ -77,6 +77,7 @@ QApp(err, _handler) := {
 		object = registration.object
 		run! = registration.invoke!
 		restore = registration.restore
+		start! = registration.start!
 		{
 			object,
 			uri: registration.uri,
@@ -85,6 +86,7 @@ QApp(err, _handler) := {
 			many: registration.many,
 			snapshot: registration.snapshot,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
+			start!: |{}| QApp.erase(start!({}), on_error!),
 			invoke!: |message| {
 				result = run!(message)
 				if !result.unhandled.is_empty() {
@@ -138,4 +140,11 @@ expect test_app({}).entities.map(|entity| QtValue.render((entity.properties)({})
 expect {
 	made = test_leaf.new({ size: 2.U64 })
 	made.object == "TestLeaf" and made.state.size == 2
+}
+
+# `init!`: until the platform runs its function at the start, the object has
+# the first state, which is also where a hot reload takes new fields from.
+expect {
+	garden = QApp.new({}).register(test_garden.init!(QtSingleton({ wet: Bool.False }), |{ state, .. }| { ..state, wet: Bool.True })).handle_errors(|_, _| {}).run()
+	garden.entities.map(|entity| QtValue.render((entity.properties)({}))) == ["{\"wet\":false}", "[]"] and garden.entities.map(|entity| QtValue.render((entity.snapshot)({}))) == ["{\"wet\":false}", "[]"]
 }

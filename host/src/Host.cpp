@@ -672,6 +672,7 @@ bool Host::start(const RocAppApi &api)
 {
     m_api = &api;
     m_app = m_api->init();
+    m_app = m_api->start(m_app); // the `init!` functions, before the props are read
     Described described = describe();
 
     if (!findQml(described.qml)) {
@@ -749,8 +750,10 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         });
         result.stateKept = result.newFields = restore();
     }
-    if (!result.stateKept)
+    if (!result.stateKept) {
         Services::instance().stateLost();
+        m_app = m_api->start(m_app); // a fresh state: as at the first start
+    }
 
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
     //    change, else rebuild everything.

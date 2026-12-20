@@ -514,6 +514,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   )
   ```
 
+  The state from before is kept until the effects ran, so a slot that changes a
+  long list in the state changes a copy of it there: keep those on `with_slots`.
+
   `with_slots` is the general form, for slots that emit signals, fail, or run
   effects that decide the next state. Its handler gets `{ state, slots, logger, id }`
   and the slot, and returns `Ok((state, signals))` or `Err(e)`:

@@ -88,7 +88,7 @@ qt_readings = QtObject.create(readings, "/readings")
 	# pointer doesn't make them again.
 	.with_computed(
 		|{ view, .. }| view,
-		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
+		|view| { shapes: Series.shapes(view), overview: Series.overview(view) },
 	)
 	.with_slots(
 		|{ state, .. }, slot| {
@@ -306,7 +306,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 	# region doesn't make it again.
 	.with_computed(
 		|{ selected, low, high, gesture, size, view, .. }| { selected, low, high, gesture, size, view },
-		|_state, key| { shapes: Regions.shapes(key) },
+		|key| { shapes: Regions.shapes(key) },
 	)
 	.with_slots(|{ state, .. }, slot| Ok((map_update(state, slot), [])))
 

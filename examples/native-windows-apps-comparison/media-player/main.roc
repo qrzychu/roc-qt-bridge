@@ -356,8 +356,8 @@ props = |model| {
 qt_aurora = QtObject.create(aurora, "/aurora")
 	.with_public_props(props)
 	# `Frame` comes 60 times a second, and changes neither of these.
-	.with_computed(|{ songs, index, .. }| (songs, index), |_model, (songs, index)| { songs: queue(songs, index) })
-	.with_computed(|model| model.tone, |_model, { wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
+	.with_computed(|{ songs, index, .. }| (songs, index), |(songs, index)| { songs: queue(songs, index) })
+	.with_computed(|model| model.tone, |{ wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
 	.with_slots(
 		|{ state, .. }, slot| {
 			match slot {

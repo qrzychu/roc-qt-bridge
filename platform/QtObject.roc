@@ -84,14 +84,14 @@ QtObject(state, props, msg, signal, err, left) := {
 			},
 		}
 
-		computed : (state -> key), (state, key -> props), state, key -> Part(state)
+		computed : (state -> key), (key -> props), key -> Part(state)
 			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
-		computed = |key_of, compute, state, key| {
-			nodes = QtValue.encode_with(QtValue.Format.Computed, compute(state, key))
+		computed = |key_of, compute, key| {
+			nodes = QtValue.encode_with(QtValue.Format.Computed, compute(key))
 			Part.kept(key_of, compute, key, nodes, QtValue.layout(nodes))
 		}
 
-		kept : (state -> key), (state, key -> props), key, List(QtValue.Node), QtValue.Layout -> Part(state)
+		kept : (state -> key), (key -> props), key, List(QtValue.Node), QtValue.Layout -> Part(state)
 			where [key.is_eq : key, key -> Bool, props.QtValue.Encodable([])]
 		kept = |key_of, compute, key, nodes, layout| {
 			nodes: |_| nodes,
@@ -101,7 +101,7 @@ QtObject(state, props, msg, signal, err, left) := {
 				if new_key == key {
 					{ part: Part.kept(key_of, compute, key, nodes, layout), changes: [] }
 				} else {
-					new_nodes = QtValue.encode_with(QtValue.Format.Computed, compute(new, new_key))
+					new_nodes = QtValue.encode_with(QtValue.Format.Computed, compute(new_key))
 					new_layout = QtValue.layout(new_nodes)
 					{ part: Part.kept(key_of, compute, new_key, new_nodes, new_layout), changes: QtValue.changes_between(first, nodes, layout, new_nodes, new_layout) }
 				}
@@ -335,21 +335,21 @@ QtObject(state, props, msg, signal, err, left) := {
 	##
 	##     .with_computed(
 	##         |{ country, duration, .. }| (country, duration),
-	##         |_model, (country, duration)| { price: base(country) * months(duration) },
+	##         |(country, duration)| { price: base(country) * months(duration) },
 	##     )
 	##
 	## The first function picks the key from the state: one value, a tuple or a
-	## record. The second gets the state and the key. What it reads from the state
-	## must be covered by the key, or the props go stale; nothing checks that, so
-	## prefer the key. Use it after `with_public_props`, and more than once if
-	## parts change separately.
-	with_computed : QtObject(state, props, msg, signal, err, left), (state -> key), (state, key -> more) -> QtObject(state, (props, more), msg, signal, err, left)
+	## record. The second gets only the key, so all it can read is in the key and
+	## the props can't go stale: a field left out of the key is a compile error.
+	## Use it after `with_public_props`, and more than once if parts change
+	## separately.
+	with_computed : QtObject(state, props, msg, signal, err, left), (state -> key), (key -> more) -> QtObject(state, (props, more), msg, signal, err, left)
 		where [props.QtValue.Encodable([]), key.is_eq : key, key -> Bool, more.QtValue.Encodable([])]
 	with_computed = |builder, key_of, compute| {
 		object: builder.object,
 		uri: builder.uri,
-		public: |state| ((builder.public)(state), compute(state, key_of(state))),
-		parts: builder.makers().append(|state| Part.computed(key_of, compute, state, key_of(state))),
+		public: |state| ((builder.public)(state), compute(key_of(state))),
+		parts: builder.makers().append(|state| Part.computed(key_of, compute, key_of(state))),
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
@@ -694,13 +694,13 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 }
 
-# `with_computed`: `next` of a part after one change. The total gets the state
-# as well as the key, so a kept result is recognisable by the old `unit`.
+# `with_computed`: `next` of a part after one change. `unit` is in the state but
+# not in the key, so a change to it alone sends nothing.
 test_parts = |state| {
 	parts : List(QtObject.Part({ draft : Str, items : List(I64), unit : Str }))
 	parts = [
 		QtObject.Part.public(|model| { draft: model.draft }, state),
-		QtObject.Part.computed(|model| model.items, |model, items| { total: "${items.sum().to_str()} ${model.unit}", count: items.len() }, state, state.items),
+		QtObject.Part.computed(|model| model.items, |items| { total: "${items.sum().to_str()} kg", count: items.len() }, state.items),
 	]
 	parts
 }
@@ -711,7 +711,7 @@ test_changes = |state| QtObject.Part.advance(test_parts(test_start), state).chan
 
 expect QtValue.render(QtObject.Part.merge(test_parts(test_start), test_start)) == "{\"draft\":\"\",\"count\":2,\"total\":\"3 kg\"}"
 
-# Same key: kept, although the result would be different now.
+# Same key: kept.
 expect test_changes({ ..test_start, unit: "g" }).is_empty()
 
 # Only the changed part, and its fields count on from the part before.

@@ -410,12 +410,12 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   ```roc
   .with_computed(
   	|model| model.items,
-  	|_model, items| { items, remaining: items.count_if(|item| !item.done) },
+  	|items| { items, remaining: items.count_if(|item| !item.done) },
   )
   ```
 
-  The second function gets the state and the key. If it reads something from the
-  state that the key doesn't cover, the props go stale, and nothing warns you.
+  The second function gets only the key, so it can't read a field the key leaves
+  out: that is a compile error, not a prop that goes stale.
 - **long lists** (`with_rows`): any list prop sends only the rows that changed,
   but Roc finds them by encoding all rows first. `with_rows` compares the rows
   as they are in the state and encodes only those that changed, which is several

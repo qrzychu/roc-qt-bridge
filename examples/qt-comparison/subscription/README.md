@@ -38,7 +38,7 @@ is_valid = |{ country, age, .. }| country != NoCountry and age > 12
   ```roc
   .with_computed(
   	|{ country, duration, .. }| (country, duration),
-  	|_model, (country, duration)| { price_per_month: discount(duration) * base_price(country) },
+  	|(country, duration)| { price_per_month: discount(duration) * base_price(country) },
   )
   ```
 - What C++ adds is around the rules: each property is declared four times (`Q_PROPERTY`, the

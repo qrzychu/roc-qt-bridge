@@ -89,7 +89,7 @@ Limits that follow from it:
   ```roc
   	.with_computed(
   		|{ view, .. }| view,
-  		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
+  		|view| { shapes: Series.shapes(view), overview: Series.overview(view) },
   	)
   ```
 

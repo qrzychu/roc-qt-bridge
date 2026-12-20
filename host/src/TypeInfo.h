@@ -46,7 +46,7 @@ struct SlotSpec
 struct WriteSpec
 {
     QString prop; // e.g. "draft"
-    QString slot; // e.g. "SetDraft"
+    QString slot; // e.g. "SetDraft"; "=baud" for a field of `with_setters_for`
 };
 
 // The record rows of a list prop.

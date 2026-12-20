@@ -243,19 +243,36 @@ QJsonArray tagsOf(const Type &type, const Declarations &declarations)
     return resolved.kind == Type::Tags ? membersToJson(resolved, declarations, 0) : QJsonArray{};
 }
 
-// `with_computed` adds to the props as `(props, more)`. `part` counts the
-// records, which Roc encodes one after the other, each in the order of its
-// field names.
-void addProps(const Type &type, const Declarations &declarations, QJsonArray &out, int &part)
+// Whether a type is `name(arg)` from QtObject: `Whole(state)`, `Writable(fields)`.
+bool isMarker(const Type &type, const char *name)
+{
+    return type.kind == Type::Apply && type.name.section('.', -1) == name && type.args.size() == 1;
+}
+
+// `with_computed` adds to the props as `(props, more)`, `with_setters_for` as
+// `(props, Writable(fields))`: fields QML may assign. An object made with
+// `create` has `Whole(state)`, the state's fields, but only until something
+// adds props: in a tuple it has none. `part` counts the records, which Roc
+// encodes one after the other, each in the order of its field names.
+void addProps(const Type &type, const Declarations &declarations, QJsonArray &out, int &part, bool writable = false)
 {
     if (type.kind == Type::Tuple) {
         for (const Type &each : type.args)
-            addProps(each, declarations, out, part);
+            if (!isMarker(each, "Whole"))
+                addProps(each, declarations, out, part);
+        return;
+    }
+    if (isMarker(type, "Whole") || isMarker(type, "Writable")) {
+        addProps(type.args[0], declarations, out, part, isMarker(type, "Writable"));
         return;
     }
     const Type props = type.kind == Type::Apply ? declarations.value(type.name) : type;
-    for (const Type::Member &prop : props.members)
-        out.append(QJsonObject{{"name", prop.name}, {"part", part}, {"type", toJson(prop.types[0], declarations)}});
+    for (const Type::Member &prop : props.members) {
+        QJsonObject json{{"name", prop.name}, {"part", part}, {"type", toJson(prop.types[0], declarations)}};
+        if (writable)
+            json.insert("writable", true);
+        out.append(json);
+    }
     ++part;
 }
 

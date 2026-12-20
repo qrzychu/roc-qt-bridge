@@ -129,7 +129,13 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
         const QJsonObject type = value["type"].toObject();
         const QString prop = value["name"].toString();
         const QString setter = setterOf(prop);
-        for (const QJsonValue &slot : json["slots"].toArray()) {
+        // A field of `with_setters_for`: a write is sent as `=prop` (a name no
+        // slot has), which Roc puts into the field. Not a list: QML can only
+        // read a list model.
+        const bool stored = value["writable"].toBool();
+        if (stored && type["k"].toString() != "list")
+            types.writeSpecs.append({prop, "=" + prop});
+        for (const QJsonValue &slot : stored ? QJsonArray{} : json["slots"].toArray()) {
             if (slot["name"].toString() != setter || type["k"].toString() == "list")
                 continue;
             if (slot["payloads"].toArray() == QJsonArray{type})

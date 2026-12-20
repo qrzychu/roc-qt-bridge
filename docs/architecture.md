@@ -34,7 +34,8 @@
    (as nodes) and its writable props.
 3. The host reads the app's Roc types (`roc.types.json`, next to the exe or in the app's `build`
    folder; `roc-qt` writes it with `roc docs`, see `host/src/DocsProbe.h`). The signals, the
-   row types of list props, the slot methods and the shape of a group without objects come from
+   row types of list props, the slot methods, the props of `with_setters_for` (marked
+   `Writable` in the type) and the shape of a group without objects come from
    there, so an object without types is an error.
 4. The host builds a `RocObject` per object (a `RocGroup` per group). Its metaobject is built at
    runtime with `QMetaObjectBuilder`. Each becomes a singleton type of the QML module `Roc`
@@ -120,6 +121,11 @@ WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls
 `Host::invoke`. If the prop then differs from the written value (Roc rejected
 or changed it), `applyChanges` emits `draftChanged()` as well. QML still
 shows what it wrote, and the bindings have to read Roc's value again.
+
+A prop of `with_setters_for` has no slot: its write is `Tag("=baud", 1)` and the value, a
+name no slot can have. `QtObject.call!` sees it before the slots: the setter encodes its record,
+puts the value in the field (`QtValue.with_field`) and parses the record back, so a value of
+the wrong type fails to parse and goes to `on_bad_message`.
 
 A `QtList` that is not a prop itself (inside a record, a tuple or a list, or in what
 `with_computed` made) is sent with all its rows at every change. It marks the list node it is

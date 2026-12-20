@@ -356,6 +356,14 @@ QtValue := [].{
 				},
 		)
 
+	## An encoded record with the value of field `name` replaced by `value`
+	## (the nodes of one value).
+	with_field : List(Node), Str, List(Node) -> Try(List(Node), [NoSuchField])
+	with_field = |record, name, value| {
+		found = QtValue.layout(record).find_first(|value_at| (record.get(value_at.start - 1) ?? QtValue.null).text == name) ?? return Err(NoSuchField)
+		Ok(record.take_first(found.start).concat(value).concat(record.drop_first(found.start + found.len)))
+	}
+
 	## A `QtList` prop whose changes are wanted: its name, its index among all
 	## props, and the version and stamp of the list the host has. A version no
 	## list has asks for all rows.

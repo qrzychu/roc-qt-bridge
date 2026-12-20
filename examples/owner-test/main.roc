@@ -14,11 +14,7 @@ import pf.Slots
 
 board = QtObject.address(Board)
 
-items = QtObject.kind(Item)
-
-partners = QtObject.kind(Partner)
-
-qt_item = QtObject.create_many(items, "/item")
+qt_item = QtObject.create_many(Item, "/item")
 	.with_public_props(|item| { title: item.title, pokes: item.pokes })
 	.with_slots(
 		|{ state, id, outbox, .. }, slot|
@@ -40,7 +36,7 @@ qt_item = QtObject.create_many(items, "/item")
 	)
 
 # A partner knows its item, and reports to the board too.
-qt_partner = QtObject.create_many(partners, "/partner")
+qt_partner = QtObject.create_many(Partner, "/partner")
 	# Not `item`: the item's messages hold the partner's address, and a
 	# partner's `Changed` carries its props, so Roc would see a type that
 	# holds itself.

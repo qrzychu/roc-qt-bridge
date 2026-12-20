@@ -397,12 +397,12 @@ isn't the simplest way to write a todo app ([README](../examples/todos/README.md
 
 Read first:
 
-- [main.roc:63-87](../examples/todos/main.roc#L63-L87): the list's `update`, with a draft that
+- [main.roc:59-83](../examples/todos/main.roc#L59-L83): the list's `update`, with a draft that
   is checked as it is typed.
-- [main.roc:89-140](../examples/todos/main.roc#L89-L140): objects made with `objects.create!` and kept
+- [main.roc:85-138](../examples/todos/main.roc#L85-L138): objects made with `objects.create!` and kept
   by their entries, and one object sending to many.
-- [main.roc:142-184](../examples/todos/main.roc#L142-L184): `create_many`, one object per todo.
-- [main.roc:209-222](../examples/todos/main.roc#L209-L222): the first state, with its objects, made by
+- [main.roc:140-182](../examples/todos/main.roc#L140-L182): `create_many`, one object per todo.
+- [main.roc:207-220](../examples/todos/main.roc#L207-L220): the first state, with its objects, made by
   `init_with!`.
 
 Shows: writable props, `create_many`, `outbox.send!`. Measured: editing one of 10,000 todos took

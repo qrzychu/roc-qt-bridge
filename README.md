@@ -650,12 +650,12 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   with (`Clipboard.watch_all!`, `Motion.watch!`). Not after a hot reload: only when the state starts
   fresh does it run again, and a new field takes its value from `initial`. See `examples/todos` and
   `examples/native-windows-apps-comparison/clipboard-history`.
-- **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
-  `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
+- **many objects of a kind**: `qt_todo_item = QtObject.create_many(TodoItem, ...)`, from the
+  tag: a kind has no name to send to, only each object's own address. A handler makes one with
   `objects.create!(qt_todo_item.new(state))`. The platform picks the object's id. The
   object whose handler makes them says so on its builder, `.creates(qt_todo_item)`:
   that is how the platform knows the kind before any of its objects exist and after a
-  hot reload. `objects.remove!(todo_items, id)` removes one at once. Each is a QObject:
+  hot reload. `objects.remove!(address)` removes one at once. Each is a QObject:
   in QML, `TodoItem` is their type and `TodoItemModel` a list model of all. See
   `examples/todos`, `examples/owner-test` and `examples/owning-test`.
   A kind's builder takes what any object's does: `with_update`, `with_effects`,
@@ -673,8 +673,8 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   into a message, a signal or a prop: that does not compile (the type error names
   `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
   can't keep each other alive. Everything else uses a `Slots.Address(msg, signal)`, the weak
-  handle: `owned.address()`, `todo_items.at(id)`, `QtObject.address(Todos)`, or
-  `me` for the object's own. An address keeps nothing alive; put it in
+  handle: `owned.address()`, `QtObject.address(Todos)`, or
+  `me` for the object's own. `address.only(...)` narrows one to some of its messages (see below). An address keeps nothing alive; put it in
   states, messages, props (see below), or use it as a `Dict` key or
   in a `Set` (equal by object and id). Give a child its owner's address, and children
   each other's addresses: when the owner drops the strong handles, they all go. A
@@ -755,10 +755,23 @@ An object can't read another's state. There are two ways to hear from another ob
 | Costs | only the sender's own change | the receiver works out its list again when its key changes; the sender works out its `Changed` after each change, only while someone listens |
 
 Push needs nothing new: give the child its parent's address (`me`) when you make it, or
-use a top-level address. Pull is worked out from the state, like the props:
+use a top-level address. To let the child send only some of the parent's messages, narrow
+the address with `only`:
 
 ```roc
-qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+owner = me.only(|msg| match msg { Changed(change) => Changed(change), Remove(id) => Remove(id) })
+```
+
+The function is never called. Its type turns each message of the narrow address into one of
+the parent's, with the same payload, so Roc checks that the parent has those slots. At run
+time it is the same address. It has no signals: nobody can listen through it. `examples/todos`
+gives each todo such an `owner`; in `examples/todos-modules`, where each object is in a module
+of its own, the todo's module then names only those two messages.
+
+Pull is worked out from the state, like the props:
+
+```roc
+qt_todo_item = QtObject.create_many(TodoItem, "/todo-item")
     .with_subscriptions(
         |todo| todo.details,
         |details, me| [details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)],

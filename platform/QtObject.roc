@@ -415,25 +415,24 @@ QtObject(state, props, msg, signal, err, left) := {
 		where [tag.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
 
-	## The same for a kind of objects, any number of them, which come and go:
+	## Objects of one kind, any number of them, which come and go, are made
+	## from their tag: there is no name to send to, only the address each one
+	## has (`owned.address()`, `me`).
 	##
-	##     todo_items = QtObject.kind(TodoItem)
-	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+	##     qt_todo_item = QtObject.create_many(TodoItem, "/todo-item")
 	##
 	##     # in the handler of an object built with `.creates(qt_todo_item)`:
 	##     todo = objects.create!(qt_todo_item.new(new_todo("Docs")))
 	##     outbox.send!(todo.address(), Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
-	kind : tag -> Slots.Kind(state, msg, signal)
+	create_many : tag, Str -> QtObject(state, Whole(state), msg, [Changed(final), NoSignals, ..signal], err, err)
 		where [tag.QtValue.Encodable([])]
-	kind = |tag| { object: Slots.tag_name(tag) }
+	create_many = |tag, uri| QtObject.named(Slots.tag_name(tag), uri)
 
+	## One object, from its address (`QtObject.address`): see there.
 	create : Slots.Address(msg, [Changed(final), NoSignals, ..signal]), Str -> QtObject(state, Whole(state), msg, [Changed(final), NoSignals, ..signal], err, err)
 	create = |target, uri| QtObject.named(target.object, uri)
-
-	create_many : Slots.Kind(state, msg, [Changed(final), NoSignals, ..signal]), Str -> QtObject(state, Whole(state), msg, [Changed(final), NoSignals, ..signal], err, err)
-	create_many = |target, uri| QtObject.named(target.object, uri)
 
 	named : Str, Str -> QtObject(state, Whole(state), msg, signal, err, err)
 	named = |object, uri| {
@@ -478,7 +477,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## What one object hears from others, worked out from its state, like its
 	## props (Elm's `subscriptions`):
 	##
-	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+	##     qt_todo_item = QtObject.create_many(TodoItem, "/todo-item")
 	##         .with_subscriptions(
 	##             |todo| todo.details,
 	##             |details, me| [
@@ -1711,7 +1710,7 @@ expect {
 # `creates` after `handle_errors` or `recover`: those set the errors that are
 # left, which is the kinds' type too. Before one the kinds would be dropped,
 # and the app stops at start with this.
-test_made_kind = QtObject.create_many(QtObject.kind(Made), "/made").with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ size: state.size + 1.U64 }, [])) })
+test_made_kind = QtObject.create_many(Made, "/made").with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ size: state.size + 1.U64 }, [])) })
 
 test_maker_object =
 	QtObject.create(QtObject.address(Maker), "/maker").with_slots(

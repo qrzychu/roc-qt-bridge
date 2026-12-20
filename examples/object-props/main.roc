@@ -12,8 +12,6 @@ import pf.Slots
 
 shelf = QtObject.address(Shelf)
 
-books = QtObject.kind(Book)
-
 Book : { title : Str, read : Bool }
 
 BookMsg : [Toggle, Rename(Str)]
@@ -24,7 +22,7 @@ BookProps : (QtObject.Whole(Book), QtObject.Writable(Book))
 BookSignal : [Changed(BookProps), NoSignals]
 
 qt_book : QtObject(Book, BookProps, BookMsg, BookSignal, [], [])
-qt_book = QtObject.create_many(books, "/book")
+qt_book = QtObject.create_many(Book, "/book")
 	# Each field is a prop QML may assign: `book.read = true`.
 	.with_setters_for(|book| book, |_, book| book)
 	.with_update(

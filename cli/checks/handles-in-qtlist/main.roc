@@ -9,9 +9,7 @@ import pf.Slots
 
 board = QtObject.address(Board)
 
-items = QtObject.kind(Item)
-
-qt_item = QtObject.create_many(items, "/item")
+qt_item = QtObject.create_many(Item, "/item")
 	.with_slots(|{ state, .. }, slot| match slot { Poke => Ok(({ ..state, pokes: state.pokes + 1 }, [])) })
 
 # What an item sends: `Changed` with its props, which are its whole state.

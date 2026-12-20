@@ -14,8 +14,6 @@ import pf.Slots
 
 board = QtObject.address(Board)
 
-items = QtObject.kind(Item)
-
 # What an item sends: `Changed` with its props, which are its whole state.
 ItemSignal : [Changed(QtObject.Whole({ title : Str, pokes : U64 })), NoSignals]
 
@@ -51,7 +49,7 @@ new_row! = |objects, title| { title, item: objects.create!(qt_item.new({ title, 
 
 poke! = |outbox, row| outbox.send!(row.item.address(), Poke)
 
-qt_item = QtObject.create_many(items, "/item")
+qt_item = QtObject.create_many(Item, "/item")
 	.with_slots(
 		|{ state, id, outbox, .. }, slot|
 			match slot {

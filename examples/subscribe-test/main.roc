@@ -16,9 +16,7 @@ import pf.Slots
 
 board = QtObject.address(Board)
 
-items = QtObject.kind(Item)
-
-qt_item = QtObject.create_many(items, "/item")
+qt_item = QtObject.create_many(Item, "/item")
 	.with_public_props(|item| { title: item.title, done: item.done, count: item.count })
 	.with_slots(
 		|{ state, me, outbox, .. }, slot|

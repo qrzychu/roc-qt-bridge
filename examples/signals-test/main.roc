@@ -20,8 +20,6 @@ clock = QtObject.address(Clock)
 
 lonely = QtObject.address(Lonely)
 
-lamps = QtObject.kind(Lamp)
-
 # The ids the platform picks start at 1000000; the log shows them from 0.
 qt_clock = QtObject.create(clock, "/clock")
 	.with_slots(
@@ -36,7 +34,7 @@ qt_lonely = QtObject.create(lonely, "/lonely")
 
 # A lamp's props are its name, `on` and `blinks`, and `level`, which QML may
 # write: `Changed` carries both parts, `(shown, written)`.
-qt_lamp = QtObject.create_many(lamps, "/lamp")
+qt_lamp = QtObject.create_many(Lamp, "/lamp")
 	.with_public_props(|lamp| { name: lamp.name, on: lamp.on, blinks: lamp.blinks })
 	.with_setters_for(|lamp| { level: lamp.level }, |lamp, { level }| { ..lamp, level })
 	.with_slots(

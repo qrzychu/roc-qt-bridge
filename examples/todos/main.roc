@@ -12,15 +12,11 @@ import pf.Slots
 # Without them, the values say what they are where it matters: `3.U64` is an
 # integer and not a decimal.
 
-# Where the objects get their messages. There is one `Todos`, any number of
-# `TodoItem`s (`todo_items.at(id)` is the address of one), and one
-# `TodoDetails`, which `Todos` makes and hands to each todo. Roc checks every
-# message against the slots of the object it goes to.
+# Where `Todos` gets its messages: there is one. The todos and the details are
+# objects of a kind, any number of them; each has its own address, which
+# `Todos` hands out. Roc checks every message against the slots of the object
+# it goes to.
 todos = QtObject.address(Todos)
-
-todo_items = QtObject.kind(TodoItem)
-
-todo_details = QtObject.kind(TodoDetails)
 
 # max_title : U64
 max_title = 40
@@ -87,9 +83,11 @@ pure_update = |model, slot|
 	}
 
 # A new todo is an object, and its entry keeps it. Each todo gets the address
-# of the details, so it can ask to be shown there.
-add! = |objects, model, item| {
-	made = objects.create!(qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: model.details.address(), showing: Bool.False }))
+# of the details, so it can ask to be shown there, and `owner`: the list's own
+# address, narrowed to the two messages a todo sends it.
+add! = |objects, me, model, item| {
+	owner = me.only(|msg| match msg { Changed(change) => Changed(change), Remove(id) => Remove(id) })
+	made = objects.create!(qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: model.details.address(), owner, showing: Bool.False }))
 	{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
 }
 
@@ -114,17 +112,17 @@ qt_todos = QtObject.create(todos, "/todos")
 		},
 	)
 	.with_slots(
-		|{ state, objects, outbox, .. }, slot| {
+		|{ state, objects, me, outbox, .. }, slot| {
 			next =
 				match slot {
 					Add => if can_add(state) {
-						add!(objects, { ..state, draft: "" }, new_item(state.draft.trim()))
+						add!(objects, me, { ..state, draft: "" }, new_item(state.draft.trim()))
 					} else {
 						state
 					}
 					# One object talking to many.
 					MarkAllDone => {
-						state.entries.items().for_each!(|entry| outbox.send!(todo_items.at(entry.id), SetDone(Bool.True)))
+						state.entries.items().for_each!(|entry| outbox.send!(entry.item.address(), SetDone(Bool.True)))
 						state
 					}
 					# Roc 0.1.0 doesn't narrow `other => update(state, other)` to the tags left,
@@ -140,7 +138,7 @@ qt_todos = QtObject.create(todos, "/todos")
 	)
 
 ## One todo: each is a QObject of its own. What `new_item` gives, plus the
-## details' address and whether the details show this todo.
+## details' address, the list's (`owner`), and whether the details show it.
 # ItemModel : { title : Str, description : Str, done : Bool }
 
 # new_item : Str -> ItemModel
@@ -151,7 +149,7 @@ new_item = |title| { title, description: "", done: Bool.False }
 # `showing` says whether the details show this todo: the todo listens to the
 # details (`with_subscriptions`), and Main.qml highlights the row. The details
 # don't know who listens.
-qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+qt_todo_item = QtObject.create_many(TodoItem, "/todo-item")
 	# Not `details`: QML doesn't need it, and a todo's props would hold the
 	# details' address while the details' props hold the todo's. Each object's
 	# `Changed` carries its props, so Roc would see a type that holds itself.
@@ -165,7 +163,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 		|{ state, id, me, outbox, .. }, slot|
 			match slot {
 				SetDone(done) => {
-					outbox.send!(todos, Changed({ id, done }))
+					outbox.send!(state.owner, Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
 				SetDescription(description) => Ok(({ ..state, description }, []))
@@ -177,7 +175,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 				# The list decides: it removes the entry, and then this object. The
 				# details hear that it went.
 				Delete => {
-					outbox.send!(todos, Remove(id))
+					outbox.send!(state.owner, Remove(id))
 					Ok((state, []))
 				}
 			},
@@ -189,7 +187,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 
 # The details only know the todo they show. They listen to it, only to hear
 # when it goes (its own changes reach QML by its props).
-qt_details = QtObject.create_many(todo_details, "/todo-details")
+qt_details = QtObject.create_many(TodoDetails, "/todo-details")
 	.with_update(
 		|_, slot|
 			match slot {
@@ -210,11 +208,11 @@ main = |{}|
 	QApp.new({})
 		# The first state holds objects, so a function makes it, once. The details
 		# first: each todo gets their address.
-		.register(qt_todos.init_with!(|{ objects, .. }| {
+		.register(qt_todos.init_with!(|{ objects, me }| {
 			details = objects.create!(qt_details.new({ todo: None }))
 			var $model = { entries: QtList.from_list([]), draft: "", details }
 			for item in first_items {
-				$model = add!(objects, $model, item)
+				$model = add!(objects, me, $model, item)
 			}
 			$model
 		}))

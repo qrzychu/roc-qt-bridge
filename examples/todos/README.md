@@ -7,7 +7,7 @@ are three kinds of objects:
 
 | | `Todos`: an entry per todo | `TodoItem`: an object per todo | `TodoDetails`: one object |
 | --- | --- | --- | --- |
-| Knows | `id`, `title`, `done`, `item` (keeps the object), and `details` (keeps the details) | `title`, `description`, `done`, `showing`, and the details' address | `todo`: the todo shown, or `None` |
+| Knows | `id`, `title`, `done`, `item` (keeps the object), and `details` (keeps the details) | `title`, `description`, `done`, `showing`, the details' address, and `owner`, the list's | `todo`: the todo shown, or `None` |
 | For | the count, finding duplicates, "Clear done" | its own row, highlighted while shown | the details pane |
 
 `TodoDetails` is not a singleton: `Todos` makes it with its first state, keeps it, and gives its address to
@@ -31,7 +31,14 @@ Objects can't read each other's state; they send messages. So the list keeps wha
 every todo, and a todo that is ticked tells the list:
 
 ```roc
-outbox.send!(todos, Changed({ id, done }))
+outbox.send!(state.owner, Changed({ id, done }))
+```
+
+`owner` is the list's own address, narrowed with `only` to the two messages a todo sends it, so a
+todo can't send the list anything else (`Add`, `ClearDone`) and Roc checks that the list has both:
+
+```roc
+owner = me.only(|msg| match msg { Changed(change) => Changed(change), Remove(id) => Remove(id) })
 ```
 
 The list makes each todo with `objects.create!(qt_todo_item.new(...))` and keeps what that returns in
@@ -39,11 +46,11 @@ the entry: when the entry goes, so does the object. Its first state holds object
 the first two todos), so a function makes it, which the platform runs when the app starts:
 
 ```roc
-.register(qt_todos.init_with!(|{ objects, .. }| {
+.register(qt_todos.init_with!(|{ objects, me }| {
 	details = objects.create!(qt_details.new({ todo: None }))
 	var $model = { entries: QtList.from_list([]), draft: "", details }
 	for item in first_items {
-		$model = add!(objects, $model, item)
+		$model = add!(objects, me, $model, item)
 	}
 	$model
 }))
@@ -57,6 +64,8 @@ dropped and never made (the tests check that by the objects' ids).
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
 of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects
 of their own are worth it when rows have a life of their own, such as loading or a timer.
+
+The same app with each object in a file of its own, and the annotations that takes: [`examples/todos-modules`](../todos-modules/README.md).
 
 ## Running it
 

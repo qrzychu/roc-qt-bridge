@@ -17,7 +17,7 @@ import Token
 Slots := [].{
 
 	## Where one object gets its messages (`QtObject.address`, `me`,
-	## `owned.address()`, or `at` for one object of a kind). `path` comes before
+	## `owned.address()`, `only`). `path` comes before
 	## the message: nothing for a single object, `At(id)` for one of a kind.
 	##
 	## An address is weak: it keeps nothing alive. Put it anywhere: in a state,
@@ -57,6 +57,18 @@ Slots := [].{
 			where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
 		on_signal = |address, messages_of| Slots.signalled(address.object, Slots.object_id(address.path), messages_of)
 
+		## The same address, taking only some of the object's messages: give it
+		## to an object that should send only those.
+		##
+		##     owner = me.only(|m| match m { Changed(change) => Changed(change), Remove(id) => Remove(id) })
+		##
+		## The function is never called. Its type is what counts: it turns each
+		## message of the narrow address into one of the object's, with the same
+		## payload, so Roc checks that the object has those slots. Messages go
+		## by their tag names, so at run time it is the same address. It has no
+		## signals: nobody can listen through it.
+		only : Slots.Address(to, signal), (sub -> to) -> Slots.Address(sub, [])
+		only = |address, _| { object: address.object, path: address.path, never: [] }
 
 
 		## An `Object` node (`QtValue.kind_object`): the object's name, or its
@@ -89,16 +101,6 @@ Slots := [].{
 				{ object, path } = Slots.from_text(n.text)
 				Ok({ value: { object, path, never: [] }, rest: QtValue.advance(cursor) })
 			}
-	}
-
-	## Objects of one kind, any number of them, told apart by a number the
-	## platform picks (`QtObject.kind`).
-	Kind(_state, _to, _signal) := { object : Str }.{
-
-		## The address of one of them: `todo_items.at(id)`. A message to an
-		## object that is gone by the time it runs is dropped.
-		at : Slots.Kind(state, to, signal), U64 -> Slots.Address(to, signal)
-		at = |kind, id| { object: kind.object, path: Slots.path_to(id), never: [] }
 	}
 
 	## One object to make: `qt_todo_item.new({ title, done: Bool.False })` gives
@@ -154,10 +156,10 @@ Slots := [].{
 			{ token, object: new.object, never: [] }
 		}
 
-		## Remove an object now, whoever still holds it: the handles left are then
-		## addresses of nothing.
-		remove! : Slots.Objects, Slots.Kind(state, to, signal), U64 => {}
-		remove! = |_, kind, id| Host.post!(kind.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
+		## Remove an object of a kind now, whoever still holds it: the handles
+		## left are then addresses of nothing.
+		remove! : Slots.Objects, Slots.Address(to, signal) => {}
+		remove! = |_, address| Host.post!(address.object, [QtValue.tag("Remove", 1), QtValue.int(address.id().to_i64_wrap())])
 	}
 
 	## Sends messages: the `outbox` a handler gets, not `init_with!`. Only the

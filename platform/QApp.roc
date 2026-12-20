@@ -122,10 +122,10 @@ QApp(err) := {
 # Kinds: an object that makes objects of a kind says so with `creates`; the app
 # then has the kind as well, once, after the objects in `main`, and the kinds
 # that kind makes after it.
-test_leaf = QtObject.create_many(QtObject.kind(TestLeaf), "/leaf")
+test_leaf = QtObject.create_many(TestLeaf, "/leaf")
 	.with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ ..state, size: state.size + 1.U64 }, [])) })
 
-test_branch = QtObject.create_many(QtObject.kind(TestBranch), "/branch")
+test_branch = QtObject.create_many(TestBranch, "/branch")
 	.creates(test_leaf)
 	.with_slots(|{ state, .. }, slot| match slot { Rename => Ok(({ ..state, name: "renamed" }, [])) })
 

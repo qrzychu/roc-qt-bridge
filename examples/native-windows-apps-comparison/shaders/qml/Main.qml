@@ -18,8 +18,6 @@ ApplicationWindow {
     title: "Shader Studio"
     color: dark ? "#202020" : "#f3f3f3"
 
-    Component.onCompleted: ShaderStudio.start()
-
     FrameAnimation {
         running: ShaderStudio.running
         onTriggered: ShaderStudio.frame(frameTime * 1000)

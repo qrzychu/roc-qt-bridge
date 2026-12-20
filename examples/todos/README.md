@@ -18,8 +18,8 @@ todos.send!(Changed({ id, done }))
 ```
 
 The list makes each todo with `slots.create!(qt_todo_item.new(...))` and keeps what that returns in
-the entry: when the entry goes, so does the object. The first two todos are made by `Start`, which
-QML calls when the window is there.
+the entry: when the entry goes, so does the object. The first two todos are made by `start!`, which
+the platform runs once when the app starts (`init!`).
 
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
 of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects

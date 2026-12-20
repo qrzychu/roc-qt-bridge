@@ -136,12 +136,6 @@ qt_clips = QtObject.create(clips, "/clips")
 	.with_slots(
 		|{ state, .. }, slot|
 			match slot {
-				Start => {
-					if !state.paused {
-						Clipboard.watch_all!(clips, clipboard)
-					}
-					Ok((state, []))
-				}
 				Copied({ answer, .. }) => Ok((capture(state, answer), []))
 				TogglePaused => {
 					paused = !state.paused
@@ -184,7 +178,11 @@ qt_clips = QtObject.create(clips, "/clips")
 
 main = |{}|
 	QApp.new({})
-		.register(qt_clips.init(QtSingleton(initial)))
+		# Watching starts with the app.
+		.register(qt_clips.init!(QtSingleton(initial), |{ state, .. }| {
+			Clipboard.watch_all!(clips, clipboard)
+			state
+		}))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

@@ -46,7 +46,6 @@ update = |model, slot| {
 		SetPointer(pointer) => { ..model, pointer }
 		# Windows' setting for animations, at the start and when it changes.
 		MotionChanged({ answer, .. }) => { ..model, reduced: answer }
-		Start => model
 		SetSpeed(speed) => { ..model, speed }
 		SetGloss(gloss) => { ..model, gloss }
 		SetHue(hue) => { ..model, hue }
@@ -98,17 +97,15 @@ props = |model| {
 qt_shader_studio = QtObject.create(shader_studio, "/studio")
 	.with_public_props(props)
 	.with_slots(
-		|{ state, .. }, slot| {
-			if slot == Start {
-				Motion.watch!(shader_studio, 1)
-			}
-			Ok((update(state, slot), []))
-		},
+		|{ state, .. }, slot| Ok((update(state, slot), [])),
 	)
 
 main = |{}|
 	QApp.new({})
-		.register(qt_shader_studio.init(QtSingleton(initial)))
+		.register(qt_shader_studio.init!(QtSingleton(initial), |{ state, .. }| {
+			Motion.watch!(shader_studio, 1)
+			state
+		}))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

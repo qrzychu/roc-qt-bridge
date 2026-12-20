@@ -16,10 +16,7 @@ ApplicationWindow {
     color: "#0b0f1a"
 
     // Always dark, like the original.
-    Component.onCompleted: {
-        Application.styleHints.colorScheme = Qt.Dark
-        Aurora.start()
-    }
+    Component.onCompleted: Application.styleHints.colorScheme = Qt.Dark
 
     // Not while a panel is open, where keys are for its controls.
     readonly property bool keys: Aurora.panel === "Closed"

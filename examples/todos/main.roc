@@ -25,7 +25,7 @@ max_title = 40
 ## the object goes too. `id` is the object's.
 # Entry : { id : U64, item : Slots.Owned(_), title : Str, done : Bool }
 
-# TodosModel : { entries : List(Entry), draft : Str, started : Bool }
+# TodosModel : { entries : List(Entry), draft : Str }
 
 ## Why the draft can't be added yet; "" when it can.
 # draft_error : TodosModel -> Str
@@ -44,9 +44,9 @@ draft_error = |model| {
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
 # initial : TodosModel
-initial = { entries: [], draft: "", started: Bool.False }
+initial = { entries: [], draft: "" }
 
-## The todos there are at the start, made by `Start`.
+## The todos there are at the start, made by `start!`.
 # first_items : List(ItemModel)
 first_items = [
 	{ ..new_item("Write the Qt platform"), details: "C++ host, Roc platform, QML", done: Bool.True },
@@ -68,7 +68,6 @@ update = |model, slot|
 		Remove(id) => { ..model, entries: model.entries.drop_if(|entry| entry.id == id) }
 		ClearDone => { ..model, entries: model.entries.drop_if(|entry| entry.done) }
 		# Made in the handler.
-		Start => model
 		Add => model
 		# The todos answer these with `Changed`, so the model waits for that.
 		MarkAllDone => model
@@ -86,6 +85,21 @@ update = |model, slot|
 		}
 	}
 
+# A new todo is an object, and its entry keeps it.
+add! = |slots, model, item| {
+	made = slots.create!(qt_todo_item.new(item))
+	{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
+}
+
+## Runs once, when the app starts: the first todos are objects too.
+start! = |{ state, slots, .. }| {
+	var $model = state
+	for item in first_items {
+		$model = add!(slots, $model, item)
+	}
+	$model
+}
+
 qt_todos = QtObject.create(todos, "/todos")
 	.creates(qt_todo_item)
 	.with_public_props(
@@ -98,26 +112,9 @@ qt_todos = QtObject.create(todos, "/todos")
 	)
 	.with_slots(
 		|{ state, slots, .. }, slot| {
-			# A new todo is an object, and its entry keeps it.
-			add! = |model, item| {
-				made = slots.create!(qt_todo_item.new(item))
-				{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
-			}
-
 			next =
 				match slot {
-					# QML asks for this when it has loaded, again after a hot reload.
-					Start =>
-						if state.started {
-							state
-						} else {
-							var $model = { ..state, started: Bool.True }
-							for item in first_items {
-								$model = add!($model, item)
-							}
-							$model
-						}
-					Add => if can_add(state) { add!({ ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
+					Add => if can_add(state) { add!(slots, { ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
 					# One object talking to many.
 					MarkAllDone => {
 						state.entries.for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
@@ -170,7 +167,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 
 main = |{}|
 	QApp.new({})
-		.register(qt_todos.init(QtSingleton(initial)))
+		.register(qt_todos.init!(QtSingleton(initial), start!))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ object, message, logger, .. }, err|
@@ -180,14 +177,13 @@ main = |{}|
 		)
 		.run()
 
-# A model with two todos, as `Start` makes them. `item` holds nothing here.
+# A model with two todos, as `start!` makes them. `item` holds nothing here.
 test_model = {
 	entries: [
 		{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
 		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
 	],
 	draft: "",
-	started: Bool.True,
 }
 
 expect {

@@ -269,7 +269,6 @@ update = |model, slot|
 		Failed(reason) => ({ ..model, action: Pause, problem: "Cannot play ${current(model).title}. ${reason}" }, [])
 		Heard({ samples, rate }) => ({ ..model, heard: Player.bands(samples, U32.max(rate, 1)) }, [])
 		Frame(ms) => ({ ..model, time: model.time + ms / 1000, bands: Player.approach(model.bands, model.heard, ms) }, [])
-		Start => (model, [])
 	}
 
 ## What fills the middle of the window.
@@ -361,7 +360,6 @@ qt_aurora = QtObject.create(aurora, "/aurora")
 	.with_slots(
 		|{ state, .. }, slot| {
 			match slot {
-				Start => Motion.watch!(aurora, 1)
 				Open(urls) => Files.describe!(aurora, open_files, urls)
 				AddFolder(folder) => Files.list!(aurora, add_folder, { folder, limit: folder_limit })
 				ReplaceFolder(folder) => Files.list!(aurora, replace_folder, { folder, limit: folder_limit })
@@ -377,7 +375,11 @@ qt_aurora = QtObject.create(aurora, "/aurora")
 
 main = |{}|
 	QApp.new({})
-		.register(qt_aurora.init(QtSingleton(initial)))
+		# Whether Windows wants less motion: asked once, then told of changes.
+		.register(qt_aurora.init!(QtSingleton(initial), |{ state, .. }| {
+			Motion.watch!(aurora, 1)
+			state
+		}))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

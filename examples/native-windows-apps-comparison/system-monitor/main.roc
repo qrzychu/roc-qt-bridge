@@ -123,7 +123,6 @@ qt_computer = QtObject.create(computer, "/computer")
 	.with_slots(
 		|{ state, .. }, slot| {
 			next = match slot {
-				Start => follow!(state)
 				TogglePause => follow!({ ..state, live: !state.live })
 				SetEveryMs(every_ms) => follow!({ ..state, every_ms })
 				SampleOnce => {
@@ -149,7 +148,8 @@ qt_computer = QtObject.create(computer, "/computer")
 
 main = |{}|
 	QApp.new({})
-		.register(qt_computer.init(QtSingleton(initial)))
+		# Sampling starts with the app.
+		.register(qt_computer.init!(QtSingleton(initial), |{ state, .. }| follow!(state)))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

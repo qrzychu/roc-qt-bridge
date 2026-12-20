@@ -374,7 +374,8 @@ for tests of what only such a build does: see [Long lists: `QtList`](#long-lists
 
 ## Writing an app
 
-An object is a `QtObject(state, props, slots, signals, errors)`. They
+An object is a `QtObject(state, props, slots, signals, errors, left)`, `left` being the
+errors its `handle_errors` leaves for the app's. They
 are inferred, so the object needs no annotation: the slots are the tags `with_slots`
 matches on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
@@ -385,7 +386,7 @@ objects. QML only gets a `double`, so do the arithmetic in Roc, and for long
 results give QML a text prop: `display: state.value.to_str()`.
 
 To lock the types in, annotate them. The signals then include `NoSignals`:
-`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _)`.
+`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _, _)`.
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,

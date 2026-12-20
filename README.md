@@ -544,10 +544,27 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   can't keep each other alive. Everything else uses a `Slots.Address(msg)`, the weak
   handle: `owned.address()`, `todo_items.at(id)`, `QtObject.address(Todos)`, or
   `slots.me()` for the object's own. An address keeps nothing alive; put it in
-  states, messages, props (QML sees `TodoItem#1000000`), or use it as a `Dict` key or
+  states, messages, props (see below), or use it as a `Dict` key or
   in a `Set` (equal by object and id). Give a child its owner's address, and children
   each other's addresses: when the owner drops the strong handles, they all go. A
   message to an object that is gone is dropped.
+- **objects in props**: an address in a prop is the object in QML, like C++'s
+  `Q_PROPERTY(Todo *selected ...)`. `selected : [None, Some(Slots.Address(...))]` (or a bare
+  address) is a prop of the object's QML type that is `null` for `None`, and becomes `null`
+  when the object goes. A list of addresses is a list model of the objects: the
+  delegate has `required property TodoItem modelData` and binds `modelData.title`, calls
+  `modelData.toggle()`. As the strong handles are in a `QtList`'s rows, show their addresses
+  with `QtObject.shown`: only the rows that changed are sent, and a move keeps its delegate.
+
+  ```roc
+  .with_public_props(|model| { todos: QtObject.shown(model.rows, |row| row.item.address()), selected: model.selected })
+  ```
+
+  An object QML passes to a slot (`Todos.select(modelData)`) arrives as its address. An
+  object made in a call exists before that call's props reach QML, so a prop can name it
+  at once. In a record row the object is that field's role. `roc.qmltypes` gives a prop its
+  object's type when the address's slot union is that of one object. See
+  `examples/object-props`.
 - **hearing from the objects it makes**: what C++ does with `connect` for each object it
   makes. `.creates_with(qt_todo_item, [...])` instead of `.creates(qt_todo_item)`, with
   any number of these:

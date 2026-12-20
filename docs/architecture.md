@@ -129,6 +129,26 @@ A `QtList` that is not a prop itself (inside a record, a tuple or a list, or in 
 `with_computed` made) is sent with all its rows at every change. It marks the list node it is
 sent as, and the host warns once for the prop when the object is made.
 
+### Objects in the props
+
+An address (`Slots.Address`) is an `Object` node: the object's name, or its kind's, and its id
+(-1 for an object of its own). A prop that is one, or `None`/`Some` of one, is a `QObject *`
+Q_PROPERTY. The `RocObject` keeps the name and id, and finds the object when QML reads the
+prop (`Host::objectFor`: the object, or the group's object with that id), so it is null for
+`None` and while the object isn't there. When an object of a group comes or goes, the props
+that name it emit their NOTIFY signal (`RocObject::objectChanged`). A list of addresses
+(`QtObject.shown`, a view, a plain list) is a list model whose `modelData` is the object; a
+record row with an address has the object as that field's role. Such a row is made again each
+time QML asks for it, not kept, since the object may be gone. `roc docs` names the kind of an
+address by its slot union, so `roc.qmltypes` types the prop (`RocTodoItem`).
+
+The other way, a `RocObject` in what QML sends is the same `Object` node, which parses as the
+address.
+
+`slots.create!` posts `Create`, and the host makes the object right after the call that asked
+for it, before that call's changes go to QML (`Host::makeObjects`). So a prop or a row that
+names a new object finds it.
+
 ### A view of a `QtCache`
 
 A `QtCache` (`platform/QtCache.roc`) is rows by key, in no order: a list of slots, each with a

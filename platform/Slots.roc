@@ -10,10 +10,35 @@ import Token
 ## checks every message against the slots of the object that gets it.
 Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 
-	## Where one object gets its messages (`QtObject.address`, or `at` for one
-	## object of a kind). `path` comes before the message: nothing for a single
-	## object, `At(id)` for one of a kind.
-	Address(_to) := { object : Str, path : List(QtValue.Node) }.{
+	## Where one object gets its messages (`QtObject.address`, `slots.me()`,
+	## `owned.address()`, or `at` for one object of a kind). `path` comes before
+	## the message: nothing for a single object, `At(id)` for one of a kind.
+	##
+	## An address is weak: it keeps nothing alive. Put it anywhere: in a state,
+	## a message, a prop, a `Dict` key or a `Set` (equal and hashed by the object
+	## and its id). A message to an object that is gone is dropped.
+	Address(to) := { object : Str, path : List(QtValue.Node), never : List(to) }.{
+		## Send it a message: `todo.send!(SetDone(Bool.True))`.
+		send! : Slots.Address(to), to => {}
+			where [to.QtValue.Encodable([])]
+		send! = |address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
+
+		## The id of one of a kind; 0 for a single object.
+		id : Slots.Address(to) -> U64
+		id = |address|
+			match address.path.get(1) {
+				Ok(n) => n.int.to_u64_wrap()
+				Err(_) => 0
+			}
+
+		is_eq : Slots.Address(to), Slots.Address(to) -> Bool
+		is_eq = |a, b| a.object == b.object and a.id() == b.id()
+
+		to_hash : Slots.Address(to), Hasher -> Hasher
+		to_hash = |address, hasher| Hasher.write_u64(Hasher.write_str(hasher, address.object), address.id())
+
+
+
 		## A text, so an address can be in a state (snapshots) or a message:
 		## `Board` for an object of its own, `Item#5` for one of a kind.
 		encoder_for : QtValue.Format -> (Slots.Address(to), List(QtValue.Node) -> Try(List(QtValue.Node), err))
@@ -38,10 +63,10 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 					match n.text.split_first("#") {
 						Ok({ before, after }) =>
 							match I64.from_str(after) {
-								Ok(id) => { object: before, path: Slots.path_to(id.to_u64_wrap()) }
-								Err(_) => { object: n.text, path: [] }
+								Ok(number) => { object: before, path: Slots.path_to(number.to_u64_wrap()), never: [] }
+								Err(_) => { object: n.text, path: [], never: [] }
 							}
-						Err(_) => { object: n.text, path: [] }
+						Err(_) => { object: n.text, path: [], never: [] }
 					}
 				Ok({ value, rest: QtValue.advance(cursor) })
 			}
@@ -54,7 +79,7 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 		## The address of one of them: `todo_items.at(id)`. A message to an
 		## object that is gone by the time it runs is dropped.
 		at : Slots.Kind(state, to), U64 -> Slots.Address(to)
-		at = |kind, id| { object: kind.object, path: Slots.path_to(id) }
+		at = |kind, id| { object: kind.object, path: Slots.path_to(id), never: [] }
 	}
 
 	## One object to make: `qt_todo_item.new({ title, done: Bool.False })` gives
@@ -67,15 +92,10 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	## This object's own address, to hand to another object, e.g. to an object it
 	## makes, which keeps it in its state to report to its owner.
 	me : Slots(msg) -> Slots.Address(msg)
-	me = |slots| { object: slots.object, path: slots.path }
+	me = |slots| { object: slots.object, path: slots.path, never: [] }
 
 	for_address : Slots.Address(msg) -> Slots(msg)
 	for_address = |address| { object: address.object, path: address.path }
-
-	## Send a message: `slots.send!(todos, Remove(3))`.
-	send! : Slots(msg), Slots.Address(to), to => {}
-		where [to.QtValue.Encodable([])]
-	send! = |_, address, message| Host.post!(address.object, address.path.concat(QtValue.encode(message)))
 
 	## Queue another call of one of this object's own slots: `slots.trigger!(Save)`.
 	trigger! : Slots(msg), msg => {}
@@ -83,36 +103,51 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	trigger! = |slots, message| Host.post!(slots.object, slots.path.concat(QtValue.encode(message)))
 
 	## An object of a kind that lives for as long as this value does, in any
-	## copy of it: in a row of a `QtList` or `QtCache`, anywhere else in a state,
-	## or in a message that waits. After the call in which the last copy goes,
-	## the platform removes the object, before the next message is handled: a
-	## message to it that waits is dropped.
+	## copy of it: in a row of a `QtList` or `QtCache`, or anywhere else in a
+	## state. After the call in which the last copy goes, the platform removes
+	## the object, before the next message is handled: a message to it that
+	## waits is dropped.
 	##
-	## Only `create!` makes one. `address` gives where the object gets its
-	## messages, which holds nothing: give that to whoever only talks to the
-	## object. For QML it is the object's id.
-	Owned := { token : Token }.{
-		id : Owned -> U64
+	## This is the strong handle. Only `create!` makes one, and only the object
+	## that made it holds it: it can't be in a message, a signal or a prop.
+	## Their types must encode without the error `StrongHandle`, and this
+	## encoder says it may give that (it never does: a state's snapshot and the
+	## first state given to `create!` take it). So ownership is a tree, and two
+	## objects can't keep each other. Give others `address()`, the weak form.
+	Owned(to) := { token : Token, object : Str, never : List(to) }.{
+		id : Slots.Owned(to) -> U64
 		id = |owned| owned.token.id()
 
 		## Where the object gets its messages. It does not keep the object.
-		address : Owned, Slots.Kind(state, to) -> Slots.Address(to)
-		address = |owned, kind| { object: kind.object, path: Slots.path_to(owned.token.id()) }
+		address : Slots.Owned(to) -> Slots.Address(to)
+		address = |owned| { object: owned.object, path: Slots.path_to(owned.token.id()), never: [] }
 
-		is_eq : Owned, Owned -> Bool
-		is_eq = |a, b| a.token == b.token
+		is_eq : Slots.Owned(to), Slots.Owned(to) -> Bool
+		is_eq = |a, b| a.object == b.object and a.token == b.token
 
-		## One node, as a `Token`: the id for QML, with the token's block as the
-		## node's text, so a message or a snapshot holds the object too.
-		encoder_for : QtValue.Format -> (Owned, List(QtValue.Node) -> Try(List(QtValue.Node), err))
-		encoder_for = |_| |owned, nodes| Ok(nodes.append(Token.to_node(owned.token)))
+		to_hash : Slots.Owned(to), Hasher -> Hasher
+		to_hash = |owned, hasher| Hasher.write_u64(Hasher.write_str(hasher, owned.object), owned.token.id())
 
-		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Owned, rest : QtValue.Cursor }, [InvalidQtValue]))
+
+		## `Owned` with two payloads: the kind's name, and the token (an `Int`
+		## node with the id, the token's block as its text), so a snapshot holds
+		## the object too.
+		encoder_for : QtValue.Format -> (Slots.Owned(to), List(QtValue.Node) -> Try(List(QtValue.Node), [StrongHandle]))
+		encoder_for = |_| |owned, nodes| Ok(nodes.append(QtValue.tag("Owned", 2)).append(QtValue.str(owned.object)).append(Token.to_node(owned.token)))
+
+		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Owned(to), rest : QtValue.Cursor }, [InvalidQtValue]))
 		parser_for = |_|
 			|cursor| {
-				n = QtValue.current(cursor)?
-				if n.kind == QtValue.kind_int {
-					Ok({ value: { token: Token.from_node(n) }, rest: QtValue.advance(cursor) })
+				head = QtValue.current(cursor)?
+				if head.kind != QtValue.kind_tag or head.text != "Owned" {
+					return Err(InvalidQtValue)
+				}
+				at_object = QtValue.advance(cursor)
+				object = QtValue.current(at_object)?
+				at_token = QtValue.advance(at_object)
+				n = QtValue.current(at_token)?
+				if object.kind == QtValue.kind_str and n.kind == QtValue.kind_int {
+					Ok({ value: { token: Token.from_node(n), object: object.text, never: [] }, rest: QtValue.advance(at_token) })
 				} else {
 					Err(InvalidQtValue)
 				}
@@ -132,13 +167,13 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 	## drops the value, the object is never there. The object whose handler
 	## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
 	## on its builder.
-	create! : Slots(msg), Slots.New(state, to) => Slots.Owned
-		where [state.QtValue.Encodable([])]
+	create! : Slots(msg), Slots.New(state, to) => Slots.Owned(to)
+		where [state.QtValue.Encodable([StrongHandle])]
 	create! = |_, new| {
 		id = Host.token_stat!(20)
 		token = Token.new!(Slots.kind_of(new.object), id)
-		Host.post!(new.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(new.state)))
-		{ token }
+		Host.post!(new.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
+		{ token, object: new.object, never: [] }
 	}
 
 	## Remove an object now, whoever still holds it: the handles left are then
@@ -153,4 +188,32 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 			Ok(first) => first.text
 			Err(_) => ""
 		}
+}
+
+
+# Addresses are equal, and hash, by the object and the id: a `Dict` key.
+expect {
+	a : Slots.Address([Poke])
+	a = { object: "Item", path: Slots.path_to(5), never: [] }
+	b : Slots.Address([Poke])
+	b = { object: "Item", path: Slots.path_to(5), never: [] }
+	c : Slots.Address([Poke])
+	c = { object: "Item", path: Slots.path_to(6), never: [] }
+	board : Slots.Address([Poke])
+	board = { object: "Board", path: [], never: [] }
+	held = Dict.empty().insert(a, "five").insert(c, "six").insert(board, "board")
+	a == b and a != c and a != board and held.get(b) == Ok("five") and held.get(board) == Ok("board") and held.len() == 3 and Set.from_list([a, b, c]).len() == 2
+}
+
+# A strong handle: equal by its token, its address is weak, and it goes through
+# a state's encoding (snapshots, `create!`) and back.
+expect {
+	owned : Slots.Owned([Poke])
+	owned = { token: Token.from_node(QtValue.node(QtValue.kind_int, "roc-qt:token:1:5", 5)), object: "Item", never: [] }
+	same : Slots.Owned([Poke])
+	same = { token: Token.from_node(QtValue.node(QtValue.kind_int, "", 5)), object: "Item", never: [] }
+	nodes = QtValue.encode_state(QtValue.Format.Snapshot, { title: "x", item: owned })
+	parsed : Try({ title : Str, item : Slots.Owned([Poke]) }, _)
+	parsed = QtValue.parse(nodes)
+	owned == same and owned.id() == 5 and owned.address() == { object: "Item", path: Slots.path_to(5), never: [] } and parsed == Ok({ title: "x", item: owned }) and parsed.map_ok(|state| state.item.token.is_held()) == Ok(Bool.True)
 }

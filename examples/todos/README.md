@@ -14,7 +14,7 @@ Objects can't read each other's state; they send messages. So the list keeps wha
 every todo, and a todo that is ticked tells the list:
 
 ```roc
-slots.send!(todos, Changed({ id, done }))
+todos.send!(Changed({ id, done }))
 ```
 
 The list makes each todo with `slots.create!(qt_todo_item.new(...))` and keeps what that returns in

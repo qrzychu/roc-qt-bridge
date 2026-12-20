@@ -17,9 +17,9 @@ QApp(err, _handler) := {
 }.{
 
 	## What the global handler gets: the object and the message that failed
-	## (rendered as JSON-like text, only when there is an error), a logger, and
-	## `slots.send!` to pass things back to any object. It has no
-	## slots of its own, so `slots.trigger!` can't be called.
+	## (rendered as JSON-like text, only when there is an error) and a logger.
+	## It can pass things back to any object with `address.send!(message)`. Its
+	## `slots` are of no object, so `slots.trigger!` can't be called.
 	ErrorContext : { object : Str, message : Str, logger : Logger, slots : Slots([]) }
 
 	new : {} -> QApp(err, [NoErrorHandler])
@@ -92,7 +92,7 @@ QApp(err, _handler) := {
 						object,
 						message: QtValue.render(message),
 						logger: Logger.for_object(object),
-						slots: Slots.for_address({ object, path: [] }),
+						slots: Slots.for_address({ object, path: [], never: [] }),
 					}
 					result.unhandled.for_each!(|error| on_error!(ctx, error))
 				}

@@ -277,10 +277,10 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	##     todos = QtObject.address(Todos)
 	##     qt_todos = QtObject.create(todos, "/todos")
-	##     slots.send!(todos, ClearDone)
+	##     todos.send!(ClearDone)
 	address : tag -> Slots.Address(msg)
 		where [tag.QtValue.Encodable([])]
-	address = |tag| { object: Slots.tag_name(tag), path: [] }
+	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
 
 	## The same for a kind of objects, any number of them, which come and go:
 	##
@@ -289,7 +289,7 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	##     # in the handler of an object built with `.creates(qt_todo_item)`:
 	##     todo = slots.create!(qt_todo_item.new(new_todo("Docs")))
-	##     slots.send!(todo.address(todo_items), Toggle)
+	##     todo.address().send!(Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
 	kind : tag -> Slots.Kind(state, msg)
@@ -329,7 +329,7 @@ QtObject(state, props, msg, signal, err) := {
 	##
 	## Unhandled errors of their objects go to `QApp.handle_errors` too.
 	creates : QtObject(state, props, msg, signal, err), QtObject(made, made_props, made_msg, made_signal, err) -> QtObject(state, props, msg, signal, err)
-		where [made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([]), made.QtValue.Parseable]
+		where [made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
 	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, [])) }
 
 	## Choose what QML sees. Every top-level field of the result becomes a
@@ -497,7 +497,7 @@ QtObject(state, props, msg, signal, err) := {
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
 	init : QtObject(state, props, msg, signal, err), [QtSingleton(state)] -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
 	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
@@ -509,12 +509,12 @@ QtObject(state, props, msg, signal, err) := {
 	parts_of = |builder, state| builder.makers().map(|make| make(state))
 
 	registration : QtObject(state, props, msg, signal, err), state -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration = |builder, state| QtObject.registered(builder, state, builder.parts_of(state))
 
 	## `parts`: the props of `state`.
 	registered : QtObject(state, props, msg, signal, err), state, List(Part(state)) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registered = |builder, state, parts| {
 		object: builder.object,
 		uri: builder.uri,
@@ -522,14 +522,14 @@ QtObject(state, props, msg, signal, err) := {
 		writes: builder.write_specs,
 		many: Bool.False,
 		kinds: builder.kinds,
-		snapshot: |{}| QtValue.encode_with(QtValue.Format.Snapshot, state),
+		snapshot: |{}| QtValue.encode_state(QtValue.Format.Snapshot, state),
 		restore: |nodes| {
 			parsed : Try(state, [InvalidQtValue])
 			parsed = QtValue.parse(nodes)
 			parsed.map_ok(|restored| QtObject.registration(builder, restored))
 		},
 		invoke!: |message| {
-			result = builder.call!({ object: builder.object, path: [] }, 0, state, message)
+			result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
 			next = Part.advance(parts, result.state)
 			{
 				registration: QtObject.registered(builder, result.state, next.parts),
@@ -571,7 +571,7 @@ QtObject(state, props, msg, signal, err) := {
 	##   and its id
 	## - the signals of a call come after the id of the object that sent them
 	registration_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration_many = |builder, members|
 		QtObject.registered_many(builder, members.map(|{ id, state }| { id, live: Live({ state, parts: builder.parts_of(state) }) }))
 
@@ -581,7 +581,7 @@ QtObject(state, props, msg, signal, err) := {
 	Member(state) : { id : U64, live : [Live({ state : state, parts : List(Part(state)) }), Away] }
 
 	registered_many : QtObject(state, props, msg, signal, err), List(Member(state)) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
+		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registered_many = |builder, members| {
 		object: builder.object,
 		uri: builder.uri,
@@ -589,7 +589,7 @@ QtObject(state, props, msg, signal, err) := {
 		writes: builder.write_specs,
 		many: Bool.True,
 		kinds: builder.kinds,
-		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_with(QtValue.Format.Snapshot, live.state)),
+		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {
 			head = message.first() ?? QtValue.null
@@ -607,7 +607,7 @@ QtObject(state, props, msg, signal, err) := {
 							Ok({ list, prev }) =>
 								match prev.live {
 									Live({ state, parts }) => {
-										result = builder.call!({ object: builder.object, path: Slots.path_to(id) }, id, state, body)
+										result = builder.call!({ object: builder.object, path: Slots.path_to(id), never: [] }, id, state, body)
 										next = Part.advance(parts, result.state)
 										{
 											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, live: Live({ state: result.state, parts: next.parts }) })),
@@ -790,7 +790,7 @@ expect {
 # Its snapshot for a hot reload has the threshold, and a plain list is taken too.
 expect {
 	parsed : Try({ names : QtList(Str), draft : Str }, [InvalidQtValue])
-	parsed = QtValue.parse(QtValue.encode_with(QtValue.Format.Snapshot, { ..test_model, names: test_model.names.change_threshold_for_full_reset(2).remove(1) }))
+	parsed = QtValue.parse(QtValue.encode_state(QtValue.Format.Snapshot, { ..test_model, names: test_model.names.change_threshold_for_full_reset(2).remove(1) }))
 	match parsed {
 		Ok(model) => model.names.items() == ["a", "c"] and (test_listed(model).next)({ ..model, names: model.names.remove(0).remove(0).append("z") }, 0).changes.len() == 4
 		Err(_) => Bool.False

@@ -23,7 +23,7 @@ max_title = 40
 ## What `Todos` knows about each todo. The rest, like its details, is the
 ## todo's own business. `item` keeps the todo's object: when the entry goes,
 ## the object goes too. `id` is the object's.
-# Entry : { id : U64, item : Slots.Owned, title : Str, done : Bool }
+# Entry : { id : U64, item : Slots.Owned(_), title : Str, done : Bool }
 
 # TodosModel : { entries : List(Entry), draft : Str, started : Bool }
 
@@ -120,11 +120,11 @@ qt_todos = QtObject.create(todos, "/todos")
 					Add => if can_add(state) { add!({ ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
 					# One object talking to many.
 					MarkAllDone => {
-						state.entries.for_each!(|entry| slots.send!(todo_items.at(entry.id), SetDone(Bool.True)))
+						state.entries.for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
 						state
 					}
 					Opened(id) => {
-						state.entries.drop_if(|entry| entry.id == id).for_each!(|entry| slots.send!(todo_items.at(entry.id), CloseDetails))
+						state.entries.drop_if(|entry| entry.id == id).for_each!(|entry| todo_items.at(entry.id).send!(CloseDetails))
 						state
 					}
 					_ => update(state, slot)
@@ -146,23 +146,23 @@ new_item = |title| { title, details: "", open: Bool.False, done: Bool.False }
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 	.with_writable([("details", EditDetails(""))])
 	.with_slots(
-		|{ state, id, slots, .. }, slot|
+		|{ state, id, .. }, slot|
 			match slot {
 				SetDone(done) => {
-					slots.send!(todos, Changed({ id, done }))
+					todos.send!(Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
 				EditDetails(details) => Ok(({ ..state, details }, []))
 				ToggleDetails => {
 					if !state.open {
-						slots.send!(todos, Opened(id))
+						todos.send!(Opened(id))
 					}
 					Ok(({ ..state, open: !state.open }, []))
 				}
 				CloseDetails => Ok(({ ..state, open: Bool.False }, []))
 				# The list decides: it removes the entry, and then this object.
 				Delete => {
-					slots.send!(todos, Remove(id))
+					todos.send!(Remove(id))
 					Ok((state, []))
 				}
 			},

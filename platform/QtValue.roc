@@ -141,6 +141,20 @@ QtValue := [].{
 		encoded
 	}
 
+	## A state for a snapshot (hot reload) or for `Slots.create!`: the only
+	## places a strong handle (`Slots.Owned`) may go. Its encoder says it may
+	## fail with `StrongHandle`, so a message, a signal or a prop that holds one
+	## (they need `Encodable([])`) does not compile. It never fails.
+	encode_state : Format, a -> List(Node) where [a.QtValue.Encodable([StrongHandle])]
+	encode_state = |format, value| {
+		Shape : a
+		encode_shape = Shape.encoder_for(format)
+		match encode_shape(value, []) {
+			Ok(encoded) => encoded
+			Err(StrongHandle) => []
+		}
+	}
+
 	## Append the nodes of `value` to `nodes`; signals are encoded one after
 	## another into a single list this way.
 	encode_into : List(Node), a -> List(Node) where [a.QtValue.Encodable([])]

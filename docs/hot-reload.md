@@ -59,7 +59,8 @@ Keys, in the app's window:
      starts without objects, so a new field in the state of a kind can't get a value this way), and
      tries once more. This only goes for fields of the state itself, not for records in it.
    - **Fresh state:** if it still fails, *every* object starts again from the new `init`, and services that need state
-     are stopped. The log says `FRESH STATE (an object's state doesn't parse into its new state type)`.
+     are stopped. Then the `init!` functions run, as at the first start; they don't run when the
+     state is kept. The log says `FRESH STATE (an object's state doesn't parse into its new state type)`.
 6. The old DLL is **unloaded** and deleted. Nothing points into it any more: the state was copied out, the waiting
    messages were copied, and the old code freed its app. (Tested with 20 reloads while a message was always waiting:
    memory stayed the same.)

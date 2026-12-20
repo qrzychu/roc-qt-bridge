@@ -155,7 +155,7 @@ Read first:
 
 - [main.roc:79-100](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L79-L100):
   `capture`, what a copy does to the model.
-- [main.roc:136-183](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L136-L183):
+- [main.roc:136-177](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L136-L177):
   the slots, with `Clipboard.watch_all!`.
 - [History.roc:1-38](../examples/native-windows-apps-comparison/clipboard-history/History.roc#L1-L38):
   the history, as in the original.
@@ -224,7 +224,7 @@ Read first:
 
 - [main.roc:36-44](../examples/native-windows-apps-comparison/system-monitor/main.roc#L36-L44):
   `follow!`, measuring or not.
-- [main.roc:123-148](../examples/native-windows-apps-comparison/system-monitor/main.roc#L123-L148):
+- [main.roc:123-147](../examples/native-windows-apps-comparison/system-monitor/main.roc#L123-L147):
   the slots, with `Measured`.
 - [Monitor.roc:5-44](../examples/native-windows-apps-comparison/system-monitor/Monitor.roc#L5-L44):
   the history, the filter and the sort, as in the original.
@@ -278,7 +278,7 @@ Four shaders that follow the pointer and three sliders, with a meter for the fra
 
 Read first:
 
-- [main.roc:40-66](../examples/native-windows-apps-comparison/shaders/main.roc#L40-L66): `update`,
+- [main.roc:40-65](../examples/native-windows-apps-comparison/shaders/main.roc#L40-L65): `update`,
   a message per frame.
 - [Studio.roc:67-95](../examples/native-windows-apps-comparison/shaders/Studio.roc#L67-L95): the
   pacing, with tests below it.
@@ -293,9 +293,9 @@ Plays a queue of music and video, with light trails that follow the music.
 
 Read first:
 
-- [main.roc:356-376](../examples/native-windows-apps-comparison/media-player/main.roc#L356-L376):
+- [main.roc:355-374](../examples/native-windows-apps-comparison/media-player/main.roc#L355-L374):
   the object, with two computed props and the taskbar progress.
-- [main.roc:390-426](../examples/native-windows-apps-comparison/media-player/main.roc#L390-L426):
+- [main.roc:392-428](../examples/native-windows-apps-comparison/media-player/main.roc#L392-L428):
   tests of the queue and the seeking.
 
 Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, signals, and `RocQt.Audio`, a C++ QML module
@@ -396,11 +396,11 @@ isn't the simplest way to write a todo app ([README](../examples/todos/README.md
 
 Read first:
 
-- [main.roc:60-87](../examples/todos/main.roc#L60-L87): the list's `update`, with a draft that
+- [main.roc:60-86](../examples/todos/main.roc#L60-L86): the list's `update`, with a draft that
   is checked as it is typed.
-- [main.roc:89-135](../examples/todos/main.roc#L89-L135): objects made with `slots.create!` and kept by their
-  entries, and one object sending to many.
-- [main.roc:146-169](../examples/todos/main.roc#L146-L169): `create_many`, one object per todo.
+- [main.roc:88-132](../examples/todos/main.roc#L88-L132): objects made with `slots.create!` (the first
+  ones by `init!`) and kept by their entries, and one object sending to many.
+- [main.roc:143-166](../examples/todos/main.roc#L143-L166): `create_many`, one object per todo.
 
 Shows: writable props, `create_many`, `address.send!`. Measured: editing one of 10,000 todos took
 247 µs, against 3.5 µs in C++ written for the measurement

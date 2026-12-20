@@ -521,6 +521,13 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **messages between objects**: `todos.send!(Remove(3))` sends to the object at that
   address, and Roc checks that it has the slot. `slots.trigger!` sends to the object
   itself. Messages are queued.
+- **at the start** (`init!`): `.register(qt_todos.init!(QtSingleton(initial), start!))` runs
+  `start!` once when the app starts, before the QML loads. It gets what a handler gets, with
+  `initial` as the state, and returns the state to start with, so it can make the first objects
+  and start services (`Motion.watch!`, `Telemetry.watch!`). Not after a hot reload, whose state
+  comes from the snapshot (only when the state starts fresh does it run again). `initial` is
+  also where a hot reload takes the value of a new field from. Objects that need nothing use
+  `init(QtSingleton(initial))`. See `examples/todos`.
 - **many objects of a kind**: `todo_items = QtObject.kind(TodoItem)` with
   `qt_todo_item = QtObject.create_many(todo_items, ...)`. A handler makes one with
   `slots.create!(qt_todo_item.new(state))`. The platform picks the object's id. The

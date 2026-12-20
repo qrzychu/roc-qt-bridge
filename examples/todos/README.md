@@ -2,13 +2,19 @@
 
 A todo list where every todo is a Roc object, and so a QObject, of its own.
 
-It shows how objects talk to each other, and isn't the simplest way to write a todo app. Each
-todo is split between two objects:
+It shows how objects talk to each other, and isn't the simplest way to write a todo app. There
+are three kinds of objects:
 
-| | `Todos`: an entry per todo | `TodoItem`: an object per todo |
-| --- | --- | --- |
-| Knows | `id`, `title`, `done`, and `item`, which keeps the object | `title`, `details`, `open`, `done` |
-| For | the count, finding duplicates, "Clear done" | its own row |
+| | `Todos`: an entry per todo | `TodoItem`: an object per todo | `TodoDetails`: one object |
+| --- | --- | --- | --- |
+| Knows | `id`, `title`, `done`, `item` (keeps the object), and `details` (keeps the details) | `title`, `description`, `done`, `showing`, and the details' address | `todo`: the todo shown, or `None` |
+| For | the count, finding duplicates, "Clear done" | its own row, highlighted while shown | the details pane |
+
+`TodoDetails` is not a singleton: `Todos` makes it in `start!`, keeps it, and gives its address to
+every todo it makes. A todo asks to be shown with `details.send!(Show(slots.me()))`; the details tell
+the todo shown before (`Shown(Bool.False)`) and the new one (`Shown(Bool.True)`) in `with_effects`.
+QML reaches the details as `Todos.details`, and `Todos.details.todo` is the todo object itself, or
+null.
 
 Objects can't read each other's state; they send messages. So the list keeps what it needs about
 every todo, and a todo that is ticked tells the list:

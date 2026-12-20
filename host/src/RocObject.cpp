@@ -77,12 +77,12 @@ QMultiHash<QString, RocObject *> &referrers()
     return all;
 }
 
-// `Some(object)`, the value at `pos`: where the object is, else `pos`.
+// `Some(object)` (any one-payload tag holding an object), the value at `pos`:
+// where the object is, else `pos`.
 size_t someObject(const qtvalue::Nodes &props, size_t pos)
 {
     const QtNode &node = props[pos];
-    if (node.kind == qtvalue::Tag && node.int_field == 1 && pos + 1 < props.count && props[pos + 1].kind == qtvalue::Object
-        && roc::strToBytes(node.text) == "Some")
+    if (node.kind == qtvalue::Tag && node.int_field == 1 && pos + 1 < props.count && props[pos + 1].kind == qtvalue::Object)
         return pos + 1;
     return pos;
 }

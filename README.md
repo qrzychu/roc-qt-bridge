@@ -658,8 +658,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   message to an object that is gone is dropped.
 - **objects in props**: an address in a prop is the object in QML, like C++'s
   `Q_PROPERTY(Todo *selected ...)`. `selected : [None, Some(Slots.Address(...))]` (or a bare
-  address) is a prop of the object's QML type that is `null` for `None`, and becomes `null`
-  when the object goes. A list of addresses is a list model of the objects: the
+  address, or any two tags with one empty, like `[None, Display(address)]`) is a prop of the
+  object's QML type that is `null` for the empty tag, and becomes `null` when the object goes.
+  Only `[None, Some(...)]` can be written from QML. A list of addresses is a list model of the objects: the
   delegate has `required property TodoItem modelData` and binds `modelData.title`, calls
   `modelData.toggle()`. As the strong handles are in a `QtList`'s rows, show their addresses
   with `QtObject.shown`: only the rows that changed are sent, and a move keeps its delegate.

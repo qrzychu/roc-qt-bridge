@@ -42,7 +42,8 @@ QString setterOf(const QString &prop)
     return name;
 }
 
-// An object (`Slots.Address`), or `[None, Some(object)]`: the object's kind.
+// An object (`Slots.Address`), or two tags, one empty and one holding an object
+// (`[None, Some(object)]`, any names): the object's kind.
 std::optional<QByteArray> objectKindOf(const QJsonObject &type)
 {
     if (type["k"].toString() == "object")
@@ -54,9 +55,9 @@ std::optional<QByteArray> objectKindOf(const QJsonObject &type)
     bool none = false;
     for (const QJsonValue &tag : tags) {
         const QJsonArray payloads = tag["payloads"].toArray();
-        if (tag["name"].toString() == "None" && payloads.isEmpty())
+        if (payloads.isEmpty())
             none = true;
-        else if (tag["name"].toString() == "Some" && payloads.size() == 1 && payloads[0]["k"].toString() == "object")
+        else if (payloads.size() == 1 && payloads[0]["k"].toString() == "object")
             kind = payloads[0]["kind"].toString().toUtf8();
     }
     return none ? kind : std::nullopt;

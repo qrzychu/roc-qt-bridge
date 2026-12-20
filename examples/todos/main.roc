@@ -3,6 +3,7 @@ app [main] { pf: platform "../../platform/main.roc" }
 import pf.QtList
 import pf.QtObject
 import pf.QApp
+import pf.Slots
 
 # The commented-out type annotations in this file are completely optional: Roc
 # infers every one of them. Uncomment any of them to lock that type in, so a
@@ -11,12 +12,15 @@ import pf.QApp
 # Without them, the values say what they are where it matters: `3.U64` is an
 # integer and not a decimal.
 
-# Where the objects get their messages. There is one `Todos`, and any number of
-# `TodoItem`s: `todo_items.at(id)` is the address of one. Roc checks every
+# Where the objects get their messages. There is one `Todos`, any number of
+# `TodoItem`s (`todo_items.at(id)` is the address of one), and one
+# `TodoDetails`, which `Todos` makes and hands to each todo. Roc checks every
 # message against the slots of the object it goes to.
 todos = QtObject.address(Todos)
 
 todo_items = QtObject.kind(TodoItem)
+
+todo_details = QtObject.kind(TodoDetails)
 
 # max_title : U64
 max_title = 40
@@ -26,7 +30,10 @@ max_title = 40
 ## the object goes too. `id` is the object's.
 # Entry : { id : U64, item : Slots.Owned(_), title : Str, done : Bool }
 
-# TodosModel : { entries : QtList(Entry), draft : Str }
+# TodosModel : { entries : QtList(Entry), draft : Str, details : [NotYet, Made(Slots.Owned(_))] }
+#
+# `details` is `NotYet` only in `initial`: `start!` makes the details object
+# before any todo, as a state can't hold a handle before the app runs.
 #
 # A `QtList`, not a `List`: a row it removes is freed at once, and with it the
 # strong handle (roc-qt stops on handles in a plain `List`).
@@ -48,20 +55,20 @@ draft_error = |model| {
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
 # initial : TodosModel
-initial = { entries: QtList.from_list([]), draft: "" }
+initial = { entries: QtList.from_list([]), draft: "", details: NotYet }
 
 ## The todos there are at the start, made by `start!`.
 # first_items : List(ItemModel)
 first_items = [
-	{ ..new_item("Write the Qt platform"), details: "C++ host, Roc platform, QML", done: Bool.True },
+	{ ..new_item("Write the Qt platform"), description: "C++ host, Roc platform, QML", done: Bool.True },
 	new_item("Hot reload"),
 ]
 
 ## The slots of `Todos` that only change its state: each tag here is a method
 ## in QML (`Todos.clearDone()`). The others make objects or talk to them, in
-## the handler below.
+## the handler below. It is pure so that the expects at the bottom can do their testing
 # update : TodosModel, _ -> TodosModel
-update = |model, slot|
+pure_update = |model, slot|
 	match slot {
 		# Makes the prop `draft` writable: QML's `Todos.draft = text` runs this, so
 		# the draft is validated on every keystroke. Over-long drafts are
@@ -83,15 +90,20 @@ update = |model, slot|
 			}
 	}
 
-# A new todo is an object, and its entry keeps it.
-add! = |slots, model, item| {
-	made = slots.create!(qt_todo_item.new(item))
-	{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
-}
+# A new todo is an object, and its entry keeps it. Each todo gets the address
+# of the details, so it can ask to be shown there.
+add! = |slots, model, item|
+	match model.details {
+		Made(details) => {
+			made = Slots.create!(slots, qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: details.address(), showing: Bool.False }))
+			{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
+		}
+		NotYet => model
+	}
 
-## Runs once, when the app starts: the first todos are objects too.
+## Runs once, when the app starts: the details first, then the first todos.
 start! = |{ state, slots, .. }| {
-	var $model = state
+	var $model = { ..state, details: Made(Slots.create!(slots, qt_details.new({ todo: None }))) }
 	for item in first_items {
 		$model = add!(slots, $model, item)
 	}
@@ -100,6 +112,7 @@ start! = |{ state, slots, .. }| {
 
 qt_todos = QtObject.create(todos, "/todos")
 	.creates(qt_todo_item)
+	.creates(qt_details)
 	.with_public_props(
 		|model| {
 			remaining: model.entries.fold(
@@ -113,6 +126,11 @@ qt_todos = QtObject.create(todos, "/todos")
 			draft: model.draft,
 			draft_error: draft_error(model),
 			can_add: can_add(model),
+			# The details object, for the pane in Main.qml.
+			details: match model.details {
+				Made(details) => Some(details.address())
+				NotYet => None
+			},
 		},
 	)
 	.with_slots(
@@ -129,52 +147,79 @@ qt_todos = QtObject.create(todos, "/todos")
 						state.entries.items().for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
 						state
 					}
-					Opened(id) => {
-						state.entries.items().drop_if(|entry| entry.id == id).for_each!(|entry| todo_items.at(entry.id).send!(CloseDetails))
-						state
-					}
 					# Roc 0.1.0 doesn't narrow `other => update(state, other)` to the tags left,
 					# so each pure slot is passed on by name.
-					SetDraft(text) => update(state, SetDraft(text))
-					Remove(id) => update(state, Remove(id))
-					ClearDone => update(state, ClearDone)
-					Changed(change) => update(state, Changed(change))
+					SetDraft(text) => pure_update(state, SetDraft(text))
+					Remove(id) => pure_update(state, Remove(id))
+					ClearDone => pure_update(state, ClearDone)
+					Changed(change) => pure_update(state, Changed(change))
 				}
 
 			Ok((next, []))
 		},
 	)
 
-## One todo: each is a QObject of its own, with this state.
-# ItemModel : { title : Str, details : Str, open : Bool, done : Bool }
+## One todo: each is a QObject of its own. What `new_item` gives, plus the
+## details' address and whether the details show this todo.
+# ItemModel : { title : Str, description : Str, done : Bool }
 
 # new_item : Str -> ItemModel
-new_item = |title| { title, details: "", open: Bool.False, done: Bool.False }
+new_item = |title| { title, description: "", done: Bool.False }
 
-# `id` is the number the platform gave this todo. `SetDone` and `SetDetails` make
-# `done` and `details` writable from QML: the host finds them by their names.
+# `id` is the number the platform gave this todo. `SetDone` and `SetDescription`
+# make `done` and `description` writable from QML: the host finds them by their names.
+# `showing` is set by the details (`Shown`), and Main.qml highlights the row.
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 	.with_slots(
-		|{ state, id, .. }, slot|
+		|{ state, id, slots, .. }, slot|
 			match slot {
 				SetDone(done) => {
 					todos.send!(Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
-				SetDetails(details) => Ok(({ ..state, details }, []))
+				SetDescription(description) => Ok(({ ..state, description }, []))
 				ToggleDetails => {
-					if !state.open {
-						todos.send!(Opened(id))
-					}
-					Ok(({ ..state, open: !state.open }, []))
+					state.details.send!(if state.showing { Close } else { Show(slots.me()) })
+					Ok((state, []))
 				}
-				CloseDetails => Ok(({ ..state, open: Bool.False }, []))
+				Shown(showing) => Ok(({ ..state, showing }, []))
 				# The list decides: it removes the entry, and then this object.
 				Delete => {
+					if state.showing {
+						state.details.send!(Close)
+					}
 					todos.send!(Remove(id))
 					Ok((state, []))
 				}
 			},
+	)
+
+## The details: one object, not a singleton. `Todos` keeps it and QML reaches it
+## as `Todos.details`; `todo` is the todo shown, or null in QML.
+# DetailsModel : { todo : [None, Display(Slots.Address(_))] }
+
+# The shown todo is told it is shown, and the one before that it isn't.
+qt_details = QtObject.create_many(todo_details, "/todo-details")
+	.with_update(
+		|_, slot|
+			match slot {
+				Show(todo) => { todo: Display(todo) }
+				Close => { todo: None }
+			},
+	)
+	.with_effects(
+		|{ before, after, .. }, _| {
+			if before.todo != after.todo {
+				match before.todo {
+					Display(todo) => todo.send!(Shown(Bool.False))
+					None => {}
+				}
+				match after.todo {
+					Display(todo) => todo.send!(Shown(Bool.True))
+					None => {}
+				}
+			}
+		},
 	)
 
 main = |{}|
@@ -190,20 +235,21 @@ test_model = {
 		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
 	]),
 	draft: "",
+	details: NotYet,
 }
 
 expect {
-	model = test_model |> update(SetDraft(" Docs ")) |> update(Changed({ id: 2, done: Bool.True }))
+	model = test_model |> pure_update(SetDraft(" Docs ")) |> pure_update(Changed({ id: 2, done: Bool.True }))
 	model.entries.items().map(|entry| (entry.id, entry.done)) == [(1, Bool.True), (2, Bool.True)] and can_add(model)
 }
 
 expect {
-	model = test_model |> update(ClearDone)
+	model = test_model |> pure_update(ClearDone)
 	model.entries.items().map(|entry| entry.id) == [2]
 }
 
 expect {
-	model = test_model |> update(Remove(1))
+	model = test_model |> pure_update(Remove(1))
 	model.entries.items().map(|entry| entry.id) == [2]
 }
 
@@ -211,12 +257,12 @@ expect !can_add(test_model)
 
 # A duplicate can't be added, and says why.
 expect {
-	model = test_model |> update(SetDraft("Hot reload"))
+	model = test_model |> pure_update(SetDraft("Hot reload"))
 	draft_error(model) == "Already on the list" and !can_add(model)
 }
 
 # Too long: rejected, the draft stays as it was.
 expect {
-	model = test_model |> update(SetDraft("ok")) |> update(SetDraft(Str.repeat("x", 41)))
+	model = test_model |> pure_update(SetDraft("ok")) |> pure_update(SetDraft(Str.repeat("x", 41)))
 	model.draft == "ok"
 }

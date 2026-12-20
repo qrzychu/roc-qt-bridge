@@ -7,7 +7,7 @@ QML on both sides, so only the language behind it differs.
 | --- | --- | --- | --- |
 | [calculator](calculator) | 188 | 114 | [source](https://github.com/qt/qtbase/tree/6.8/examples/widgets/widgets/calculator) |
 | [contactlist](contactlist) | 104 | 54 | [source](https://github.com/qt/qtdeclarative/tree/6.8/examples/quickcontrols/contactlist) |
-| [subscription](subscription) | 84 | 56 | [source](https://github.com/qt/qtbase/tree/6.8/examples/corelib/bindableproperties) |
+| [subscription](subscription) | 84 | 41 | [source](https://github.com/qt/qtbase/tree/6.8/examples/corelib/bindableproperties) |
 
 Lines of logic, without blank lines, comments and tests. Each page says what the numbers leave
 out, and where C++ does better.

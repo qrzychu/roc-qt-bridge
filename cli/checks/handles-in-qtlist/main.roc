@@ -33,7 +33,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_board.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(|_, _| {})
 		.run()
 
 # Not on the builder: an annotation of a QtObject whose state holds a

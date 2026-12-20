@@ -58,8 +58,9 @@ allocate.
   become roles (`model.title`). Delegates survive updates.
 - **Slots are calls.** `Counter.send("Update", "Inc")` is a method call on the
   QObject with no JS helper layer. Roc's parser validates the message against
-  the slot union. Unknown tags or payloads become typed `BadMessage` errors
-  in Roc, so they are never silently ignored.
+  the slot union. Unknown tags or payloads are logged by the platform
+  (`bad message ...`, or what the object's `on_bad_message` does), so they are
+  never silently ignored.
 - **Writable properties.** Props with a setter slot (`SetDraft`) get a WRITE
   accessor. `Todos.draft = text` (or a `Binding` to it) runs the slot
   `SetDraft(text)` before the assignment returns. Qt 6's `QBindable` isn't

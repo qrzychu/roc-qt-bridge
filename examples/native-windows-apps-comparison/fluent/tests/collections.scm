@@ -1,5 +1,5 @@
 ; The steps of the original's collections-dnd-pinning.scm and the collections of
-; its gallery.scm. The file dialog of the export is left out.
+; its gallery.scm. The original leaves out the export's file dialog; the last test, ours, has it.
 
 (test "lists, trees and sorting"
   (setup (window-size 1120 740))
@@ -53,3 +53,13 @@
     (expect-visible (text "Flyout: Open"))
     (key-press "Escape")
     (expect-visible (text "Flyout: Closed"))))
+
+(test "the metrics are exported"
+  (setup (window-size 1120 740))
+  (steps
+    (select (list-box "Categories") "collections")
+    (scroll-to (button "Export CSV..."))
+    (click (button "Export CSV..."))
+    (save-file-at "metrics.csv")
+    (expect-visible (text "Saved 5 rows."))
+    (expect-file "metrics.csv" "Component,Category,Score,Coverage,Health\nFluent Button,Input,96,98%,Excellent\nFluent Tabs,Navigation,84,92%,Good\nData Grid,Collections,71,87%,Good\nDate Picker,Pickers,58,79%,Needs work\nContent Dialog,Overlays,91,95%,Excellent\n")))

@@ -9,73 +9,63 @@ import pf.QApp
 
 savings = QtObject.address(Savings)
 
-# Model : { monthly : Dec, rate : Dec, years : U64, selected : U64 }
+Model : { monthly : Dec, rate : Dec, years : U64, selected : U64 }
 
-# initial : Model
+initial : Model
 initial = { monthly: 200, rate: 5, years: 10.U64, selected: 10.U64 }
 
 # Before the first payment.
 nothing = { paid: 0, total: 0 }
 
 ## A month later: interest on what is there, then the payment.
-# next_month : Dec, Model -> Dec
+next_month : Dec, Model -> Dec
 next_month = |total, { monthly, rate, .. }| total * (1 + rate / 1200) + monthly
 
 ## A year later: twelve more payments, and twelve months of interest.
-# next_year : { paid : Dec, total : Dec }, Model -> { paid : Dec, total : Dec }
+next_year : { paid : Dec, total : Dec }, Model -> { paid : Dec, total : Dec }
 next_year = |{ paid, total }, model| {
 	paid: paid + model.monthly * 12,
 	total: (1..=12).iter().fold(total, |sum, _| next_month(sum, model)),
 }
 
 ## What was paid and what it grew to, at the end of each year.
-# by_year : Model -> List({ paid : Dec, total : Dec })
+by_year : Model -> List({ paid : Dec, total : Dec })
 by_year = |model| {
 	add_year = |rows, _| rows.append(next_year(rows.last() ?? nothing, model))
 	(1..=model.years).iter().fold([], add_year)
 }
 
+update = |model, slot|
+	match slot {
+		SetMonthly(monthly) => { ..model, monthly }
+		SetRate(rate) => { ..model, rate }
+		SetYears(years) => { ..model, years, selected: years }
+		# The chart counts bars from 0.
+		BarClicked(index) => { ..model, selected: index + 1 }
+	}
+
 qt_savings = QtObject.create(savings, "/savings")
-	.with_public_props(
+	.with_more_props(
 		|model| {
 			rows = by_year(model)
 			chosen = rows.get(model.selected.minus_saturated(1)) ?? nothing
 			{
-				monthly: model.monthly,
-				rate: model.rate,
-				years: model.years,
 				# One list per set of bars.
 				paid: rows.map(|row| row.paid),
 				interest: rows.map(|row| row.total - row.paid),
 				labels: rows.map_with_index(|_, i| (i + 1).to_str()),
 				highest: (rows.last() ?? nothing).total,
-				selected: model.selected,
 				selected_paid: chosen.paid,
 				selected_total: chosen.total,
 			}
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetMonthly(monthly) => Ok(({ ..state, monthly }, []))
-				SetRate(rate) => Ok(({ ..state, rate }, []))
-				SetYears(years) => Ok(({ ..state, years, selected: years }, []))
-				# The chart counts bars from 0.
-				BarClicked(index) => Ok(({ ..state, selected: index + 1 }, []))
-			},
-	)
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_savings.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 # Without interest, the savings are what was paid.

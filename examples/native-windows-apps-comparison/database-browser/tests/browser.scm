@@ -83,3 +83,10 @@
     (click (button "Export CSV"))
     (expect-visible (text "status: Exported 1 rows"))
     (expect-file "results.csv" "missing,count,ratio,city,trace\r\nNULL,42,1.25,London,X'00CAFE'\r\n")))
+
+(test "a failed export is shown by the object's recover"
+  (steps
+    (expect-visible (text "1–200"))
+    (send "Database" "Export" "no-such-folder/a<b>.csv")
+    (expect-visible (text "status: Query failed"))
+    (expect-visible (text "1–200"))))

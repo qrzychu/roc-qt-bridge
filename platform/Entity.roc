@@ -20,6 +20,12 @@ Entity := {
 	## and each assignment is sent to the object as the slot `slot(value)`.
 	writes : List(Entity.WriteSpec),
 
+	## The builder each part of the props comes from (`with_public_props`,
+	## `with_computed`, ...; none for the whole state), and mistakes in the order
+	## of the builders: the host names them in its messages, and stops.
+	parts : List(Str),
+	problems : List(Str),
+
 	## A group of objects (`QtObject.create_many`) instead of one. `properties`
 	## and the messages then say which object they are about; see
 	## `QtObject.registration_many`.
@@ -62,6 +68,8 @@ Entity := {
 		uri: "",
 		properties: |{}| [],
 		writes: [],
+		parts: [],
+		problems: [],
 		many: Bool.False,
 		invoke!: |_| { entity: Entity.away({}), changes: [], signals: [] },
 		snapshot: |{}| [],

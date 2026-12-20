@@ -10,7 +10,7 @@ comes from.
 
 ## Where to look first
 
-1. [calculator](#calculator): the same QML in front of Roc and of C++, about 114 lines against 188.
+1. [calculator](#calculator): the same QML in front of Roc and of C++, about 111 lines against 188.
 2. [subscription](#subscription): rules as plain functions of the state, next to Qt's bindable
    properties.
 3. [data-grid](#data-grid): a table of 10,000 people, searched and sorted, from a `QtCache` and a
@@ -33,18 +33,18 @@ A pocket calculator where `1 + 2 × 3` is 7, with memory, and `####` when there 
 
 Read first:
 
-- [main.roc:28-70](../examples/qt-comparison/calculator/main.roc#L28-L70): `calculate`, `total`,
+- [main.roc:29-71](../examples/qt-comparison/calculator/main.roc#L29-L71): `calculate`, `total`,
   `show` and the two operator helpers. They are C++'s `calculate`, `total`, `showResult`,
   `sumOperator` and `productOperator`; compare with
   [cpp/calculator.cpp:56-99](../examples/qt-comparison/calculator/cpp/calculator.cpp#L56-L99).
-- [main.roc:72-134](../examples/qt-comparison/calculator/main.roc#L72-L134): `update`, one branch
+- [main.roc:73-135](../examples/qt-comparison/calculator/main.roc#L73-L135): `update`, one branch
   per button.
-- [main.roc:152-184](../examples/qt-comparison/calculator/main.roc#L152-L184): tests that press
+- [main.roc:147-179](../examples/qt-comparison/calculator/main.roc#L147-L179): tests that press
   keys and read the display.
 
-Shows: `with_public_props`, `with_slots`, a `Try` per operation, `expect` tests of the logic.
+Shows: `with_public_props`, `with_update`, a `Try` per operation, `expect` tests of the logic.
 
-Against C++: 114 lines of Roc against 188 of C++, of which 53 are the header
+Against C++: 111 lines of Roc against 188 of C++, of which 53 are the header
 ([README](../examples/qt-comparison/calculator/README.md)). The C++ is easy to read too; most of
 the difference is the declarations. In C++ the slots change the object, so the order of the
 statements matters; in Roc a slot returns a new state. The numbers are `Dec` in Roc and `double`
@@ -58,11 +58,12 @@ Read first:
 
 - [main.roc:14-42](../examples/qt-comparison/subscription/main.roc#L14-L42): the rules, each a
   function of the state.
-- [main.roc:44-61](../examples/qt-comparison/subscription/main.roc#L44-L61): the object.
+- [main.roc:44-53](../examples/qt-comparison/subscription/main.roc#L44-L53): `update` and the object.
 
-Shows: props computed from the state on every message, tags as props (`country`).
+Shows: the state as props plus two more (`with_more_props`), props computed from the state on every
+message, tags as props (`country`).
 
-Against C++: 56 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
+Against C++: 43 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
 C++ uses Qt's bindable properties, which find out by themselves what a rule depends on; Roc works
 every prop out again and compares the results, which doesn't matter for a price. Each C++ property
 is declared four times. The C++ QML compares with real enum values, ours with text, so a typo
@@ -76,18 +77,18 @@ lines changed.
 
 Read first:
 
-- [main.roc:32-58](../examples/qt-comparison/contactlist/main.roc#L32-L58): the byte order of
-  names, the sorted insert and `update`.
-- [main.roc:60-62](../examples/qt-comparison/contactlist/main.roc#L60-L62): the whole model for
+- [main.roc:31-50](../examples/qt-comparison/contactlist/main.roc#L31-L50): the sorted insert,
+  by bytes (`Text.compare_exact`), and `update`.
+- [main.roc:52-54](../examples/qt-comparison/contactlist/main.roc#L52-L54): the whole model for
   QML: `.with_public_props(|list| { items: list })`.
 
 Shows: a plain `List` of records as a list model; the host finds the rows that changed.
 
-Against C++: 54 lines against Qt's 104 of `contactmodel.h` and `.cpp`
+Against C++: 44 lines against Qt's 104 of `contactmodel.h` and `.cpp`
 ([README](../examples/qt-comparison/contactlist/README.md)). The C++ names every field in an enum,
 `data`, `roleNames`, `get`, `append` and `set`, and needs the right `beginInsertRows` for each
-change. C++ does better at sorting text (Roc 0.1.0 has no order for text, so the app compares
-bytes) and at moving a row: with a plain `List` a renamed contact that moves far updates every row
+change. C++ does better at sorting text (Roc 0.1.0 has no order for text, so the platform's `Text`
+compares bytes) and at moving a row: with a plain `List` a renamed contact that moves far updates every row
 in between. For long lists see [performance.md](performance.md#lists): the same app with a
 `QtList` changes one of 10,000 contacts in 22 µs, against 5.7 µs in C++ and 5,383 µs with a plain
 list prop.
@@ -108,7 +109,7 @@ Read first: [main.roc:6-28](../examples/native-windows-apps-comparison/counter/m
 
 Shows: an object in three lines. In the original a button changes the count itself; here it sends
 a message (`Counter.increase()`) and Roc decides what it means
-([README](../examples/native-windows-apps-comparison/counter/README.md)). 39 lines of Roc, the
+([README](../examples/native-windows-apps-comparison/counter/README.md)). 33 lines of Roc, the
 original's test unchanged.
 
 ### http
@@ -117,17 +118,17 @@ Fetch a URL; see the status, the time, the headers and the body.
 
 Read first:
 
-- [main.roc:77-86](../examples/native-windows-apps-comparison/http/main.roc#L77-L86): `fetch!`,
+- [main.roc:79-88](../examples/native-windows-apps-comparison/http/main.roc#L79-L88): `fetch!`,
   which calls `Http.start!`.
-- [main.roc:113-157](../examples/native-windows-apps-comparison/http/main.roc#L113-L157): the
+- [main.roc:115-159](../examples/native-windows-apps-comparison/http/main.roc#L115-L159): the
   object; the answer arrives as `HttpDone`, a failure is a tag per reason, and the slot returns a
   signal.
-- [Show.roc](../examples/native-windows-apps-comparison/http/Show.roc): formatting, with tests.
+- [Show.roc](../examples/native-windows-apps-comparison/http/Show.roc): durations and the start of a body, with tests.
 
 Shows: `Http`, `Clipboard.write!`, signals. Against the original: there a request lives in a cell
 and changing the cell cancels it; here that is `Http.cancel!`
 ([README](../examples/native-windows-apps-comparison/http/README.md)). The tests run against a TLS
-server inside the test runner. 166 lines of Roc.
+server inside the test runner. 157 lines of Roc.
 
 ### tcp
 
@@ -136,16 +137,16 @@ response line by line.
 
 Read first:
 
-- [main.roc:170-205](../examples/native-windows-apps-comparison/tcp/main.roc#L170-L205): what
+- [main.roc:169-204](../examples/native-windows-apps-comparison/tcp/main.roc#L169-L204): what
   happens on the page's connection, one `TcpEvent` at a time.
-- [main.roc:227-257](../examples/native-windows-apps-comparison/tcp/main.roc#L227-L257): the
+- [main.roc:226-256](../examples/native-windows-apps-comparison/tcp/main.roc#L226-L256): the
   streamed lines, a `QtList` where each new line past 1,000 pushes out the oldest.
 - [Wire.roc:20-36](../examples/native-windows-apps-comparison/tcp/Wire.roc#L20-L36): putting lines
   together from pieces of bytes.
 
 Shows: `Tcp`, `QtList`. Against the original: there the connection is a task that can wait, which
 is shorter for a conversation with steps; here everything is a message and the state remembers how
-far it is ([README](../examples/native-windows-apps-comparison/tcp/README.md)). 373 lines of Roc.
+far it is ([README](../examples/native-windows-apps-comparison/tcp/README.md)). 389 lines of Roc.
 
 ### clipboard-history
 
@@ -153,9 +154,9 @@ The last 50 things copied, text and images: search, pin, copy again.
 
 Read first:
 
-- [main.roc:79-100](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L79-L100):
+- [main.roc:80-101](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L80-L101):
   `capture`, what a copy does to the model.
-- [main.roc:136-177](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L136-L177):
+- [main.roc:137-185](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L137-L185):
   the slots, with `Clipboard.watch_all!`.
 - [History.roc:1-38](../examples/native-windows-apps-comparison/clipboard-history/History.roc#L1-L38):
   the history, as in the original.
@@ -178,7 +179,7 @@ Read first:
 
 Shows: `Files` (describe, list, read, hash, watch). Against the original: there a watcher on the
 selection asks for the digest, so nothing has to be stopped by hand; here `inspect!` stops and
-starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 403 lines
+starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 401 lines
 of Roc.
 
 ### database-browser
@@ -187,14 +188,14 @@ Look around in a SQLite file: tables, pages of rows, queries of your own.
 
 Read first:
 
-- [main.roc:65-95](../examples/native-windows-apps-comparison/database-browser/main.roc#L65-L95):
+- [main.roc:66-96](../examples/native-windows-apps-comparison/database-browser/main.roc#L66-L96):
   a page read in the background, and the app's own queries.
-- [main.roc:133-195](../examples/native-windows-apps-comparison/database-browser/main.roc#L133-L195):
-  the slots, `QueryDone`, and errors of this object turned into a message.
-- [Browser.roc:5-25](../examples/native-windows-apps-comparison/database-browser/Browser.roc#L5-L25):
+- [main.roc:130-190](../examples/native-windows-apps-comparison/database-browser/main.roc#L130-L190):
+  the slots, `QueryDone`, and errors of this object turned into a problem shown.
+- [Browser.roc:5-22](../examples/native-windows-apps-comparison/database-browser/Browser.roc#L5-L22):
   parameters from text.
 
-Shows: `SQLite.start!`, `SQLite.query!`, `Files.write!`, a `handle_errors` for one object.
+Shows: `SQLite.start!`, `SQLite.query!`, `Files.write!`, a `recover` for one object.
 Against the original: there a worker task follows a cell; here the handler does the effects
 ([README](../examples/native-windows-apps-comparison/database-browser/README.md)). The rows stay a
 plain `List`: SQLite makes the pages.
@@ -206,9 +207,9 @@ part for real hardware has never been tried with a device.
 
 Read first:
 
-- [main.roc:152-161](../examples/native-windows-apps-comparison/device-configurator/main.roc#L152-L161):
+- [main.roc:160-169](../examples/native-windows-apps-comparison/device-configurator/main.roc#L160-L169):
   a row for the log, a `QtList` that keeps the newest 256.
-- [main.roc:200-255](../examples/native-windows-apps-comparison/device-configurator/main.roc#L200-L255):
+- [main.roc:196-251](../examples/native-windows-apps-comparison/device-configurator/main.roc#L196-L251):
   connecting, to the simulation or to `Devices.open!`.
 
 Shows: `Devices`, `QtList`, a simulation that answers with the same messages as a device, so the
@@ -222,11 +223,11 @@ Processor, memory, disk, network and graphics memory over 60 samples, and a tabl
 
 Read first:
 
-- [main.roc:36-44](../examples/native-windows-apps-comparison/system-monitor/main.roc#L36-L44):
+- [main.roc:38-46](../examples/native-windows-apps-comparison/system-monitor/main.roc#L38-L46):
   `follow!`, measuring or not.
-- [main.roc:123-147](../examples/native-windows-apps-comparison/system-monitor/main.roc#L123-L147):
+- [main.roc:125-149](../examples/native-windows-apps-comparison/system-monitor/main.roc#L125-L149):
   the slots, with `Measured`.
-- [Monitor.roc:5-44](../examples/native-windows-apps-comparison/system-monitor/Monitor.roc#L5-L44):
+- [Monitor.roc:6-45](../examples/native-windows-apps-comparison/system-monitor/Monitor.roc#L6-L45):
   the history, the filter and the sort, as in the original.
 
 Shows: `Telemetry`, Qt Graphs for the charts. Against the original: there a watcher on the cells
@@ -240,7 +241,7 @@ Command Prompt, PowerShell and WSL in tabs.
 
 Read first:
 
-- [main.roc:104-148](../examples/native-windows-apps-comparison/terminal-workspace/main.roc#L104-L148):
+- [main.roc:105-149](../examples/native-windows-apps-comparison/terminal-workspace/main.roc#L105-L149):
   starting a shell with `Pty.start!`, and what comes back.
 - [Screen.roc:80-111](../examples/native-windows-apps-comparison/terminal-workspace/Screen.roc#L80-L111):
   `feed`, the parser of what the shell writes.
@@ -259,15 +260,15 @@ Pictures made in Roc: a time series of 12,000 samples, a node graph, a map with 
 
 Read first:
 
-- [main.roc:60-113](../examples/native-windows-apps-comparison/graphics/main.roc#L60-L113): an
+- [main.roc:61-110](../examples/native-windows-apps-comparison/graphics/main.roc#L61-L110): an
   object whose shapes are a computed prop, and an SVG export.
-- [main.roc:129-143](../examples/native-windows-apps-comparison/graphics/main.roc#L129-L143):
+- [main.roc:126-140](../examples/native-windows-apps-comparison/graphics/main.roc#L126-L140):
   clicks, keys and panning on the node graph.
 - [Graph.roc:54-86](../examples/native-windows-apps-comparison/graphics/Graph.roc#L54-L86): the
   graph as a list of shapes.
 
 Shows: `Drawing`, `with_computed`, `Drawing.navigate`, `Drawing.to_svg`. Against the original:
-1,230 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
+1,193 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
 platform ([README](../examples/native-windows-apps-comparison/graphics/README.md)). Measured in
 that README: 500 circles that all change take 15 ms a frame with `Drawing`, 28 with QML's `Canvas`
 and 84 with QML items.
@@ -278,9 +279,9 @@ Four shaders that follow the pointer and three sliders, with a meter for the fra
 
 Read first:
 
-- [main.roc:40-65](../examples/native-windows-apps-comparison/shaders/main.roc#L40-L65): `update`,
+- [main.roc:41-66](../examples/native-windows-apps-comparison/shaders/main.roc#L41-L66): `update`,
   a message per frame.
-- [Studio.roc:67-95](../examples/native-windows-apps-comparison/shaders/Studio.roc#L67-L95): the
+- [Studio.roc:69-97](../examples/native-windows-apps-comparison/shaders/Studio.roc#L69-L97): the
   pacing, with tests below it.
 
 Shows: `Motion.watch!`, a shader's uniforms as props. Against the original: there the platform
@@ -293,12 +294,12 @@ Plays a queue of music and video, with light trails that follow the music.
 
 Read first:
 
-- [main.roc:355-374](../examples/native-windows-apps-comparison/media-player/main.roc#L355-L374):
-  the object, with two computed props and the taskbar progress.
-- [main.roc:392-428](../examples/native-windows-apps-comparison/media-player/main.roc#L392-L428):
+- [main.roc:356-374](../examples/native-windows-apps-comparison/media-player/main.roc#L356-L374):
+  the object, with two computed props, and the effects with the taskbar progress.
+- [main.roc:386-422](../examples/native-windows-apps-comparison/media-player/main.roc#L386-L422):
   tests of the queue and the seeking.
 
-Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, signals, and `RocQt.Audio`, a C++ QML module
+Shows: `Motion`, `Taskbar`, `Files`, `with_computed`, `with_effects`, signals, and `RocQt.Audio`, a C++ QML module
 of the platform. Against the original: one Qt `MediaPlayer` plays both kinds, but QML keeps it in
 step by hand, which Roc can't check
 ([README](../examples/native-windows-apps-comparison/media-player/README.md)). Measured in that
@@ -310,9 +311,9 @@ Harbourline, a game: run three refrigerated depots for 13 weeks.
 
 Read first:
 
-- [main.roc:60-82](../examples/native-windows-apps-comparison/business-dashboard/main.roc#L60-L82):
+- [main.roc:61-83](../examples/native-windows-apps-comparison/business-dashboard/main.roc#L61-L83):
   forecasting only when the plan changes, and closing a week.
-- [main.roc:206-257](../examples/native-windows-apps-comparison/business-dashboard/main.roc#L206-L257):
+- [main.roc:207-251](../examples/native-windows-apps-comparison/business-dashboard/main.roc#L207-L251):
   the slots and the CSV export.
 
 Shows: one object with many props, from pure modules. The simulation, `Harbourline.roc`, is the
@@ -326,15 +327,15 @@ A gallery of Fluent 2 controls with one theme, backdrop and density, and a comma
 
 Read first:
 
-- [main.roc:76-119](../examples/native-windows-apps-comparison/fluent/main.roc#L76-L119): commands
+- [main.roc:76-121](../examples/native-windows-apps-comparison/fluent/main.roc#L76-L121): commands
   that go to other objects with `address.send!`.
-- [main.roc:266-285](../examples/native-windows-apps-comparison/fluent/main.roc#L266-L285): a pure
-  change, then the effects: a toast and `WindowFrame.set!`.
+- [main.roc:268-286](../examples/native-windows-apps-comparison/fluent/main.roc#L268-L286): a pure
+  change, then the effects (`with_effects`): a toast and `WindowFrame.set!`.
 - [Forms.roc:104-121](../examples/native-windows-apps-comparison/fluent/Forms.roc#L104-L121): a
   number box that works out `12 * 3`.
 
 Shows: nine objects that send each other messages, `WindowFrame`, `Clipboard`, `Files`. Against the
-original: 1,130 lines of Roc in `main.roc`, 930 in modules and 3,200 of QML, against 5,200 lines of
+original: 1,020 lines of Roc in `main.roc`, 910 in modules and 3,200 of QML, against 5,200 lines of
 Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 ## Roc and C++ together
@@ -343,12 +344,12 @@ Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 A savings calculator: Roc works out the numbers and Qt Graphs, a C++ library, draws them.
 
-Read first: [main.roc:18-67](../examples/roc-and-cpp/main.roc#L18-L67): the sums, and the lists
+Read first: [main.roc:18-62](../examples/roc-and-cpp/main.roc#L18-L62): the sums, and the lists
 that become bars.
 
 Shows: a list prop as a JS array (`Savings.paid.values`) for a C++ component, and a click on a bar
 as a message. Neither side knows about the other; they meet in QML
-([README](../examples/roc-and-cpp/README.md)). 63 lines of Roc. For C++ of your own,
+([README](../examples/roc-and-cpp/README.md)). 57 lines of Roc. For C++ of your own,
 `RocQt.Audio` in [host/audio](../host/audio) is the example.
 
 ## Lists and tables
@@ -359,11 +360,11 @@ as a message. Neither side knows about the other; they meet in QML
 
 Read first:
 
-- [main.roc:79-110](../examples/long-list/main.roc#L79-L110): `update`, the list's functions with
+- [main.roc:62-91](../examples/long-list/main.roc#L62-L91): `update`, the list's functions with
   `?`.
-- [main.roc:47-64](../examples/long-list/main.roc#L47-L64): `place`, finding a row's place by
+- [main.roc:31-47](../examples/long-list/main.roc#L31-L47): `place`, finding a row's place by
   halving, with `get`.
-- [main.roc:115-128](../examples/long-list/main.roc#L115-L128): a handler that can fail.
+- [main.roc:96-109](../examples/long-list/main.roc#L96-L109): a handler that can fail.
 
 Shows: `QtList` (`update`, `insert`, `move`, `remove`, `replace`), and a UI test that fails when a
 change copies the list ([README](../examples/long-list/README.md)). Measured with the contact list
@@ -378,11 +379,11 @@ updates.
 
 Read first:
 
-- [main.roc:119-140](../examples/data-grid/main.roc#L119-L140): `update`, plain functions on the
+- [main.roc:111-126](../examples/data-grid/main.roc#L111-L126): `update`, plain functions on the
   cache.
-- [main.roc:142-164](../examples/data-grid/main.roc#L142-L164): the sort key, the filter and the
+- [main.roc:129-151](../examples/data-grid/main.roc#L129-L151): the sort key, the filter and the
   view, defined once.
-- [main.roc:168-181](../examples/data-grid/main.roc#L168-L181): the object, `with_view`.
+- [main.roc:155-168](../examples/data-grid/main.roc#L155-L168): the object, `with_view`.
 
 Shows: `QtCache`, `QtView`, a grid component in QML. Against the same table in C++ with a
 `QSortFilterProxyModel` ([performance.md](performance.md#tables)), at 100,000 people: a change to

@@ -11,7 +11,7 @@ and the same technique, bindable properties, behind QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 84 lines | 55 |
-| Roc | 56 lines | 54 |
+| Roc | 43 lines | 54 |
 
 Both versions pass `tests/subscription.scm`.
 
@@ -38,7 +38,7 @@ is_valid = |{ country, age, .. }| country != NoCountry and age > 12
   ```roc
   .with_computed(
   	|{ country, duration, .. }| (country, duration),
-  	|_model, (country, duration)| { price_per_month: discount(duration) * base_price(country) },
+  	|(country, duration)| { price_per_month: discount(duration) * base_price(country) },
   )
   ```
 - What C++ adds is around the rules: each property is declared four times (`Q_PROPERTY`, the

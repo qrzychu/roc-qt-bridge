@@ -55,6 +55,10 @@
 //   press-enter <control>, expect-progress <progress-bar> idle or indeterminate.
 //   advance-time <ms>: moves the clock that time limits and durations of Http and Tcp go by, which
 //   stands still otherwise (Clock.h).
+// The app's objects: send "Counter" "Tag" "payload" ... calls `Counter.send("Tag", "payload", ...)`
+//   as QML would (each argument a string), to send what the QML doesn't, such as a message that
+//   isn't one of the slots. expect-log "text": a warning the app logged since the start (a
+//   `logger.log_error!`, or the platform's `bad message ...`) contains the text.
 // The network: there is none; see TestServer.h for what there is instead.
 // Steps for a drawing or anything else, at places in thousandths of its size:
 //   wheel <control> x y dx dy (pixels; down and right are positive, 48 is a notch),
@@ -67,7 +71,8 @@
 //   expect-mark-count <control> "layer" 12, expect-a11y-label <control> "layer" 3 "text".
 // More for rows: activate-row <list> "3" (clicks it and presses Return), expect-row-selected
 //   <list> "3" (the delegate is `highlighted`).
-// Setup: (setup (window-size 420 236))
+// Setup: (setup (window-size 420 236)). (setup (expect-start-error "text")): the app must
+//   fail to start, with a message that has the text (a mistake the platform reports at start).
 //
 // With a file `measurements.json` next to the tests, `Telemetry` gives what is in
 // it: a list of runs, one for each `Telemetry.watch!`, each a list of samples.

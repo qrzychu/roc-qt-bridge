@@ -23,29 +23,30 @@ shown_lines = 1000.U64
 ## `target` is where the page's connection goes. `bytes` and `lines` are what
 ## arrived on it for the request it is doing: an unfinished line, and the
 ## lines before.
-# Model : {
-# 	host : Str,
-# 	port : Str,
-# 	local : Bool,
-# 	path : Str,
-# 	session : [Disconnected, Opening, Connected, Asking],
-# 	target : Wire.Target,
-# 	requests : U64,
-# 	bytes : List(U8),
-# 	lines : List(Str),
-# 	connection_status : Str,
-# 	answer_status : Str,
-# 	head : List(Str),
-# 	streaming : Bool,
-# 	stream_target : Wire.Target,
-# 	stream_bytes : List(U8),
-# 	stream_lines : QtList(Str),
-# 	stream_count : U64,
-# 	stream_status : Str,
-# 	received : U64,
-# 	title : Str,
-# 	problem : Str,
-# }
+Model : {
+	host : Str,
+	port : Str,
+	local : Bool,
+	path : Str,
+	session : [Disconnected, Opening, Connected, Asking],
+	target : Wire.Target,
+	requests : U64,
+	bytes : List(U8),
+	lines : List(Str),
+	connection_status : Str,
+	answer_status : Str,
+	head : List(Str),
+	streaming : Bool,
+	stream_target : Wire.Target,
+	stream_bytes : List(U8),
+	stream_lines : QtList(Str),
+	stream_count : U64,
+	stream_status : Str,
+	received : U64,
+	title : Str,
+	problem : Str,
+}
+initial : Model
 initial = {
 	host: "example.com",
 	port: "443",
@@ -135,14 +136,12 @@ tcp_target = |{ host, port, security }| { host, port, security, connect_timeout_
 
 # ── The page's connection ──────────────────────────────────────────────
 
-connect! = |model|
-	match form_target(model) {
-		Ok(target) => {
-			Tcp.connect!(wire, page_connection, tcp_target(target))
-			{ ..no_problem(model), session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" }
-		}
-		Err(_) => model
-	}
+connect! = |model| {
+	# Nothing happens while the form doesn't say where to.
+	target = form_target(model) ?? return model
+	Tcp.connect!(wire, page_connection, tcp_target(target))
+	{ ..no_problem(model), session: Opening, target, requests: 0, connection_status: "Connecting to ${describe(target)}…" }
+}
 
 ask! = |model|
 	if Wire.valid_path(model.path) {
@@ -206,23 +205,23 @@ page_event! = |model, event|
 
 # ── The streamed response ──────────────────────────────────────────────
 
-stream! = |model|
-	match form_target(model) {
-		Ok(target) if Wire.valid_path(model.path) => {
-			Tcp.connect!(wire, stream_connection, tcp_target(target))
-			{
-				..no_problem(model),
-				streaming: Bool.True,
-				stream_target: target,
-				stream_bytes: [],
-				stream_lines: model.stream_lines.replace([]),
-				stream_count: 0,
-				stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
-			}
+stream! = |model| {
+	target = form_target(model) ?? return model
+	if Wire.valid_path(model.path) {
+		Tcp.connect!(wire, stream_connection, tcp_target(target))
+		{
+			..no_problem(model),
+			streaming: Bool.True,
+			stream_target: target,
+			stream_bytes: [],
+			stream_lines: model.stream_lines.replace([]),
+			stream_count: 0,
+			stream_status: "Streaming GET ${model.path} from ${describe(target)}…",
 		}
-		Ok(_) => { ..model, stream_status: bad_path }
-		Err(_) => model
+	} else {
+		{ ..model, stream_status: bad_path }
 	}
+}
 
 ## The newest `shown_lines` lines. For each new line past that the oldest goes:
 ## QML hears of one line that came and one that went.
@@ -333,42 +332,37 @@ qt_wire = QtObject.create(wire, "/tcp")
 		},
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetHost(host) => Ok(({ ..state, host }, []))
-				SetPort(port) => Ok(({ ..state, port }, []))
-				SetLocal(local) => Ok(({ ..state, local }, []))
-				SetPath(path) => Ok(({ ..state, path }, []))
+		|{ state, .. }, slot| {
+			next = match slot {
+				SetHost(host) => { ..state, host }
+				SetPort(port) => { ..state, port }
+				SetLocal(local) => { ..state, local }
+				SetPath(path) => { ..state, path }
 
-				Connect => Ok((connect!(state), []))
+				Connect => connect!(state)
 				Disconnect => {
 					Tcp.close!(page_connection)
-					Ok(({ ..no_problem(state), session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }, []))
+					{ ..no_problem(state), session: Disconnected, connection_status: "Disconnected. Dropping the connection closed it." }
 				}
-				SendHead => Ok((if state.session == Connected { ask!(state) } else { state }, []))
+				SendHead => if state.session == Connected { ask!(state) } else { state }
 
-				StreamGet => Ok((stream!(state), []))
+				StreamGet => stream!(state)
 				Stop => {
 					Tcp.close!(stream_connection)
-					Ok(({ ..state, streaming: Bool.False, stream_status: "Stopped after ${count(state.stream_count, "line")}." }, []))
+					{ ..state, streaming: Bool.False, stream_status: "Stopped after ${count(state.stream_count, "line")}." }
 				}
 
-				TcpEvent({ id, answer }) => Ok((if id == page_connection { page_event!(state, answer) } else { stream_event!(state, answer) }, []))
-				DismissProblem => Ok((no_problem(state), []))
-			},
+				TcpEvent({ id, answer }) => if id == page_connection { page_event!(state, answer) } else { stream_event!(state, answer) }
+				DismissProblem => no_problem(state)
+			}
+			Ok((next, []))
+		},
 	)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_wire.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
-				},
-		)
 		.run()
 
 expect form_target({ host: " example.com ", port: "443", local: Bool.False }) == Ok({ host: "example.com", port: 443, security: Tls })

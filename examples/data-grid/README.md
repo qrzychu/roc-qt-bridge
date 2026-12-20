@@ -15,15 +15,15 @@ This one isn't based on an existing sample. It shows `QtCache` and `QtView`
 The state has the people by id, in no order, and what the user chose:
 
 ```roc
-Model : { people : QtCache(U64, Person), search : Str, column : Str, descending : Bool, selected : I64, ... }
+Model : { people : QtCache(U64, Person), search : Str, column : [Name, City, Age, Score, Id], descending : Bool, selected : I64, ... }
 ```
 
 The changes are pure functions on the cache, in a pure `update`:
 
 ```roc
-Rename(id, name) => { people: all.update(id, |p| { ..p, name }), ... }
-Remove(id) => { people: all.remove(id), ... }
-Reload => { people: all.load(rows, |p| p.id), ... }
+Rename(id, name) => { ..model, people: model.people.update(id, |p| { ..p, name }) }
+Remove(id) => { ..model, people: model.people.remove(id), selected: ... }
+Reload => { ..model, people: model.people.load(fresh(model), |p| p.id), made: model.made + 1 }
 ```
 
 What QML sees is a view of the cache, defined once. The filter and the order each name what they
@@ -58,11 +58,11 @@ shows what it is given and says what the user asked for:
 ```qml
 DataGrid {
     rows: People.rows
-    columns: [{ role: "name", title: "Name", width: 260, editable: true }, { role: "age", title: "Age", width: 100 }]
+    columns: [{ role: "name", title: "Name", width: 260, editable: true, sortBy: "Name" }, { role: "age", title: "Age", width: 100, sortBy: "Age" }]
     keyRole: "id"; selectedKey: People.selected
-    sortRole: People.column; descending: People.descending
+    sortedBy: People.column; descending: People.descending
     total: People.total
-    onSortRequested: role => People.sortBy(role)
+    onSortRequested: by => People.sortBy(by)
     onRowSelected: key => People.select(key)
     onCellEdited: (key, role, text) => People.rename(key, text)
 }

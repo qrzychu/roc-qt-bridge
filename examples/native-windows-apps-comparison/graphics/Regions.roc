@@ -115,7 +115,7 @@ Regions := [].{
 					[
 						Fill(Regions.color_of(region.rainfall)),
 						Stroke("border", 1),
-						Opacity(if region.rainfall >= low and region.rainfall <= high 1 else 0.22),
+						Opacity(if region.rainfall >= low and region.rainfall <= high { 1 } else { 0.22 }),
 						Mark({ layer: "regions", id: region.id, label: Regions.describe(region) }),
 					],
 				),
@@ -155,7 +155,7 @@ flow = |a, b, width, dash| {
 	# A curve with one control point, beside the middle.
 	control = { x: (a.x + b.x) / 2 - dy * 0.18, y: (a.y + b.y) / 2 + dx * 0.18 }
 	# It stops before the dot in the middle of the region.
-	points = List.from_iter(0.U64.range_inclusive_to(16).iter()).map(
+	points = List.from_iter((0..=16).iter()).map(
 		|i| {
 			t = i.to_f64() / 16 * 0.9
 			mix = |p, c, q| (1 - t) * (1 - t) * p + 2 * t * (1 - t) * c + t * t * q

@@ -175,7 +175,6 @@ main = |{}|
 			|{ logger, .. }, err|
 				match err {
 					Refused => logger.log_error!("a slot failed, as it was asked to")
-					BadMessage(text) => logger.log_error!("bad message ${text}")
 				},
 		)
 		.run()

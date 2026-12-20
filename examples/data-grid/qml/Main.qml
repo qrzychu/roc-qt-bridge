@@ -50,20 +50,20 @@ ApplicationWindow {
             Layout.fillHeight: true
             rows: People.rows
             columns: [
-                { role: "name", title: "Name", width: 260, editable: true },
-                { role: "city", title: "City", width: 180, editable: true },
-                { role: "age", title: "Age", width: 100 },
-                { role: "score", title: "Score", width: 120 },
-                { role: "id", title: "Id", width: 100 }
+                { role: "name", title: "Name", width: 260, editable: true, sortBy: "Name" },
+                { role: "city", title: "City", width: 180, editable: true, sortBy: "City" },
+                { role: "age", title: "Age", width: 100, sortBy: "Age" },
+                { role: "score", title: "Score", width: 120, sortBy: "Score" },
+                { role: "id", title: "Id", width: 100, sortBy: "Id" }
             ]
             keyRole: "id"
             selectedKey: People.selected
-            sortRole: People.column
+            sortedBy: People.column
             descending: People.descending
             searchText: People.search
             total: People.total
             onSearchEdited: text => People.setSearch(text)
-            onSortRequested: role => People.sortBy(role)
+            onSortRequested: by => People.sortBy(by)
             onRowSelected: key => People.select(key)
             onCellEdited: (key, role, text) => role === "name" ? People.rename(key, text) : People.move(key, text)
         }

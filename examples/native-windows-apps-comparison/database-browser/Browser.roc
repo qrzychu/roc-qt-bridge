@@ -14,13 +14,10 @@ Browser := [].{
 		} else if input == "NULL" {
 			[Null]
 		} else {
-			match I64.from_str(input) {
-				Ok(number) => [Int(number)]
-				Err(_) =>
-					match F64.from_str(input) {
-						Ok(number) => [Real(number)]
-						Err(_) => [Text(input)]
-					}
+			match (I64.from_str(input), F64.from_str(input)) {
+				(Ok(whole), _) => [Int(whole)]
+				(_, Ok(real)) => [Real(real)]
+				_ => [Text(input)]
 			}
 		}
 

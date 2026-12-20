@@ -38,8 +38,15 @@
    (as nodes) and its writable props.
 3. The host reads the app's Roc types (`roc.types.json`, next to the exe or in the app's `build`
    folder; `roc-qt` writes it with `roc docs`, see `host/src/DocsProbe.h`). The signals, the
-   row types of list props, the slot methods and the shape of a group without objects come from
+   row types of list props, the slot methods, the props of `with_setters_for` (marked
+   `Writable` in the type), the state's fields of `with_more_props` (`AllFields`, which stays
+   in a tuple where `Whole` doesn't) and the shape of a group without objects come from
    there, so an object without types is an error.
+   So are two mistakes the compiler can't see: a prop that two builders define (the types say
+   which part of the props each prop is in, `roc_qt_describe` which builder made each part) and
+   `with_public_props` (or `with_more_props`) after a builder that adds props (Roc notes it as
+   the builder is made).
+   Both stop the start (`Host::addTypes`); after a hot reload they are logged.
 4. The host builds a `RocObject` per object (a `RocGroup` per group). Its metaobject is built at
    runtime with `QMetaObjectBuilder`. Each becomes a singleton type of the QML module `Roc`
    under its name (`qmlRegisterSingletonType`), and the app's `qmldir` has `import Roc`. The
@@ -55,7 +62,10 @@
 2. `Host::invoke` → `roc_qt_invoke(app, index, nodes)`.
 3. In Roc, `Entity.invoke!` parses the nodes into the slot union and runs the
    slot. Effects run here: SQLite, logging, `trigger!`, which is queued and
-   never re-enters Roc. The slot's error handlers run too.
+   never re-enters Roc. Then the effects of `with_effects`, with the state before and after the
+   slot, and after an error the slot's error handlers instead. A message that
+   doesn't parse never reaches the slot: the object's `on_bad_message!` gets
+   it as text (by default it logs `bad message <text>`), and the state stays.
 4. Roc re-projects the props and diffs them against the old props
    (`QtValue.changed_fields`). It returns the new app box, only the changed
    fields as `Field(index)` + value, and the signals as tags. Of a list it
@@ -124,6 +134,11 @@ WriteProperty metacall builds `Tag("SetDraft", 1), Str(text)` and calls
 `Host::invoke`. If the prop then differs from the written value (Roc rejected
 or changed it), `applyChanges` emits `draftChanged()` as well. QML still
 shows what it wrote, and the bindings have to read Roc's value again.
+
+A prop of `with_setters_for` has no slot: its write is `Tag("=baud", 1)` and the value, a
+name no slot can have. `QtObject.call!` sees it before the slots: the setter encodes its record,
+puts the value in the field (`QtValue.with_field`) and parses the record back, so a value of
+the wrong type fails to parse and goes to `on_bad_message`.
 
 A `QtList` that is not a prop itself (inside a record, a tuple or a list, or in what
 `with_computed` made) is sent with all its rows at every change. It marks the list node it is

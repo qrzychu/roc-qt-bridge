@@ -336,6 +336,13 @@ Host::Described Host::describe()
     Described result;
     result.qml = roc::strToQString(described.qml);
     const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
+    const auto texts = [](const RocList &list) {
+        QStringList out;
+        const auto *elements = roc::listElements<RocStr>(list);
+        for (size_t i = 0; i < list.length; ++i)
+            out.append(roc::strToQString(elements[i]));
+        return out;
+    };
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
         ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, {}, {}, {}};
@@ -343,6 +350,8 @@ Host::Described Host::describe()
         const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
         for (size_t w = 0; w < o.writes.length; ++w)
             info.writeSpecs.append({roc::strToQString(writeSpecs[w].prop), roc::strToQString(writeSpecs[w].slot)});
+        info.parts = texts(o.parts);
+        info.problems = texts(o.problems);
         result.objects.append(info);
     }
     roc::strDecref(described.qml);
@@ -353,6 +362,8 @@ Host::Described Host::describe()
             roc::strDecref(w.prop);
             roc::strDecref(w.slot);
         });
+        for (const RocList &texts : {o.parts, o.problems})
+            roc::listDecref<RocStr>(texts, [](const RocStr &text) { roc::strDecref(text); });
         roc::strDecref(o.uri);
     });
     return result;
@@ -646,17 +657,29 @@ QString Host::addTypes(Described &described)
                              [&](const WriteSpec &known) { return known.prop == spec.prop; }))
                 info.writeSpecs.append(spec);
     }
+    // Mistakes in the props, which Roc's types can't show: the same prop from
+    // two builders, `with_public_props` after one that adds props.
+    QStringList problems;
+    for (const ObjectInfo &info : std::as_const(described.objects)) {
+        for (const QString &problem : info.problems)
+            problems.append(info.name + ": " + problem);
+        problems.append(propProblems(info.name, info.types, info.parts));
+    }
     if (missing.isEmpty())
-        return {};
+        return problems.join("\nroc-qt: ");
     const QString which = missing.join(", ");
+    QString text;
     if (!m_typesFound)
-        return QString("there are no Roc types (%1), so the objects %2 have no signals, typed slots or row types. "
+        text = QString("there are no Roc types (%1), so the objects %2 have no signals, typed slots or row types. "
                        "roc-qt build, run, dev and package make them; plain roc build doesn't")
             .arg(TypeInfoFile, which);
-    return QString("the Roc types have nothing for %1. They are read from main.roc, for objects written as "
-                   "`todos = QtObject.address(Todos)` and `qt_todos = QtObject.create(todos, ...)` (or QtObject.kind and create_many) "
-                   "at its top level")
-        .arg(which);
+    else
+        text = QString("the Roc types have nothing for %1. They are read from main.roc, for objects written as "
+                       "`todos = QtObject.address(Todos)` and `qt_todos = QtObject.create(todos, ...)` (or QtObject.kind and create_many) "
+                       "at its top level")
+                   .arg(which);
+    problems.prepend(text);
+    return problems.join("\nroc-qt: ");
 }
 
 bool Host::writeTypes(const RocAppApi &api)

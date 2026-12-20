@@ -27,15 +27,16 @@ programs = |profile|
 
 ## `Starting` has the programs that are still to try, should the one that is
 ## starting not exist. `back` is how many lines the user scrolled back.
-# Tab : {
-# 	id : U64,
-# 	profile : Str,
-# 	status : [Starting(List({ program : Str, arguments : List(Str) })), Running, Ended(Str)],
-# 	screen : Screen.State,
-# 	back : U64,
-# }
+Tab : {
+	id : U64,
+	profile : Str,
+	status : [Starting(List({ program : Str, arguments : List(Str) })), Running, Ended(Str)],
+	screen : Screen.State,
+	back : U64,
+}
 
-# Model : { tabs : List(Tab), current : U64, next_id : U64, profile : Str, size : { columns : U64, rows : U64 }, message : Str }
+Model : { tabs : List(Tab), current : U64, next_id : U64, profile : Str, size : { columns : U64, rows : U64 }, message : Str }
+initial : Model
 initial = {
 	tabs: [],
 	current: 0.U64,
@@ -129,7 +130,7 @@ send! = |model, text|
 	}
 
 ## What the program of a tab did.
-# on_event! : Model, U64, Pty.Event => Model
+on_event! : Model, U64, Pty.Event => Model
 on_event! = |model, id, event|
 	match event {
 		Started => update_tab(model, id, |tab| { ..tab, status: Running })
@@ -231,12 +232,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_terminal.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 small = { columns: 10, rows: 2 }

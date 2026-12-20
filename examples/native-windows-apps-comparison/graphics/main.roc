@@ -4,6 +4,7 @@ import pf.Drawing
 import pf.Files
 import pf.QApp
 import pf.QtObject
+import pf.Text
 import Charts
 import Format
 import Graph
@@ -24,7 +25,7 @@ report = QtObject.address(Report)
 
 no_tip = { shown: Bool.False, x: 0.F64, y: 0.F64, text: "" }
 
-zoom_text = |view| "Zoom ${Format.fixed2(view.scale_x)}x"
+zoom_text = |view| "Zoom ${Text.fixed(view.scale_x, 2)}x"
 
 # ---- Time series ----
 
@@ -88,28 +89,24 @@ qt_readings = QtObject.create(readings, "/readings")
 	# pointer doesn't make them again.
 	.with_computed(
 		|{ view, .. }| view,
-		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
+		|view| { shapes: Series.shapes(view), overview: Series.overview(view) },
 	)
 	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				Canvas(event) => Ok((readings_event(state, event), []))
-				Reset => Ok(({ ..state, view: Drawing.at_rest, brush: NoBrush }, []))
+		|{ state, .. }, slot| {
+			next = match slot {
+				Canvas(event) => readings_event(state, event)
+				Reset => { ..state, view: Drawing.at_rest, brush: NoBrush }
 				ExportSvg(path) => {
 					svg = Drawing.to_svg({ w: Series.width, h: Series.height, title: "Sensor readings", view: state.view, colors: paper_colors }, [paper].concat(Series.shapes(state.view)))
-					Files.write!(path, svg)?
-					Ok(({ ..state, status: "Saved as SVG" }, []))
+					match Files.write!(path, svg) {
+						Ok({}) => { ..state, status: "Saved as SVG" }
+						Err(WriteFailed(message)) => { ..state, status: "Export failed: ${message}" }
+					}
 				}
-				PngSaved(ok) => Ok(({ ..state, status: if ok "Saved as PNG" else "The PNG couldn't be saved" }, []))
-				ShowProblem(message) => Ok(({ ..state, status: message }, []))
-			},
-	)
-	.handle_errors(
-		|{ slots, .. }, err|
-			match err {
-				WriteFailed(message) => Ok(slots.trigger!(ShowProblem("Export failed: ${message}")))
-				other => Err(other)
-			},
+				PngSaved(ok) => { ..state, status: if ok { "Saved as PNG" } else { "The PNG couldn't be saved" } }
+			}
+			Ok((next, []))
+		},
 	)
 
 # ---- Node graph ----
@@ -157,11 +154,11 @@ qt_stages = QtObject.create(stages, "/stages")
 			readout: "Graph: ${Format.view(view)}",
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
+	.with_update(
+		|state, slot|
 			match slot {
-				Canvas(event) => Ok((stages_event(state, event), []))
-				Reset => Ok(({ ..state, view: Drawing.at_rest }, []))
+				Canvas(event) => stages_event(state, event)
+				Reset => { ..state, view: Drawing.at_rest }
 			},
 	)
 
@@ -197,7 +194,7 @@ map_event = |state, event|
 map_gesture = |state, phase, from, at, keys| {
 	choose = |ids, kind, label| { ..state, gesture: NoGesture, selected: ids, chosen_by: kind, note: "${label} selected ${ids.len().to_str()} region(s)" }
 	match phase {
-		Begin => { ..state, gesture: if keys.alt Lasso([from, at]) else Rect(from, at) }
+		Begin => { ..state, gesture: if keys.alt { Lasso([from, at]) } else { Rect(from, at) } }
 		Update =>
 			match state.gesture {
 				Rect(corner, _) => { ..state, gesture: Rect(corner, at) }
@@ -233,22 +230,20 @@ map_update = |state, slot|
 		# The arrow keys in the table.
 		SelectNext(by) => {
 			next = match state.selected.first() {
-				Ok(id) => if by > 0 (id + 1).min(Regions.last_id) else (id - 1).max(Regions.first_id)
+				Ok(id) => if by > 0 { (id + 1).min(Regions.last_id) } else { (id - 1).max(Regions.first_id) }
 				Err(_) => Regions.first_id
 			}
 			{ ..state, selected: [next] }
 		}
 		ClearSelection => clear_selection(state)
-		ShowSelected =>
-			match first_selected(state.selected) {
-				Ok(region) => show_area(state, Regions.area(region))
-				Err(_) => state
-			}
-		Jump(name) =>
-			match Regions.jumps.find_first(|jump| jump.name == name) {
-				Ok({ area, .. }) => show_area(state, area)
-				Err(_) => state
-			}
+		ShowSelected => {
+			region = first_selected(state.selected) ?? return state
+			show_area(state, Regions.area(region))
+		}
+		Jump(name) => {
+			{ area, .. } = Regions.jumps.find_first(|jump| jump.name == name) ?? return state
+			show_area(state, area)
+		}
 		ZoomIn => zoom_from_center(state, 1.25)
 		ZoomOut => zoom_from_center(state, 0.8)
 		Reset => { ..state, view: Drawing.at_rest }
@@ -269,7 +264,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 					|region| {
 						id: region.id,
 						name: region.name,
-						rainfall: Format.commas(region.rainfall),
+						rainfall: Text.grouped(region.rainfall),
 						band: Regions.band_name(region.rainfall),
 						selected: selected.contains(region.id),
 						shown: in_range(state, region),
@@ -280,7 +275,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 					Err(_) => -1
 				},
 				jumps: Regions.jumps.map(|jump| jump.name),
-				legend: Regions.classes.map(|{ from, to, color }| { color, text: "${Format.commas(from)}–${Format.commas(to)} mm" }),
+				legend: Regions.classes.map(|{ from, to, color }| { color, text: "${Text.grouped(from)}–${Text.grouped(to)} mm" }),
 				low,
 				high,
 				badge,
@@ -296,7 +291,7 @@ qt_region_map = QtObject.create(region_map, "/regions")
 				tip: match hovered {
 					At(x, y, id) =>
 						match Regions.find(id) {
-							Ok({ name, rainfall, .. }) => { shown: Bool.True, x, y, text: "${name} · ${Format.commas(rainfall)} mm (${Regions.band_name(rainfall)})" }
+							Ok({ name, rainfall, .. }) => { shown: Bool.True, x, y, text: "${name} · ${Text.grouped(rainfall)} mm (${Regions.band_name(rainfall)})" }
 							Err(_) => no_tip
 						}
 					NoRegion => no_tip
@@ -308,9 +303,9 @@ qt_region_map = QtObject.create(region_map, "/regions")
 	# region doesn't make it again.
 	.with_computed(
 		|{ selected, low, high, gesture, size, view, .. }| { selected, low, high, gesture, size, view },
-		|_state, key| { shapes: Regions.shapes(key) },
+		|key| { shapes: Regions.shapes(key) },
 	)
-	.with_slots(|{ state, .. }, slot| Ok((map_update(state, slot), [])))
+	.with_update(map_update)
 
 # ---- Analytics ----
 
@@ -331,15 +326,15 @@ qt_report = QtObject.create(report, "/report")
 			heatmap: Charts.heatmap,
 		},
 	)
-	.with_slots(
-		|{ state, .. }, slot|
+	.with_update(
+		|state, slot|
 			match slot {
 				ToggleLine(name) => {
-					hidden = if state.hidden.contains(name) state.hidden.drop_if(|other| other == name) else state.hidden.append(name)
-					Ok(({ ..state, hidden }, []))
+					hidden = if state.hidden.contains(name) { state.hidden.drop_if(|other| other == name) } else { state.hidden.append(name) }
+					{ ..state, hidden }
 				}
-				ToggleTable => Ok(({ ..state, table_shown: !state.table_shown }, []))
-				SelectRow(key) => Ok(({ ..state, row: key }, []))
+				ToggleTable => { ..state, table_shown: !state.table_shown }
+				SelectRow(row) => { ..state, row }
 			},
 	)
 
@@ -350,13 +345,6 @@ main = |{}|
 		.register(qt_region_map.init(QtSingleton(initial_map)))
 		.register(qt_report.init(QtSingleton(initial_report)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
-				},
-		)
 		.run()
 
 # A drag with Shift marks samples, and zooms to them when it ends.

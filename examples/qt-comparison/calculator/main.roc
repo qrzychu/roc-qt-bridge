@@ -10,9 +10,10 @@ calculator = QtObject.address(Calculator)
 
 ## `1 + 2 × 3`: the sum waits while the product is worked out. An operation that
 ## waits for its right side carries its left side.
-# Model : { display : Str, typing : Bool, sum : Pending, product : Pending, memory : Dec }
-# Pending : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
+Model : { display : Str, typing : Bool, sum : Pending, product : Pending, memory : Dec }
+Pending : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
 
+initial : Model
 initial = { display: "0", typing: Bool.False, sum: Nothing, product: Nothing, memory: 0.Dec }
 
 max_digits = 15
@@ -135,18 +136,12 @@ update = |model, key| {
 
 qt_calculator = QtObject.create(calculator, "/calculator")
 	.with_public_props(|model| { display: model.display })
-	.with_slots(|{ state, .. }, key| Ok((update(state, key), [])))
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_calculator.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 ## Press keys on a new calculator and read the display.

@@ -39,8 +39,8 @@ The trails get a `Frame` message 60 times a second. The rows of the queue and th
 don't change with it, so they are made only when what they come from changes:
 
 ```roc
-.with_computed(|{ songs, index, .. }| (songs, index), |_model, (songs, index)| { songs: queue(songs, index) })
-.with_computed(|model| model.tone, |_model, { wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
+.with_computed(|{ songs, index, .. }| (songs, index), |(songs, index)| { songs: queue(songs, index) })
+.with_computed(|model| model.tone, |{ wave, frequency, .. }| { tone_shape: Player.shape(wave, frequency) })
 ```
 
 In the original both are in Roc: the app watches cells and runs commands such as `Audio.play(track)` on a

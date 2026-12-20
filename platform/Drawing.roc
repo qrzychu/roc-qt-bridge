@@ -16,7 +16,7 @@
 ## message to the object, unless it is in `with_computed`: then only when its
 ## key changed. Do that for a large picture, with what it is drawn from as key:
 ##
-##     .with_computed(|{ view, .. }| view, |_state, view| { shapes: Series.shapes(view) })
+##     .with_computed(|{ view, .. }| view, |view| { shapes: Series.shapes(view) })
 Drawing := [].{
 
 	## The geometry, then how it looks. Later shapes are painted over earlier ones.

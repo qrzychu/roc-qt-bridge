@@ -8,9 +8,9 @@ import pf.QApp
 
 subscription = QtObject.address(Subscription)
 
-# Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
+Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
 
-# initial : Model
+initial : Model
 initial = { country: NoCountry, duration: Monthly, age: 0.U64 }
 
 months = |duration|
@@ -41,35 +41,21 @@ price_per_month = |model| price(model) / months(model.duration)
 
 is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
+update = |model, slot|
+	match slot {
+		SetCountry(country) => { ..model, country }
+		SetDuration(duration) => { ..model, duration }
+		SetAge(age) => { ..model, age }
+	}
+
 qt_subscription = QtObject.create(subscription, "/subscription")
-	.with_public_props(
-		|model| {
-			country: model.country,
-			duration: model.duration,
-			age: model.age,
-			price_per_month: price_per_month(model),
-			valid: is_valid(model),
-		},
-	)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetCountry(country) => Ok(({ ..state, country }, []))
-				SetDuration(duration) => Ok(({ ..state, duration }, []))
-				SetAge(age) => Ok(({ ..state, age }, []))
-			},
-	)
+	.with_more_props(|model| { price_per_month: price_per_month(model), valid: is_valid(model) })
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_subscription.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect price({ country: Germany, duration: Quarterly }) == 216

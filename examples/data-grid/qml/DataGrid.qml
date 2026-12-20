@@ -12,9 +12,9 @@ import QtQuick.Layouts
 //         rows: People.rows                       // the view's list prop
 //         columns: [{ role: "name", title: "Name", width: 220, editable: true }, ...]
 //         keyRole: "id"; selectedKey: People.selected
-//         sortRole: People.column; descending: People.descending
+//         sortedBy: People.column; descending: People.descending
 //         total: People.total
-//         onSortRequested: role => People.sortBy(role)
+//         onSortRequested: by => People.sortBy(by)
 //         ...
 //     }
 //
@@ -27,20 +27,21 @@ Item {
 
     // The list model: a row has a role for each field.
     required property var rows
-    // { role, title, width, editable }: the role is the field's name.
+    // { role, title, width, editable, sortBy }: the role is the field's name;
+    // sortBy is what a click on the header asks to sort by, the role if not given.
     required property list<var> columns
     // The role that tells rows apart, and its value in the selected row. The
     // selection is a key, not a row number, so it stays with its row when the
     // rows are sorted or filtered, and comes back when the row passes the filter again.
     property string keyRole: "id"
     property var selectedKey: -1
-    property string sortRole: ""
+    property string sortedBy: ""
     property bool descending: false
     property string searchText: ""
     property int total: 0
 
     signal searchEdited(text: string)
-    signal sortRequested(role: string)
+    signal sortRequested(by: string)
     signal rowSelected(key: var)
     signal cellEdited(key: var, role: string, text: string)
 
@@ -66,14 +67,15 @@ Item {
                 delegate: Button {
                     id: header
                     required property var modelData
-                    readonly property bool sorting: grid.sortRole === modelData.role
+                    readonly property string by: modelData.sortBy ?? modelData.role
+                    readonly property bool sorting: grid.sortedBy === by
                     width: modelData.width
                     height: grid.rowHeight
                     flat: true
                     font.bold: true
                     text: modelData.title + (sorting ? (grid.descending ? " ▼" : " ▲") : "")
                     Accessible.name: modelData.title + (sorting ? (grid.descending ? ", last to first" : ", first to last") : "")
-                    onClicked: grid.sortRequested(modelData.role)
+                    onClicked: grid.sortRequested(by)
                 }
             }
         }

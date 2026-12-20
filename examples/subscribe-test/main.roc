@@ -17,7 +17,7 @@ board = QtObject.address(Board)
 
 items = QtObject.kind(Item)
 
-qt_item : QtObject(Item, { title : Str, done : Bool, count : U64 }, ItemMsg, [Deleted, Pinged, NoSignals], [BadMessage(Str)])
+qt_item : QtObject(Item, { title : Str, done : Bool, count : U64 }, ItemMsg, [Deleted, Pinged, NoSignals], [], [])
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, done: item.done, count: item.count })
 	.with_slots(
@@ -131,10 +131,4 @@ main = |{}|
 	QApp.new({})
 		.register(qt_board.init(QtSingleton({ rows: QtList.from_list([]), log: [], dropped: NoneDropped })))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()

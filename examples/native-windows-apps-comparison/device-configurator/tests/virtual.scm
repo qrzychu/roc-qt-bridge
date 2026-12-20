@@ -71,3 +71,19 @@
     (click (button "Dismiss"))
     (expect-absent (text "ASCII accepts bytes 00 through 7F. Use Hex for binary data."))
     (expect-visible (text "Connected"))))
+
+; The settings are props of `with_setters_for`: a value of the wrong type
+; changes nothing, and is logged.
+(test "a setting of the wrong type is logged"
+  (steps
+    (expect-checked (toggle-switch "DTR"))
+    (send "Configurator" "=dtr" "yes")
+    (expect-log "[Configurator] bad message {\"=dtr\":\"yes\"}")
+    (expect-checked (toggle-switch "DTR"))))
+
+; A choice is a tag: a name that is not one of them is logged, not taken.
+(test "a choice that is no tag is logged"
+  (steps
+    (send "Configurator" "=parity" "Bogus")
+    (expect-log "[Configurator] bad message {\"=parity\":\"Bogus\"}")
+    (expect-text (combo-box "Parity") "None")))

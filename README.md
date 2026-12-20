@@ -23,7 +23,8 @@ Each Roc object becomes a real `QObject`, a QML singleton type (`Counter`, from 
 - native list models for `List` props;
 - one Qt signal per tag of its signal type (`[CounterAtZero, Saved({ count : U64 })]`);
 - `send(tag, payload)` for slots;
-- writable props for two-way bindings, through slots like `SetDraft`.
+- writable props for two-way bindings: fields that are only stored (`with_setters_for`), or
+  through slots like `SetDraft`.
 
 To see what apps look like, start with [the showcase](docs/showcase.md).
 
@@ -35,10 +36,11 @@ rows that changed, and of a group of objects only the one that changed. See
 
 | Path | What |
 | --- | --- |
-| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, `Text`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
+| `examples/prop-mistakes` | Two mistakes in the props that stop an app at start, and the UI test that expects their messages |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
 | `examples/roc-and-cpp` | Roc working out a savings calculator, Qt Graphs (a C++ library) drawing it |
@@ -374,9 +376,10 @@ for tests of what only such a build does: see [Long lists: `QtList`](#long-lists
 
 ## Writing an app
 
-An object is a `QtObject(state, props, slots, signals, errors)`. They
-are inferred, so the object needs no annotation: the slots are the tags `with_slots`
-matches on, and QML that uses a slot or prop the Roc code doesn't have fails
+An object is a `QtObject(state, props, slots, signals, errors, left)`, `left` being the
+errors its `handle_errors` or `recover` leaves for the app's. They are inferred, so the object
+needs no annotation: the slots are the tags `with_update` or `with_slots` matches
+on, and QML that uses a slot or prop the Roc code doesn't have fails
 `roc-qt build`. Roc makes a bare `0` a `Dec`, which is a `double` in QML; for an
 integer write `0.I64`, or annotate the state (`initial : Model`).
 
@@ -385,13 +388,14 @@ objects. QML only gets a `double`, so do the arithmetic in Roc, and for long
 results give QML a text prop: `display: state.value.to_str()`.
 
 To lock the types in, annotate them. The signals then include `NoSignals`:
-`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _)`.
+`QtObject(Model, _, Slots, [NoSignals, Saved(U64)], _, _)`.
 
 - **state**: any record (or nominal type) the object keeps. It must be
   encodable and parseable. Nominal types opt in with `encoder_for : _`,
   `parser_for : _` and `is_eq : _`.
-- **props** (`with_public_props`): what QML sees. By default this is the state
-  itself. Fields become properties, typed by their first value:
+- **props** (`with_public_props`): what QML sees. Without it, and without anything
+  below that adds props, this is the state itself. Fields become properties,
+  typed by their first value:
 
   | Roc | Qt property |
   | --- | --- |
@@ -402,6 +406,17 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   | `List(_)` | a list model: `count`, `get(i)`, `values` (a JS array that stays up to date), and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
+- **the state plus more** (`with_more_props`): in place of `with_public_props`,
+  every field of the state is a prop, private ones too, and the function adds
+  some. A record update can't add a field, so this saves naming each field again:
+
+  ```roc
+  .with_more_props(|model| { price_per_month: price_per_month(model), valid: is_valid(model) })
+  ```
+
+  Every field is encoded and compared after each message, so it suits a small
+  state that is mostly what QML shows. For a state with a `QtCache`, long text
+  or anything QML shouldn't see, name the props with `with_public_props`.
 - **computed props** (`with_computed`): props that are slow to work out, or long
   lists. The first function picks a key from the state; only when that changes is
   the second one called, and are its props compared and sent again:
@@ -409,12 +424,24 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   ```roc
   .with_computed(
   	|model| model.items,
-  	|_model, items| { items, remaining: items.count_if(|item| !item.done) },
+  	|items| { items, remaining: items.count_if(|item| !item.done) },
   )
   ```
 
-  The second function gets the state and the key. If it reads something from the
-  state that the key doesn't cover, the props go stale, and nothing warns you.
+  The second function gets only the key, so it can't read a field the key leaves
+  out: that is a compile error, not a prop that goes stale.
+- **the order of the builders**: `with_public_props` (or `with_more_props`) comes first,
+  once. `with_computed`, `with_rows`, `with_view` and `with_setters_for` add props after it, as
+  many times as needed; without `with_public_props` they add to nothing (the whole state is
+  the props only while nothing names them). Props are added as tuples, so the compiler can't
+  see two mistakes; they stop the app at start, and are logged after a hot reload:
+
+  ```
+  roc-qt: Contacts: prop "items" is defined twice (with_public_props, with_computed)
+  roc-qt: Form: with_computed comes before with_public_props, which drops its props: use with_public_props first, once
+  ```
+
+  See `examples/prop-mistakes`.
 - **long lists** (`with_rows`): any list prop sends only the rows that changed,
   but Roc finds them by encoding all rows first. `with_rows` compares the rows
   as they are in the state and encodes only those that changed, which is several
@@ -445,16 +472,83 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 
   The row types come from the app's types (`build/roc.types.json`), so a list that
   starts empty is typed too, and so is a group that starts without objects.
-- **slots** (`with_slots`): a tag union of messages. Each is a method in QML:
-  `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
+- **slots** (`with_update`, `with_effects`, `with_slots`): a tag union of messages. Each is a
+  method in QML: `Toggle(U64)` is `Todos.toggle(id)`. Roc checks the arguments. QML can also call
   `Obj.send("Tag")`, `Obj.send("Tag", payload)` or
   `Obj.send("Tag", payload1, payload2)`. Roc parses the message into the
-  union; anything else is a `BadMessage` error.
+  union. Anything else never reaches the handler: the platform logs
+  `[Counter] bad message <the message>` and the state stays (see errors below).
+
+  When the slots only change the state, give a pure `update`; it is easy to test
+  with `expect`:
+
+  ```roc
+  update = |model, slot|
+  	match slot {
+  		Increase => { ..model, count: model.count + 1 }
+  		SetName(name) => { ..model, name }
+  	}
+
+  qt_counter = QtObject.create(counter, "/counter").with_update(update)
+
+  expect update({ count: 1, name: "" }, Increase).count == 2
+  ```
+
+  Effects go next to it in `with_effects`, which runs after the slot changed the
+  state and gets `{ before, after, slots, logger, id }` and the slot. It can't
+  change the state or fail: what should change the state goes to a slot
+  (`slots.trigger!`). It also covers "only when it changed":
+
+  ```roc
+  .with_update(change_look)
+  .with_effects(
+  	|{ before, after, slots, .. }, slot| {
+  		match slot {
+  			Copy(text) => Clipboard.write!(text)
+  			_ => {}
+  		}
+  		if frame_of(after) != frame_of(before) {
+  			WindowFrame.set!(frame_of(after))
+  		}
+  	},
+  )
+  ```
+
+  The state from before is kept until the effects ran, so a slot that changes a
+  long list in the state changes a copy of it there: keep those on `with_slots`.
+
+  `with_slots` is the general form, for slots that emit signals, fail, or run
+  effects that decide the next state. Its handler gets `{ state, slots, logger, id }`
+  and the slot, and returns `Ok((state, signals))` or `Err(e)`:
+  `.with_slots(|{ state, .. }, slot| match slot { Save => Ok((state, [Saved(state.count)])) })`.
+  `with_effects` works after it too.
 - **signals**: each tag of the object's signal type is a QML signal with a
   lower-camel name and one `payload` parameter (or `payload0`, `payload1`, ...).
   A slot returns the signals to emit. `roc-qt` finds them in the Roc types.
-- **writable props**: a slot `SetDraft(Str)` makes the prop `draft : Str` writable
-  in QML (`max_count` goes with `SetMaxCount`). `Todos.draft = text` runs the slot
+- **writable props**: for fields that are only stored, `with_setters_for` makes
+  each top-level field of a record in the state a prop that QML may assign:
+
+  ```roc
+  Model : { settings : { baud : Str, dtr : Bool }, status : Str }
+
+  qt_device = QtObject.create(device, "/device")
+  	.with_public_props(|model| { status: model.status })
+  	.with_setters_for(|model| model.settings, |model, settings| { ..model, settings })
+  ```
+
+  `Device.baud = "9600"` in QML puts the value into the field, and the second
+  function puts the record back into the state, synchronously, with no slot.
+  A value of the wrong type changes nothing, is logged as a bad message
+  (`[Device] bad message {"=baud":5}`), and QML's bindings read the prop again. A
+  field that is a record is written as a whole (for its own fields, call
+  `with_setters_for` on it too), and a list field is a list model QML can only
+  read. It can be used more than once; for an object whose whole state is stored,
+  `.with_setters_for(|todo| todo, |_, todo| todo)`. See
+  `examples/native-windows-apps-comparison/device-configurator`.
+
+  A slot `SetDraft(Str)` makes the prop `draft : Str` writable too
+  (`max_count` goes with `SetMaxCount`), for a write that Roc checks:
+  `Todos.draft = text` runs the slot
   with the value, synchronously, so validation on every
   keystroke works: Roc can keep, change or reject the value. If the prop then
   differs from what QML wrote, the host emits `<prop>Changed()` anyway, and a
@@ -518,6 +612,11 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
 - **sound**: Qt Multimedia plays, from QML. `import RocQt.Audio` adds what it has only for C++:
   `Listener`, the samples of what is playing, and `Synth`, a tone. It is a DLL of its own
   (`host/audio`), so only apps that import it need Qt Multimedia. See `.../media-player`.
+- **text for people**: `Text.fixed(2.345, 1)` is `"2.3"`, `Text.rounded(2.50, 2)` is `"2.5"`,
+  `Text.padded(7, 2)` is `"07"`, `Text.grouped(12000)` is `"12,000"` and `Text.bytes(1536)` is
+  `"1.5 KiB"`. `Text.compare(a, b)` orders two texts, capital or not (ASCII letters only; the rest by
+  its bytes), and `Text.compare_exact` by their bytes; both give `[Before, Same, After]`, as
+  `List.sort_with` takes it. Roc 0.1.0 has neither number formatting nor an order for `Str`.
 - **messages between objects**: `todos.send!(Remove(3))` sends to the object at that
   address, and Roc checks that it has the slot. `slots.trigger!` sends to the object
   itself. Messages are queued.
@@ -585,9 +684,43 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   queued like `send!`, and come only from objects this one made, until they are gone. They
   are part of the builder, so a hot reload keeps them. Only one object can hear a kind this
   way. See `examples/subscribe-test`.
-- **errors** (`handle_errors`): per object, then app-wide. The app-wide
-  handler's `match` without a wildcard makes every new error a compile error
-  until it's handled.
+- **errors** (`recover`, `handle_errors`): per object, then app-wide. An
+  object's `recover` gets the state from before the failed call and returns
+  `Ok(new_state)` for what it handled, and `Err(e)` for what it leaves to the
+  app's handler. `handle_errors` is the same with effects (log, send) instead of
+  a new state: it returns `Ok({})`, and the state stays. `QApp.run` only compiles
+  when no error is left over, so an error a slot can return is a compile error
+  until a handler handles it. The app-wide handler's `match` without a wildcard
+  keeps it so for every new error. An app whose slots return no errors, or whose
+  objects handle all of theirs, needs no app-wide handler:
+
+  ```roc
+  qt_browser = QtObject.create(browser, "/database")
+      .with_slots(...)
+      .recover(
+          |state, err|
+              match err {
+                  QueryFailed(message) | WriteFailed(message) => Ok({ ..state, problem: message })
+              },
+      )
+
+  main = |{}| QApp.new({}).register(qt_browser.init(QtSingleton(initial))).load_qml("qml/Main.qml").run()
+  ```
+
+  What an object's handler returns as `Err` is the error type the app's
+  handler sees, so it only has to match those: `WriteFailed(m) => Err(WriteFailed(m))`
+  leaves just `WriteFailed`. `other => Err(other)` passes on the whole type.
+
+  A message QML sends that isn't one of the slots is a bug in the QML, not an
+  error of the app's: the platform logs `[Browser] bad message <the message>`
+  through the object's logger, and the state stays as it is. To do more, give
+  the object `.on_bad_message(|{ logger, slots, .. }, text| ...)`.
+
+  The objects of a kind (`.creates(qt_item)`) go the same way: what their own `recover` or
+  `handle_errors` leaves goes to the app's handler, with the errors of the object that makes
+  them. For that, `.creates` and `.creates_with` come after the maker's own `recover` or
+  `handle_errors`; before one, the app stops at start with
+  `roc-qt: Todos: creates comes before recover, which drops the kinds: use creates and creates_with after recover`.
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.
@@ -715,7 +848,7 @@ people_view =
 qt_people = QtObject.create(people, "/people")
 	.with_public_props(|model| { search: model.search, column: model.column })
 	.with_view(people_view, |rows, info| { rows, total: info.total })
-	.with_slots(|{ state, .. }, slot| Ok((update(state, slot), [])))
+	.with_update(update)
 ```
 
 In QML `People.rows` is a list model with all the rows that pass the filter, and `total` is a

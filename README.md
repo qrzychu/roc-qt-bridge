@@ -548,6 +548,20 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   in a `Set` (equal by object and id). Give a child its owner's address, and children
   each other's addresses: when the owner drops the strong handles, they all go. A
   message to an object that is gone is dropped.
+- **hearing from the objects it makes**: what C++ does with `connect` for each object it
+  makes. `.creates_with(qt_todo_item, [...])` instead of `.creates(qt_todo_item)`, with
+  any number of these:
+  - `QtObject.when_changed(|t| t.done, |done, t| Send(TodoDone(t, done)))`: after each
+    change of an item's state, the first function picks a value from it. Only when that
+    value is another one than before does the second run, with the value and the item's
+    address, and return `Send(msg)` or `Skip`. Nothing for the first state.
+  - `QtObject.listening(|signal, t| match signal { Deleted => Send(Remove(t)), _ => Skip })`:
+    each signal the item's handler returns, after it went to QML.
+
+  `msg` is a slot of the maker, so Roc checks that its handler has it. The messages are
+  queued like `send!`, and come only from objects this one made, until they are gone. They
+  are part of the builder, so a hot reload keeps them. Only one object can hear a kind this
+  way. See `examples/subscribe-test`.
 - **errors** (`handle_errors`): per object, then app-wide. The app-wide
   handler's `match` without a wildcard makes every new error a compile error
   until it's handled.

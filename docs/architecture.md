@@ -62,6 +62,8 @@
    returns only the rows that changed, as splices: "from row 7 on, 1 row goes
    and these 2 come". Of a kind (`create_many`) it returns only the object
    that changed, was created or was removed.
+   After a call of an object of a kind, the watches of the object that made it (`creates_with`) run: what they
+   pick from the new state is compared with what they picked before, and their messages are posted to the maker.
 5. The host stores each changed value. The rows of a list go to its model,
    which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just
    them, so the other delegates and the view's position stay. The host then

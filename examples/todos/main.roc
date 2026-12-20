@@ -168,12 +168,19 @@ new_item = |title| { title, description: "", done: Bool.False }
 
 # `id` is the number the platform gave this todo. `SetDone` and `SetDescription`
 # make `done` and `description` writable from QML: the host finds them by their names.
-# `showing` is set by the details (`Shown`), and Main.qml highlights the row.
+# `showing` says whether the details show this todo: the todo listens to the
+# details (`with_subscriptions`), and Main.qml highlights the row. The details
+# don't know who listens.
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 	# Not `details`: QML doesn't need it, and a todo's props would hold the
 	# details' address while the details' props hold the todo's. Each object's
 	# `Changed` carries its props, so Roc would see a type that holds itself.
 	.with_public_props(|todo| { title: todo.title, description: todo.description, done: todo.done, showing: todo.showing })
+	# The details live as long as the app: nothing to do if they go.
+	.with_subscriptions(
+		|todo| todo.details,
+		|details, me| [details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)],
+	)
 	.with_slots(
 		|{ state, id, slots, .. }, slot|
 			match slot {
@@ -187,11 +194,9 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 					Ok((state, []))
 				}
 				Shown(showing) => Ok(({ ..state, showing }, []))
-				# The list decides: it removes the entry, and then this object.
+				# The list decides: it removes the entry, and then this object. The
+				# details hear that it went.
 				Delete => {
-					if state.showing {
-						state.details.send!(Close)
-					}
 					todos.send!(Remove(id))
 					Ok((state, []))
 				}
@@ -202,7 +207,8 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 ## as `Todos.details`; `todo` is the todo shown, or null in QML.
 # DetailsModel : { todo : [None, Display(Slots.Address(_, _))] }
 
-# The shown todo is told it is shown, and the one before that it isn't.
+# The details only know the todo they show. They listen to it, only to hear
+# when it goes (its own changes reach QML by its props).
 qt_details = QtObject.create_many(todo_details, "/todo-details")
 	.with_update(
 		|_, slot|
@@ -211,19 +217,13 @@ qt_details = QtObject.create_many(todo_details, "/todo-details")
 				Close => { todo: None }
 			},
 	)
-	.with_effects(
-		|{ before, after, .. }, _| {
-			if before.todo != after.todo {
-				match before.todo {
-					Display(todo) => todo.send!(Shown(Bool.False))
-					None => {}
-				}
-				match after.todo {
-					Display(todo) => todo.send!(Shown(Bool.True))
-					None => {}
-				}
-			}
-		},
+	.with_subscriptions(
+		|details| details.todo,
+		|todo, _|
+			match todo {
+				Display(shown) => [shown.on(|_| {}, |_| Skip, Send(Close))]
+				None => []
+			},
 	)
 
 main = |{}|

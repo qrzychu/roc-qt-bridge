@@ -11,8 +11,19 @@ are three kinds of objects:
 | For | the count, finding duplicates, "Clear done" | its own row, highlighted while shown | the details pane |
 
 `TodoDetails` is not a singleton: `Todos` makes it in `start!`, keeps it, and gives its address to
-every todo it makes. A todo asks to be shown with `details.send!(Show(slots.me()))`; the details tell
-the todo shown before (`Shown(Bool.False)`) and the new one (`Shown(Bool.True)`) in `with_effects`.
+every todo it makes. A todo asks to be shown with `details.send!(Show(slots.me()))` (a push: it knows
+whom to tell). The details don't know who wants to know which todo they show: each todo listens to
+them instead (a pull), and hears when the shown todo is another one:
+
+```roc
+.with_subscriptions(
+	|todo| todo.details,
+	|details, me| [details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)],
+)
+```
+
+The details listen to the todo they show, only to hear when it goes, and close (`Send(Close)` in
+place of `Skip`). See [objects talking to each other](../../README.md#objects-talking-to-each-other).
 QML reaches the details as `Todos.details`, and `Todos.details.todo` is the todo object itself, or
 null.
 

@@ -45,20 +45,16 @@ update = |model, slot|
 	}
 
 qt_savings = QtObject.create(savings, "/savings")
-	.with_public_props(
+	.with_more_props(
 		|model| {
 			rows = by_year(model)
 			chosen = rows.get(model.selected.minus_saturated(1)) ?? nothing
 			{
-				monthly: model.monthly,
-				rate: model.rate,
-				years: model.years,
 				# One list per set of bars.
 				paid: rows.map(|row| row.paid),
 				interest: rows.map(|row| row.total - row.paid),
 				labels: rows.map_with_index(|_, i| (i + 1).to_str()),
 				highest: (rows.last() ?? nothing).total,
-				selected: model.selected,
 				selected_paid: chosen.paid,
 				selected_total: chosen.total,
 			}

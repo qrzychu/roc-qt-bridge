@@ -75,11 +75,6 @@ update = |model, slot|
 				Err(_) => model
 			}
 		ClearDone => { ..model, entries: model.entries.replace(model.entries.items().drop_if(|entry| entry.done)) }
-		# Made in the handler.
-		Add => model
-		# The todos answer these with `Changed`, so the model waits for that.
-		MarkAllDone => model
-		Opened(_) => model
 		# Sent by a todo when it was ticked or unticked.
 		Changed({ id, done }) =>
 			match model.entries.find_first_index(|entry| entry.id == id) {
@@ -138,7 +133,12 @@ qt_todos = QtObject.create(todos, "/todos")
 						state.entries.items().drop_if(|entry| entry.id == id).for_each!(|entry| todo_items.at(entry.id).send!(CloseDetails))
 						state
 					}
-					_ => update(state, slot)
+					# Roc 0.1.0 doesn't narrow `other => update(state, other)` to the tags left,
+					# so each pure slot is passed on by name.
+					SetDraft(text) => update(state, SetDraft(text))
+					Remove(id) => update(state, Remove(id))
+					ClearDone => update(state, ClearDone)
+					Changed(change) => update(state, Changed(change))
 				}
 
 			Ok((next, []))

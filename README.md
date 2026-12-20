@@ -40,6 +40,8 @@ rows that changed, and of a group of objects only the one that changed. See
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
 | `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
+| `examples/todos-elm` | The same todo list as one object, Elm style: one state, a pure `update`, rows as plain records |
+| `examples/todos-modules` | The same todo list with each object in a file of its own, and the annotations that takes. [The three styles compared](examples/todos-styles.md) |
 | `examples/pin-lock` | A state with an opaque type (`::`) in it: the PIN and the rules for it live in `Lock.roc`, out of reach of the rest of the app and of QML |
 | `examples/prop-mistakes` | Two mistakes in the props that stop an app at start, and the UI test that expects their messages |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |

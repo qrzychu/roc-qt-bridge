@@ -60,7 +60,8 @@ annotated because `add!` is used from two places, and without it Roc 0.1.0 repor
 create! methods" (the one-file todos gets away without it).
 
 Lines of code, without comments, blank lines and the `expect` tests: 159 in the four modules,
-138 in the one-file `main.roc`.
+138 in the one-file `main.roc`, 77 in the one-object [`examples/todos-elm`](../todos-elm/README.md)
+(see [the three styles compared](../todos-styles.md)).
 
 The one-file todos uses `only` for `owner` too, so the todos send the list only those two messages
 in both versions.

@@ -62,10 +62,12 @@ function runs on the new build for the new field's value; the objects it made fo
 dropped and never made (the tests check that by the objects' ids).
 
 The price is that `title` and `done` exist twice and have to be kept in step. One object with a list
-of records is simpler, and enough for most apps: see `examples/qt-comparison/contactlist`. Objects
+of records is simpler, and enough for most apps: see `examples/todos-elm`, this app written so. Objects
 of their own are worth it when rows have a life of their own, such as loading or a timer.
 
 The same app with each object in a file of its own, and the annotations that takes: [`examples/todos-modules`](../todos-modules/README.md).
+The same app as one object, Elm style: [`examples/todos-elm`](../todos-elm/README.md). The three compared:
+[todos-styles.md](../todos-styles.md).
 
 ## Running it
 

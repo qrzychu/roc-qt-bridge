@@ -390,16 +390,37 @@ Shows: `QtCache`, `QtView`, a grid component in QML. Against the same table in C
 one person takes 17 µs against 2.5, adding one 68 against 335, a change that moves the row in the
 order 21 against 223, and turning the order around 48 µs against 204 ms.
 
-### todos
+### todos, in three styles
+
+The same todo list three ways, with the same features and the same UI tests
+([the comparison](../examples/todos-styles.md)): one object in the Elm style (77 lines, no
+annotations), an object per todo in one file (138 lines, no annotations), and an object per todo
+with a file per object (159 lines, 11 annotations).
+
+#### todos-elm
+
+One object holds everything: the todos as plain records, the draft, the todo shown
+([README](../examples/todos-elm/README.md)).
+
+Read first:
+
+- [main.roc:16-25](../examples/todos-elm/main.roc#L16-L25): the first state, a value.
+- [main.roc:47-73](../examples/todos-elm/main.roc#L47-L73): `update`, every slot, pure.
+- [main.roc:75-97](../examples/todos-elm/main.roc#L75-L97): the props, worked out from the state
+  with `with_computed`, so the list isn't worked out again on every key typed into the draft.
+
+Shows: `with_update`, `with_computed`, writable props, slots called with a row's id.
+
+#### todos
 
 A todo list where every todo is an object of its own. It shows how objects talk to each other, and
 isn't the simplest way to write a todo app ([README](../examples/todos/README.md)).
 
 Read first:
 
-- [main.roc:59-83](../examples/todos/main.roc#L59-L83): the list's `update`, with a draft that
+- [main.roc:59-86](../examples/todos/main.roc#L59-L86): the list's `update`, with a draft that
   is checked as it is typed.
-- [main.roc:85-138](../examples/todos/main.roc#L85-L138): objects made with `objects.create!` and kept
+- [main.roc:85-142](../examples/todos/main.roc#L85-L142): objects made with `objects.create!` and kept
   by their entries, and one object sending to many.
 - [main.roc:140-182](../examples/todos/main.roc#L140-L182): `create_many`, one object per todo.
 - [main.roc:207-220](../examples/todos/main.roc#L207-L220): the first state, with its objects, made by
@@ -408,3 +429,8 @@ Read first:
 Shows: writable props, `create_many`, `outbox.send!`. Measured: editing one of 10,000 todos took
 247 µs, against 3.5 µs in C++ written for the measurement
 ([performance.md](performance.md#with-a-plain-list)).
+
+#### todos-modules
+
+The same objects, each in a module of its own, and the annotations Roc then needs: each module
+annotates what the others see of it ([README](../examples/todos-modules/README.md)).

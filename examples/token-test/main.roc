@@ -77,7 +77,7 @@ qt_lab = QtObject.create(lab, "/lab")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot|
+		|{ state, me, outbox, .. }, slot|
 			match slot {
 				Add(count) => Ok(({ ..state, items: state.items.concat(make!(state.next, count)), next: state.next + count }, []))
 				# `drop_if` makes a new list.
@@ -99,7 +99,7 @@ qt_lab = QtObject.create(lab, "/lab")
 				Give =>
 					match state.items.first() {
 						Ok(item) => {
-							slots.send!(shelf, Keep(item.token))
+							outbox.send!(shelf, Keep(item.token))
 							Ok(({ ..state, items: state.items.drop_if(|other| other.token == item.token) }, []))
 						}
 						Err(_) => Ok((state, []))
@@ -109,7 +109,7 @@ qt_lab = QtObject.create(lab, "/lab")
 				Show =>
 					match state.items.first() {
 						Ok(item) => {
-							slots.send!(shelf, Look(item.token))
+							outbox.send!(shelf, Look(item.token))
 							Ok(({ ..state, items: state.items.drop_if(|other| other.token == item.token) }, []))
 						}
 						Err(_) => Ok((state, []))
@@ -119,14 +119,14 @@ qt_lab = QtObject.create(lab, "/lab")
 				Hold =>
 					match state.items.first() {
 						Ok(item) => {
-							slots.trigger!(Held(item.token))
+							outbox.send!(me, Held(item.token))
 							Ok(({ ..state, holding: Bool.True, items: state.items.drop_if(|other| other.token == item.token) }, []))
 						}
 						Err(_) => Ok((state, []))
 					}
 				Held(token) => {
 					if state.holding {
-						slots.trigger!(Held(token))
+						outbox.send!(me, Held(token))
 					}
 					Ok((state, []))
 				}

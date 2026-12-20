@@ -21,16 +21,16 @@ partners = QtObject.kind(Partner)
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, pokes: item.pokes })
 	.with_slots(
-		|{ state, id, slots, .. }, slot|
+		|{ state, id, outbox, .. }, slot|
 			match slot {
 				# The item tells its owner, whoever that is.
 				Poke => {
-					slots.send!(state.owner, Poked(id))
+					outbox.send!(state.owner, Poked(id))
 					Ok(({ ..state, pokes: state.pokes + 1 }, []))
 				}
 				PokePartner => {
 					match state.partner {
-						Partner(partner) => slots.send!(partner, Poke)
+						Partner(partner) => outbox.send!(partner, Poke)
 						NoPartner => {}
 					}
 					Ok((state, []))
@@ -46,16 +46,16 @@ qt_partner = QtObject.create_many(partners, "/partner")
 	# holds itself.
 	.with_public_props(|partner| { owner: partner.owner })
 	.with_slots(
-		|{ state, id, slots, .. }, slot|
+		|{ state, id, outbox, .. }, slot|
 			match slot {
 				Poke => {
-					slots.send!(state.owner, Poked(id))
+					outbox.send!(state.owner, Poked(id))
 					Ok((state, []))
 				}
 			},
 	)
 
-new_item = |slots, title| qt_item.new({ title, pokes: 0.U64, owner: slots.me(), partner: NoPartner })
+new_item = |me, title| qt_item.new({ title, pokes: 0.U64, owner: me, partner: NoPartner })
 
 qt_board = QtObject.create(board, "/board")
 	.creates(qt_item)
@@ -68,24 +68,24 @@ qt_board = QtObject.create(board, "/board")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot|
+		|{ state, me, objects, outbox, .. }, slot|
 			match slot {
 				# The new item gets this board's own address in its state.
 				Add => {
 					title = "item${state.rows.len().to_str()}"
-					item = slots.create!(new_item(slots, title))
+					item = objects.create!(new_item(me, title))
 					Ok(({ ..state, rows: state.rows.append({ title, item }) }, []))
 				}
 				# An item and a partner that know each other.
 				AddPair => {
-					item = slots.create!(new_item(slots, "paired"))
-					partner = slots.create!(qt_partner.new({ owner: slots.me(), item: item.address() }))
-					slots.send!(item.address(), Meet(partner.address()))
+					item = objects.create!(new_item(me, "paired"))
+					partner = objects.create!(qt_partner.new({ owner: me, item: item.address() }))
+					outbox.send!(item.address(), Meet(partner.address()))
 					Ok(({ ..state, pairs: state.pairs.append({ item: item, partner: partner }) }, []))
 				}
 				PokeFirst => {
 					match state.rows.get(0) {
-						Ok(row) => slots.send!(row.item.address(), Poke)
+						Ok(row) => outbox.send!(row.item.address(), Poke)
 						Err(_) => {}
 					}
 					Ok((state, []))
@@ -93,7 +93,7 @@ qt_board = QtObject.create(board, "/board")
 				# The item pokes its partner, which reports to the board.
 				PokeFirstPartner => {
 					match state.pairs.get(0) {
-						Ok(pair) => slots.send!(pair.item.address(), PokePartner)
+						Ok(pair) => outbox.send!(pair.item.address(), PokePartner)
 						Err(_) => {}
 					}
 					Ok((state, []))

@@ -36,9 +36,9 @@ qt_book = QtObject.create_many(books, "/book")
 	)
 	# Effects next to the update, for an object of a kind too. Not after a write.
 	.with_effects(
-		|{ slots, .. }, slot| {
+		|{ outbox, .. }, slot| {
 			if slot == Toggle {
-				slots.send!(shelf, Toggled)
+				outbox.send!(shelf, Toggled)
 			}
 		},
 	)
@@ -73,13 +73,13 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 	# `Shelf.chosen = book`, or `= null`.
 	.with_setters_for(|model| { chosen: model.selected }, |model, { chosen }| { ..model, selected: chosen })
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, objects, .. }, slot| {
 			next =
 				match slot {
 					# The new book is selected at once: the prop finds it, though the
 					# book is made after this call.
 					Add => {
-						book = slots.create!(qt_book.new({ title: "book${state.added.to_str()}", read: Bool.False }))
+						book = objects.create!(qt_book.new({ title: "book${state.added.to_str()}", read: Bool.False }))
 						{ ..state, rows: state.rows.append({ book: book }), selected: Some(book.address()), added: state.added + 1 }
 					}
 					# QML sends the object, Roc gets its address.

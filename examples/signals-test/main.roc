@@ -97,24 +97,24 @@ qt_board = QtObject.create(board, "/board")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, objects, outbox, .. }, slot| {
 			# The address of the lamp in row `at`.
 			send_to! = |at, message|
 				match state.rows.get(at) {
-					Ok(row) => slots.send!(row.lamp.address(), message)
+					Ok(row) => outbox.send!(row.lamp.address(), message)
 					Err(_) => {}
 				}
 			next =
 				match slot {
 					Add => {
 						name = if state.rows.len() == 0 { "a" } else { "b" }
-						made = slots.create!(qt_lamp.new({ name, on: Bool.False, level: 0.U64, blinks: 0.U64 }))
+						made = objects.create!(qt_lamp.new({ name, on: Bool.False, level: 0.U64, blinks: 0.U64 }))
 						{ ..state, rows: state.rows.append({ lamp: made }) }
 					}
 					RemoveFirst => { ..state, rows: state.rows.remove(0) }
 					Watch(at) => {
 						match state.rows.get(at) {
-							Ok(row) => slots.send!(watcher, Watch(row.lamp.address()))
+							Ok(row) => outbox.send!(watcher, Watch(row.lamp.address()))
 							Err(_) => {}
 						}
 						state

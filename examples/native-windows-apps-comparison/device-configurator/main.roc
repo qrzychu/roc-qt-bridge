@@ -182,7 +182,7 @@ serial_settings = |settings, port| {
 
 ## Have the app handle the answer of a simulated device as if it came from a
 ## real one.
-simulate! = |slots, answer| slots.trigger!(DeviceAnswer({ id: connection_id, answer }))
+simulate! = |outbox, answer| outbox.send!(configurator, DeviceAnswer({ id: connection_id, answer }))
 
 ## 1.5 stop bits only go with 5 data bits, and 2 only with more.
 impossible_framing : Settings -> Bool
@@ -194,24 +194,24 @@ impossible_framing = |settings|
 	}
 
 ## The state shows that it is opening; the rest comes with the answer.
-connect! = |model, slots| {
+connect! = |model, outbox| {
 	closed = close!(model)
 	opening = { ..closed, busy: Opening, status: "Connecting…", problem: "" }
 	match model.target {
 		NoTarget => closed
 		EchoDevice => {
-			simulate!(slots, if impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
+			simulate!(outbox, if impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
 			{ ..opening, connection: Simulated(Simulation.echo) }
 		}
 		Picked(device) if !allowed(device) => { ..closed, problem: "NotGranted · Choose a serial port or a HID device that this app allows." }
 		Picked(device) if !model.real =>
 			match Simulation.open(device.address, { dtr: model.settings.dtr, rts: model.settings.rts }) {
 				Ok(state) => {
-					simulate!(slots, if device.bus == Serial and impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
+					simulate!(outbox, if device.bus == Serial and impossible_framing(model.settings) { Failed(InvalidSettings) } else { Opened })
 					{ ..opening, connection: Simulated(state) }
 				}
 				Err(problem) => {
-					simulate!(slots, Failed(problem))
+					simulate!(outbox, Failed(problem))
 					opening
 				}
 			}
@@ -233,7 +233,7 @@ close! = |model| {
 	disconnected(model, "")
 }
 
-run! = |model, slots, command| {
+run! = |model, outbox, command| {
 	running = { ..model, busy: Running(command), status: "Working…", problem: "" }
 	match model.connection {
 		_ if model.busy != Idle => model
@@ -244,13 +244,13 @@ run! = |model, slots, command| {
 		}
 		Simulated(device) => {
 			{ state, answer } = Simulation.run(device, command)
-			simulate!(slots, answer)
+			simulate!(outbox, answer)
 			{ ..running, connection: Simulated(state) }
 		}
 	}
 }
 
-on_answer! = |model, slots, answer| {
+on_answer! = |model, outbox, answer| {
 	idle = { ..model, busy: Idle }
 	# What was sent belongs in the list, unless it failed.
 	sent = match (model.busy, answer) {
@@ -293,7 +293,7 @@ on_answer! = |model, slots, answer| {
 	if next.listening and silent {
 		{ ..next, listening: Bool.False, status: "Nothing more to hear" }
 	} else if next.listening {
-		{ ..run!(next, slots, Read), status: next.status }
+		{ ..run!(next, outbox, Read), status: next.status }
 	} else {
 		next
 	}
@@ -317,9 +317,9 @@ command_bytes = |settings| {
 	)
 }
 
-feature! = |model, slots, command_of|
+feature! = |model, outbox, command_of|
 	match Protocol.parse_hex(model.settings.feature) {
-		Ok(bytes) => run!(model, slots, command_of(bytes))
+		Ok(bytes) => run!(model, outbox, command_of(bytes))
 		Err(_) => { ..model, problem: "Enter a report ID followed by any data bytes in hex." }
 	}
 
@@ -410,7 +410,7 @@ qt_configurator = QtObject.create(configurator, "/devices")
 	)
 	.with_setters_for(|model| model.settings, |model, settings| { ..model, settings })
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, outbox, .. }, slot| {
 			next = match slot {
 				ListReal(real) => {
 					if real {
@@ -446,30 +446,30 @@ qt_configurator = QtObject.create(configurator, "/devices")
 						Err(_) => { ..state, problem: "No device with the path ${address} is plugged in." }
 					}
 
-				Open => connect!(state, slots)
+				Open => connect!(state, outbox)
 				Close => close!(state)
 				SendCommand =>
 					match command_bytes(state.settings) {
-						Ok(bytes) => run!(state, slots, Exchange(bytes))
+						Ok(bytes) => run!(state, outbox, Exchange(bytes))
 						Err(problem) => { ..state, problem }
 					}
-				Receive => run!(state, slots, Read)
+				Receive => run!(state, outbox, Read)
 				Listen(on) =>
 					if on {
-						run!({ ..state, listening: Bool.True }, slots, Read)
+						run!({ ..state, listening: Bool.True }, outbox, Read)
 					} else {
 						{ ..state, listening: Bool.False }
 					}
-				FlushOutput => run!(state, slots, Flush)
-				ReadFeature => feature!(state, slots, |bytes| GetFeature(bytes.first() ?? 0))
-				WriteFeature => feature!(state, slots, |bytes| SetFeature(bytes))
+				FlushOutput => run!(state, outbox, Flush)
+				ReadFeature => feature!(state, outbox, |bytes| GetFeature(bytes.first() ?? 0))
+				WriteFeature => feature!(state, outbox, |bytes| SetFeature(bytes))
 				# One that comes late, after a device was unplugged, has nobody
 				# waiting for it.
 				DeviceAnswer({ answer, .. }) =>
 					if state.busy == Idle {
 						state
 					} else {
-						on_answer!(state, slots, answer)
+						on_answer!(state, outbox, answer)
 					}
 
 				SelectRow(number) => { ..state, selected: number }

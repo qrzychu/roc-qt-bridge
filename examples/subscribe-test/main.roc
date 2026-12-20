@@ -21,21 +21,21 @@ items = QtObject.kind(Item)
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, done: item.done, count: item.count })
 	.with_slots(
-		|{ state, slots, .. }, slot|
+		|{ state, me, outbox, .. }, slot|
 			match slot {
 				Toggle => {
-					slots.send!(state.owner, Done(slots.me(), !state.done))
+					outbox.send!(state.owner, Done(me, !state.done))
 					Ok(({ ..state, done: !state.done }, []))
 				}
 				Rename(title) => {
 					if title != state.title and title != "quiet" {
-						slots.send!(state.owner, Renamed(slots.me(), title))
+						outbox.send!(state.owner, Renamed(me, title))
 					}
 					Ok(({ ..state, title }, []))
 				}
 				Bump => Ok(({ ..state, count: state.count + 1 }, []))
 				Delete => {
-					slots.send!(state.owner, Remove(slots.me()))
+					outbox.send!(state.owner, Remove(me))
 					Ok((state, []))
 				}
 				Ping => Ok((state, []))
@@ -55,10 +55,10 @@ Row : { item : Slots.Owned(ItemMsg, ItemSignal) }
 short : Slots.Address(ItemMsg, ItemSignal) -> Str
 short = |address| (address.id() % 1000000).to_str()
 
-send_first! : Slots(msg, signal, [Send]), QtList(Row), ItemMsg => {}
-send_first! = |slots, rows, message|
+send_first! : Slots.Outbox, QtList(Row), ItemMsg => {}
+send_first! = |outbox, rows, message|
 	match rows.get(0) {
-		Ok(row) => slots.send!(row.item.address(), message)
+		Ok(row) => outbox.send!(row.item.address(), message)
 		Err(_) => {}
 	}
 
@@ -71,31 +71,31 @@ qt_board = QtObject.create(board, "/board")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, me, objects, outbox, .. }, slot| {
 			next =
 				match slot {
 					Add => {
-						made = slots.create!(qt_item.new({ title: "item", done: Bool.False, count: 0, owner: slots.me() }))
+						made = objects.create!(qt_item.new({ title: "item", done: Bool.False, count: 0, owner: me }))
 						{ ..state, rows: state.rows.append({ item: made }) }
 					}
 					ToggleFirst => {
-						send_first!(slots, state.rows, Toggle)
+						send_first!(outbox, state.rows, Toggle)
 						state
 					}
 					RenameFirst(title) => {
-						send_first!(slots, state.rows, Rename(title))
+						send_first!(outbox, state.rows, Rename(title))
 						state
 					}
 					BumpFirst => {
-						send_first!(slots, state.rows, Bump)
+						send_first!(outbox, state.rows, Bump)
 						state
 					}
 					PingFirst => {
-						send_first!(slots, state.rows, Ping)
+						send_first!(outbox, state.rows, Ping)
 						state
 					}
 					DeleteFirst => {
-						send_first!(slots, state.rows, Delete)
+						send_first!(outbox, state.rows, Delete)
 						state
 					}
 					# The board lets go of the item, and keeps its address: an
@@ -109,7 +109,7 @@ qt_board = QtObject.create(board, "/board")
 					# nothing, and nothing comes back.
 					ToggleDropped => {
 						match state.dropped {
-							Dropped(item) => slots.send!(item, Toggle)
+							Dropped(item) => outbox.send!(item, Toggle)
 							NoneDropped => {}
 						}
 						state

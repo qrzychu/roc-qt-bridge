@@ -88,8 +88,8 @@ pure_update = |model, slot|
 
 # A new todo is an object, and its entry keeps it. Each todo gets the address
 # of the details, so it can ask to be shown there.
-add! = |slots, model, item| {
-	made = Slots.create!(slots, qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: model.details.address(), showing: Bool.False }))
+add! = |objects, model, item| {
+	made = objects.create!(qt_todo_item.new({ title: item.title, description: item.description, done: item.done, details: model.details.address(), showing: Bool.False }))
 	{ ..model, entries: model.entries.append({ id: made.id(), item: made, title: item.title, done: item.done }) }
 }
 
@@ -114,17 +114,17 @@ qt_todos = QtObject.create(todos, "/todos")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, objects, outbox, .. }, slot| {
 			next =
 				match slot {
 					Add => if can_add(state) {
-						add!(slots, { ..state, draft: "" }, new_item(state.draft.trim()))
+						add!(objects, { ..state, draft: "" }, new_item(state.draft.trim()))
 					} else {
 						state
 					}
 					# One object talking to many.
 					MarkAllDone => {
-						state.entries.items().for_each!(|entry| slots.send!(todo_items.at(entry.id), SetDone(Bool.True)))
+						state.entries.items().for_each!(|entry| outbox.send!(todo_items.at(entry.id), SetDone(Bool.True)))
 						state
 					}
 					# Roc 0.1.0 doesn't narrow `other => update(state, other)` to the tags left,
@@ -162,22 +162,22 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 		|details, me| [details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)],
 	)
 	.with_slots(
-		|{ state, id, slots, .. }, slot|
+		|{ state, id, me, outbox, .. }, slot|
 			match slot {
 				SetDone(done) => {
-					slots.send!(todos, Changed({ id, done }))
+					outbox.send!(todos, Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
 				SetDescription(description) => Ok(({ ..state, description }, []))
 				ToggleDetails => {
-					slots.send!(state.details, if state.showing { Close } else { Show(slots.me()) })
+					outbox.send!(state.details, if state.showing { Close } else { Show(me) })
 					Ok((state, []))
 				}
 				Shown(showing) => Ok(({ ..state, showing }, []))
 				# The list decides: it removes the entry, and then this object. The
 				# details hear that it went.
 				Delete => {
-					slots.send!(todos, Remove(id))
+					outbox.send!(todos, Remove(id))
 					Ok((state, []))
 				}
 			},
@@ -210,11 +210,11 @@ main = |{}|
 	QApp.new({})
 		# The first state holds objects, so a function makes it, once. The details
 		# first: each todo gets their address.
-		.register(qt_todos.init_with!(|slots| {
-			details = Slots.create!(slots, qt_details.new({ todo: None }))
+		.register(qt_todos.init_with!(|{ objects, .. }| {
+			details = objects.create!(qt_details.new({ todo: None }))
 			var $model = { entries: QtList.from_list([]), draft: "", details }
 			for item in first_items {
-				$model = add!(slots, $model, item)
+				$model = add!(objects, $model, item)
 			}
 			$model
 		}))

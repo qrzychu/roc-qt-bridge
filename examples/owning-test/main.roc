@@ -47,17 +47,17 @@ rename : Row -> Row
 rename = |row| { ..row, title: "${row.title}!" }
 
 # A new item, and the row that owns it.
-new_row! = |slots, title| { title, item: slots.create!(qt_item.new({ title, pokes: 0.U64 })) }
+new_row! = |objects, title| { title, item: objects.create!(qt_item.new({ title, pokes: 0.U64 })) }
 
-poke! = |slots, row| slots.send!(row.item.address(), Poke)
+poke! = |outbox, row| outbox.send!(row.item.address(), Poke)
 
 qt_item = QtObject.create_many(items, "/item")
 	.with_slots(
-		|{ state, id, slots, .. }, slot|
+		|{ state, id, outbox, .. }, slot|
 			match slot {
 				# The item tells the board, as a todo tells its list that it is done.
 				Poke => {
-					slots.send!(board, Poked(id))
+					outbox.send!(board, Poked(id))
 					Ok(({ ..state, pokes: state.pokes + 1 }, []))
 				}
 			},
@@ -77,14 +77,14 @@ qt_board = QtObject.create(board, "/board")
 		},
 	)
 	.with_slots(
-		|{ state, slots, .. }, slot| {
+		|{ state, objects, outbox, .. }, slot| {
 			match slot {
 				Poked(id) => Ok(({ ..state, poked: state.poked.append(id) }, []))
-				AddLeft => Ok(({ ..state, left: state.left.append(new_row!(slots, "left")), made: state.made + 1 }, []))
-				InsertLeftFront => Ok(({ ..state, left: state.left.prepend(new_row!(slots, "front")), made: state.made + 1 }, []))
+				AddLeft => Ok(({ ..state, left: state.left.append(new_row!(objects, "left")), made: state.made + 1 }, []))
+				InsertLeftFront => Ok(({ ..state, left: state.left.prepend(new_row!(objects, "front")), made: state.made + 1 }, []))
 				PokeLeftFirst => {
 					match state.left.get(0) {
-						Ok(row) => poke!(slots, row)
+						Ok(row) => poke!(outbox, row)
 						Err(_) => {}
 					}
 					Ok((state, []))
@@ -93,21 +93,21 @@ qt_board = QtObject.create(board, "/board")
 				# The message to the item waits while its row goes: it must not come.
 				PokeAndRemoveLeftFirst => {
 					match state.left.get(0) {
-						Ok(row) => poke!(slots, row)
+						Ok(row) => poke!(outbox, row)
 						Err(_) => {}
 					}
 					Ok(({ ..state, left: state.left.remove(0) }, []))
 				}
 				# Another row in the place of the first: the old row's item goes.
 				SetLeftFirst => {
-					new = new_row!(slots, "set")
+					new = new_row!(objects, "set")
 					Ok(({ ..state, left: state.left.set(0, new) ?? state.left, made: state.made + 1 }, []))
 				}
 				RenameLeftFirst => Ok(({ ..state, left: state.left.update(0, rename) ?? state.left }, []))
 				TurnLeft => Ok(({ ..state, left: state.left.move(0, state.left.len() - 1) ?? state.left }, []))
 				MapLeft => Ok(({ ..state, left: state.left.map(rename) }, []))
 				ReplaceLeft => {
-					new = new_row!(slots, "replaced")
+					new = new_row!(objects, "replaced")
 					Ok(({ ..state, left: state.left.replace([new]), made: state.made + 1 }, []))
 				}
 				ClearLeft => Ok(({ ..state, left: state.left.replace([]) }, []))
@@ -125,17 +125,17 @@ qt_board = QtObject.create(board, "/board")
 				}
 				# The handler makes an item and fails: the item is never there.
 				AddLeftAndFail => {
-					_made = { ..state, left: state.left.append(new_row!(slots, "failed")) }
+					_made = { ..state, left: state.left.append(new_row!(objects, "failed")) }
 					Err(Refused)
 				}
 				CacheAdd => {
-					new = new_row!(slots, "cached")
+					new = new_row!(objects, "cached")
 					Ok(({ ..state, cache: state.cache.insert(new.item.id(), new), made: state.made + 1 }, []))
 				}
 				CachePokeAndRemoveFirst =>
 					match state.cache.rows().first() {
 						Ok(row) => {
-							poke!(slots, row)
+							poke!(outbox, row)
 							Ok(({ ..state, cache: state.cache.remove(row.item.id()) }, []))
 						}
 						Err(_) => Ok((state, []))
@@ -148,7 +148,7 @@ qt_board = QtObject.create(board, "/board")
 				# Another row under the key of the first: the old row's item goes.
 				CacheReplaceFirst =>
 					match state.cache.keys().first() {
-						Ok(key) => Ok(({ ..state, cache: state.cache.insert(key, new_row!(slots, "put")), made: state.made + 1 }, []))
+						Ok(key) => Ok(({ ..state, cache: state.cache.insert(key, new_row!(objects, "put")), made: state.made + 1 }, []))
 						Err(_) => Ok((state, []))
 					}
 				CacheRemoveTwo => Ok(({ ..state, cache: state.cache.remove_many(state.cache.keys().take_first(2)) }, []))
@@ -159,7 +159,7 @@ qt_board = QtObject.create(board, "/board")
 					Ok(({ ..state, cache: state.cache.load(rows.drop_if(|row| row.item.id() == first), |row| row.item.id()) }, []))
 				}
 				CacheClear => Ok(({ ..state, cache: state.cache.clear() }, []))
-				PlainAdd => Ok(({ ..state, plain: state.plain.append(new_row!(slots, "plain")), made: state.made + 1 }, []))
+				PlainAdd => Ok(({ ..state, plain: state.plain.append(new_row!(objects, "plain")), made: state.made + 1 }, []))
 				# A plain list is a part of its old block after this: the row is still in it.
 				PlainSliceFirst => Ok(({ ..state, plain: state.plain.drop_first(1) }, []))
 				PlainDropFirst => {

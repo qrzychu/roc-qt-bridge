@@ -102,7 +102,7 @@ QApp(err) := {
 			snapshot: registration.snapshot,
 			listens: registration.listens,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
-			start!: |{}| QApp.erase(start!({}), on_error!),
+			start!: |services| QApp.erase(start!(if services { Everything } else { ObjectsOnly }), on_error!),
 			invoke!: |message, told| {
 				result = run!(message, told)
 				if !result.unhandled.is_empty() {
@@ -163,6 +163,15 @@ expect {
 expect {
 	garden = QApp.new({}).register(test_garden.init!(QtSingleton({ wet: Bool.False }), |{ state, .. }| { ..state, wet: Bool.True })).handle_errors(|_, _| {}).run()
 	garden.entities.map(|entity| QtValue.render((entity.properties)({}))) == ["{\"wet\":false}", "[]"] and garden.entities.map(|entity| QtValue.render((entity.snapshot)({}))) == ["{\"wet\":false}", "[]"]
+}
+
+# `init_with!`: no state until the platform runs its function at the start.
+# A hot reload that keeps the state restores it from a snapshot without it.
+expect {
+	garden = QApp.new({}).register(test_garden.init_with!(|_| { wet: Bool.False })).handle_errors(|_, _| {}).run()
+	snapshot = QtValue.encode_state(QtValue.Format.Snapshot, { wet: Bool.True })
+	restored = garden.entities.map(|entity| (entity.restore)(snapshot).map_ok(|kept| QtValue.render((kept.properties)({}))))
+	garden.entities.map(|entity| QtValue.render((entity.properties)({}))) == ["", "[]"] and restored.first() == Ok(Ok("{\"wet\":true}"))
 }
 
 # Objects registered after a `handle_errors`: their kinds come after them, and

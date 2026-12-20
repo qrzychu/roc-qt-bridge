@@ -47,9 +47,16 @@ Entity := {
 	snapshot : {} -> List(QtValue.Node),
 	restore : List(QtValue.Node) -> Try(Entity, [InvalidQtValue]),
 
-	## Once when the app starts, not after a hot reload: `QtObject.init!`.
-	start! : {} => Entity,
+	## With `services` (when the app starts, or a hot reload starts the state
+	## fresh): the function of `QtObject.init_with!` or `QtObject.init!`. Without
+	## (the new fields of a hot reload, the types-only run): only that of
+	## `init_with!`, which only makes objects. An object that has started gives
+	## itself back. A `Bool`, not a tag: the glue gets a tag here wrong.
+	start! : Bool => Entity,
 }.{
+	## What a registration's `start!` runs (`QtObject.Registration`): `start!` above.
+	Starting : [Everything, ObjectsOnly]
+
 	## A writable prop and the one-payload slot tag a write is sent as.
 	WriteSpec : { prop : Str, slot : Str }
 
@@ -91,6 +98,6 @@ Entity := {
 		listens: |{}| [],
 		snapshot: |{}| [],
 		restore: |_| Err(InvalidQtValue),
-		start!: |{}| Entity.away({}),
+		start!: |_| Entity.away({}),
 	}
 }

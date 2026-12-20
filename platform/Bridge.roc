@@ -88,16 +88,18 @@ Bridge := [].{
 		}
 	}
 
-	## Once, when the app starts (not after a hot reload, unless the state
-	## starts fresh): every object's `init!` function, in the order of the
-	## registrations. Before the host reads the props, so QML sees what they
-	## return.
-	start! : Box(Bridge.App) => Box(Bridge.App)
-	start! = |boxed| {
+	## The functions of `QtObject.init_with!` and `init!`, in the order of the
+	## registrations, before the host reads the props, so QML sees what they
+	## return. `services`: when the app starts, or a hot reload starts the state
+	## fresh. Without it only those of `init_with!` run, which only make objects:
+	## for the new fields of a hot reload (the fresh build's state), and for the
+	## types-only run. An object that has started gives itself back.
+	start! : Box(Bridge.App), Bool => Box(Bridge.App)
+	start! = |boxed, services| {
 		{ qml, entities } = Box.unbox(boxed)
 		var $started = []
 		for entity in entities {
-			$started = $started.append((entity.start!)({}))
+			$started = $started.append((entity.start!)(services))
 		}
 		Box.box({ qml, entities: $started })
 	}

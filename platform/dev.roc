@@ -91,8 +91,8 @@ describe_for_host = |boxed| Bridge.describe(boxed)
 invoke_for_host! : Box(Bridge.App), U64, List(QtValue.Node), Bool => Bridge.Invoked
 invoke_for_host! = |boxed, index, message, told| Bridge.invoke!(boxed, index, message, told)
 
-start_for_host! : Box(Bridge.App) => Box(Bridge.App)
-start_for_host! = |boxed| Bridge.start!(boxed)
+start_for_host! : Box(Bridge.App), Bool => Box(Bridge.App)
+start_for_host! = |boxed, services| Bridge.start!(boxed, services)
 
 snapshot_for_host : Box(Bridge.App) -> List(Bridge.Snapshot)
 snapshot_for_host = |boxed| Bridge.snapshot(boxed)

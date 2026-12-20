@@ -691,7 +691,9 @@ bool Host::writeTypes(const RocAppApi &api)
         return false;
     }
     m_api = &api;
-    m_app = m_api->init();
+    // The first states `init_with!` makes. Their objects are only asked for: the
+    // messages that make them never run, as there is no event loop here.
+    m_app = m_api->start(m_api->init(), false);
     Described described = describe();
     const bool found = findQml(described.qml);
     const QString problem = found ? addTypes(described) : QString();
@@ -707,7 +709,7 @@ bool Host::start(const RocAppApi &api)
 {
     m_api = &api;
     m_app = m_api->init();
-    m_app = m_api->start(m_app); // the `init!` functions, before the props are read
+    m_app = m_api->start(m_app, true); // `init_with!` and `init!`, before the props are read
     Described described = describe();
 
     if (!findQml(described.qml)) {
@@ -722,7 +724,7 @@ bool Host::start(const RocAppApi &api)
     buildObjects(described);
     listenAll(described);
     release(described);
-    makeObjects(); // those `init!` made, before the QML sees the props that name them
+    makeObjects(); // those `init_with!` and `init!` made, before the QML sees the props that name them
     return loadQml() || (m_dev && m_root);
 }
 
@@ -803,7 +805,10 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     };
     result.stateKept = restore();
     if (!result.stateKept) {
-        // Maybe a state only got new fields: take those from the fresh objects.
+        // Maybe a state only got new fields: take those from the fresh objects,
+        // whose first states `init_with!` makes (not `init!`: no services). The
+        // objects it makes into the other fields go with the fresh app.
+        m_app = m_api->start(m_app, false);
         roc::incref(m_app);
         const RocList fresh = m_api->snapshot(m_app);
         const auto *freshItems = roc::listElements<SnapshotForHost>(fresh);
@@ -820,7 +825,7 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     }
     if (!result.stateKept) {
         Services::instance().stateLost();
-        m_app = m_api->start(m_app); // a fresh state: as at the first start
+        m_app = m_api->start(m_app, true); // a fresh state: as at the first start (`init_with!` has run)
     }
 
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
@@ -856,7 +861,7 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     // is in a snapshot. Each listener gets the current `Changed` again.
     listenAll(described);
     release(described);
-    makeObjects(); // those a fresh `init!` made
+    makeObjects(); // those `init_with!` or a fresh `init!` made, unless they went with the fresh app
     return result;
 }
 

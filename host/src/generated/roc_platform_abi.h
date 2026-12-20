@@ -997,7 +997,7 @@ extern AnonStruct854ec096b5bd41c2* roc_qt_init(void);
 extern AnonStructBdb6c4f92620a12 roc_qt_invoke(AnonStruct854ec096b5bd41c2* arg0, uint64_t arg1, RocList arg2, bool arg3);
 
 /* Entrypoint: start_for_host! */
-extern AnonStruct854ec096b5bd41c2* roc_qt_start(AnonStruct854ec096b5bd41c2* arg0);
+extern AnonStruct854ec096b5bd41c2* roc_qt_start(AnonStruct854ec096b5bd41c2* arg0, bool arg1);
 
 /* Entrypoint: snapshot_for_host */
 extern RocList roc_qt_snapshot(AnonStruct854ec096b5bd41c2* arg0);

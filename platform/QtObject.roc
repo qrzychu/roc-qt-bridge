@@ -397,9 +397,9 @@ QtObject(state, props, msg, signal, err, left) := {
 		## The same object with a state parsed from another build's snapshot.
 		restore : List(QtValue.Node) -> Try(Registration(err), [InvalidQtValue]),
 
-		## Runs once when the app starts, not after a hot reload: the function
-		## given to `init!`. The others give themselves back.
-		start! : {} => Registration(err),
+		## The function of `init_with!` or `init!`: see `Entity`. The others,
+		## and an object that has started, give themselves back.
+		start! : Entity.Starting => Registration(err),
 	}
 
 	## The rows of a `QtList` as something else for QML, made row by row when
@@ -1060,35 +1060,89 @@ QtObject(state, props, msg, signal, err, left) := {
 	## unions do; a nominal type opts in with `encoder_for : _` and
 	## `parser_for : _` in its body. Hot reload uses them to carry the state
 	## into the new build.
+	##
+	## For a first state that is a value. One that holds objects is made by a
+	## function: `init_with!`.
 	init : QtObject(state, props, msg, [Changed(props), ..signal], err, left), [QtSingleton(state)] -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
-	## The same, and `start!` runs once when the app starts, before the QML
-	## loads. It gets what a handler gets, with the first state, and returns the
-	## state to start with. It can make objects and start services:
+	## The first state, made by a function, for a state that holds objects. It
+	## gets the object's own `slots`, the same as its handler gets, so a helper
+	## that makes objects works here and in a slot:
 	##
-	##     qt_todos.init!(QtSingleton(initial), |{ state, slots, .. }| {
-	##         first = slots.create!(qt_todo_item.new(new_todo("Buy milk")))
-	##         { ..state, todos: state.todos.append(first) }
+	##     qt_todos.init_with!(|slots| {
+	##         details = Slots.create!(slots, qt_details.new({ todo: None }))
+	##         { entries: QtList.from_list([]), draft: "", details }
 	##     })
 	##
-	## Not after a hot reload: the state comes from the snapshot then. Only if
-	## the snapshot doesn't fit the new state (a fresh state) does it run again.
-	## The first state is what QML sees until then, and where a hot reload takes
-	## the value of a new field from.
+	## It runs when the app starts, before the QML loads. Not after a hot reload
+	## that keeps the state. A hot reload whose state has new fields runs it on
+	## the new build and takes only the new fields from what it returns: the
+	## objects made into the other fields are dropped with them, at once, and
+	## those in a new field are kept. A fresh state runs it again. The
+	## types-only run (`roc-qt types`) runs it too, and makes nothing.
+	##
+	## So it may only make objects (`slots.create!`, `slots.me()`): no messages
+	## (`send!`, `trigger!`) and no services, which would happen again on a hot
+	## reload. Services start in `init!`.
+	init_with! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), (Slots(msg, [Changed(props), ..signal]) => state) -> Registration(left)
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	init_with! = |builder, first!| {
+		object: builder.object,
+		uri: builder.uri,
+		# Nothing reads these before `start!`: the host starts the objects first.
+		properties: |{}| [],
+		writes: [],
+		parts: builder.labels,
+		problems: builder.problems,
+		many: Bool.False,
+		kinds: builder.kinds,
+		snapshot: |{}| [],
+		restore: |nodes| QtObject.from_snapshot(builder, nodes),
+		start!: |_| QtObject.registration(builder, first!(Slots.for_address({ object: builder.object, path: [], never: [] }))),
+		listens: |{}| [],
+		invoke!: |_, _| { registration: QtObject.init_with!(builder, first!), changes: [], signals: [], changed: [], listens: [], unhandled: [] },
+	}
+
+	## For services, until they are subscriptions: a first state, and `start!`
+	## runs once when the app starts, before the QML loads. It gets what a
+	## handler gets, with the first state, and returns the state to start with:
+	##
+	##     qt_clips.init!(QtSingleton(initial), |{ state, .. }| {
+	##         Clipboard.watch_all!(clips, clipboard)
+	##         state
+	##     })
+	##
+	## Not after a hot reload: the state comes from the snapshot then, and a new
+	## field takes its value from the first state. Only if the snapshot doesn't
+	## fit the new state (a fresh state) does it run again. Objects are made in
+	## `init_with!`.
 	init! : QtObject(state, props, msg, [Changed(props), ..signal], err, left), [QtSingleton(state)], (Context(state, msg, [Changed(props), ..signal]) => state) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	init! = |builder, QtSingleton(initial), start!| {
 		first = QtObject.registration(builder, initial)
 		{
 			..first,
-			start!: |{}| {
-				slots = Slots.for_address({ object: builder.object, path: [], never: [] })
-				started = start!({ state: initial, logger: Logger.for_object(builder.object), slots, id: 0 })
-				QtObject.registration(builder, started)
-			},
+			start!: |starting|
+				match starting {
+					Everything => {
+						slots = Slots.for_address({ object: builder.object, path: [], never: [] })
+						started = start!({ state: initial, logger: Logger.for_object(builder.object), slots, id: 0 })
+						QtObject.registration(builder, started)
+					}
+					ObjectsOnly => QtObject.init!(builder, QtSingleton(initial), start!)
+				},
 		}
+	}
+
+	## The same object with a state parsed from a snapshot.
+	from_snapshot : QtObject(state, props, msg, signal, err, left), List(QtValue.Node) -> Try(Registration(left), [InvalidQtValue])
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	from_snapshot = |builder, nodes| {
+		parsed : Try(state, [InvalidQtValue])
+		parsed = QtValue.parse(nodes)
+		parsed.map_ok(|state| QtObject.registration(builder, state))
 	}
 
 	makers : QtObject(state, props, msg, signal, err, left) -> List(state -> Part(state))
@@ -1116,12 +1170,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		many: Bool.False,
 		kinds: builder.kinds,
 		snapshot: |{}| QtValue.encode_state(QtValue.Format.Snapshot, state),
-		restore: |nodes| {
-			parsed : Try(state, [InvalidQtValue])
-			parsed = QtValue.parse(nodes)
-			parsed.map_ok(|restored| QtObject.registration(builder, restored))
-		},
-		start!: |{}| QtObject.registered(builder, state, parts, listened),
+		restore: |nodes| QtObject.from_snapshot(builder, nodes),
+		start!: |_| QtObject.registered(builder, state, parts, listened),
 		listens: |{}| if listened.is_empty() { [] } else { [QtValue.list_start, QtValue.int(-1)].concat(Listening.watched(listened)).append(QtValue.end) },
 		invoke!: |message, told|
 			match QtObject.host_message(message) {
@@ -1242,7 +1292,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		kinds: builder.kinds,
 		snapshot: |{}| QtObject.by_id(members, Bool.True, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
-		start!: |{}| QtObject.registered_many(builder, members),
+		start!: |_| QtObject.registered_many(builder, members),
 		listens: |{}|
 			if builder.listening.is_empty() {
 				[]

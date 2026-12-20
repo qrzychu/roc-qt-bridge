@@ -13,7 +13,8 @@ struct RocAppApi
     DescribeForHost (*describe)(AppBox app);
     // `told`: the object the message is for has subscribers (see Entity.invoke!).
     InvokeForHost (*invoke)(AppBox app, uint64_t index, RocList message, bool told);
-    AppBox (*start)(AppBox app); // runs the `init!` functions, once at start
+    // The `init_with!` functions, and with `services` those of `init!` (Bridge.start!).
+    AppBox (*start)(AppBox app, bool services);
     RocList (*snapshot)(AppBox app); // List(SnapshotForHost)
     RestoreForHost (*restore)(AppBox app, RocList snapshots);
     void (*drop)(AppBox app); // frees it

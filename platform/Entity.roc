@@ -16,8 +16,9 @@ Entity := {
 	properties : {} -> List(QtValue.Node),
 
 
-	## The props declared with `QtObject.with_writable`: QML may assign them,
-	## and each assignment is sent to the object as the slot `slot(value)`.
+	## Props QML may assign, each sent to the object as the slot `slot(value)`.
+	## Always empty from the platform today: the host finds `SetX` slots and
+	## `with_setters_for` fields in the types file itself.
 	writes : List(Entity.WriteSpec),
 
 	## The builder each part of the props comes from (`with_public_props`,

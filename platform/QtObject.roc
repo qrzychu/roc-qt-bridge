@@ -41,7 +41,6 @@ QtObject(state, props, msg, signal, err, left) := {
 	# messages; and mistakes in the order of the builders, which stop the app.
 	labels : List(Str),
 	problems : List(Str),
-	write_specs : List(Entity.WriteSpec),
 
 	# The kinds of objects the handler makes (`creates`), each as a registration
 	# without objects.
@@ -424,7 +423,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		kinds: [],
 		labels: [],
 		problems: [],
-		write_specs: [],
 		setters: [],
 		run!: |ctx, message, _, _| Bad(ctx.state, QtValue.render(message)),
 		effects!: |_, _| {},
@@ -543,7 +541,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: ["with_public_props"],
 		problems: builder.problems.concat(QtObject.public_too_late(builder.labels, "with_public_props")),
 		kinds: builder.kinds,
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -575,7 +572,6 @@ QtObject(state, props, msg, signal, err, left) := {
 			labels: ["with_more_props"],
 			problems: builder.problems.concat(QtObject.public_too_late(builder.labels, "with_more_props")),
 			kinds: builder.kinds,
-			write_specs: builder.write_specs,
 			setters: builder.setters,
 			run!: builder.run!,
 			effects!: builder.effects!,
@@ -617,7 +613,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels.append("with_computed"),
 		problems: builder.problems,
 		kinds: builder.kinds,
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -649,7 +644,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels.append("with_rows"),
 		problems: builder.problems,
 		kinds: builder.kinds,
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -689,7 +683,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels.append("with_view"),
 		problems: builder.problems,
 		kinds: builder.kinds,
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -729,7 +722,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels.append("with_setters_for"),
 		problems: builder.problems,
 		kinds: builder.kinds,
-		write_specs: builder.write_specs,
 		setters: builder.setters.append(
 			|state, prop, value| {
 				encoded = QtValue.encode(get(state))
@@ -775,31 +767,6 @@ QtObject(state, props, msg, signal, err, left) := {
 			[only] if only.kind == QtValue.kind_null => Ok([QtValue.tag("None", 0)])
 			_ => Err(InvalidQtValue)
 		}
-
-	## Let QML assign public props through slots with names of their own. Usually
-	## this isn't needed: a slot `SetDraft(Str)` makes the prop `draft : Str`
-	## writable by itself. For two-way bindings (validate as you type, sliders,
-	## checkboxes): `.with_writable([("draft", EditDraft(""))])`.
-	## Each pair is a prop name and an example of the one-payload slot a write
-	## becomes, so `Todos.draft = text` in QML runs `EditDraft(text)` through
-	## the handler synchronously, before the assignment returns.
-	##
-	## The handler decides what the prop becomes: keep the value, change it
-	## (trim, clamp) or reject it by leaving the state alone. When the prop
-	## then differs from what QML wrote, the host emits `<prop>Changed()`
-	## anyway, so bindings like `text: Todos.draft` show Roc's value.
-	with_writable : QtObject(state, props, msg, signal, err, left), List((Str, msg)) -> QtObject(state, props, msg, signal, err, left)
-		where [msg.QtValue.Encodable([])]
-	with_writable = |builder, pairs| {
-		..builder,
-		write_specs: pairs.keep_oks(
-			|(prop, example)|
-				match QtValue.encode(example).first() {
-					Ok(first) if first.kind == QtValue.kind_tag and first.int == 1 => Ok({ prop, slot: first.text })
-					_ => Err(NotAOnePayloadTag)
-				},
-		),
-	}
 
 	## All slots in one pure function, for an object whose slots only change the
 	## state: no signals, no errors. Effects go next to it in `with_effects`.
@@ -916,7 +883,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels,
 		problems: builder.problems.concat(QtObject.creates_too_early(builder.kinds.is_empty(), "handle_errors")),
 		kinds: [],
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -943,7 +909,6 @@ QtObject(state, props, msg, signal, err, left) := {
 		labels: builder.labels,
 		problems: builder.problems.concat(QtObject.creates_too_early(builder.kinds.is_empty(), "recover")),
 		kinds: [],
-		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		effects!: builder.effects!,
@@ -1024,7 +989,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		object: builder.object,
 		uri: builder.uri,
 		properties: |{}| Part.merge(parts, state),
-		writes: builder.write_specs,
+		writes: [],
 		parts: builder.labels,
 		problems: builder.problems,
 		many: Bool.False,
@@ -1181,7 +1146,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		object: builder.object,
 		uri: builder.uri,
 		properties: |{}| QtObject.by_id(members, Bool.False, |live| Part.merge(live.parts, live.state)),
-		writes: builder.write_specs,
+		writes: [],
 		parts: builder.labels,
 		problems: builder.problems,
 		many: Bool.True,

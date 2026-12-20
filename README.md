@@ -553,8 +553,8 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   keystroke works: Roc can keep, change or reject the value. If the prop then
   differs from what QML wrote, the host emits `<prop>Changed()` anyway, and a
   binding such as `text: Todos.draft` shows Roc's value. List props can't be
-  writable. For a slot with another name, use
-  `with_writable([("draft", EditDraft(""))])`. See `examples/todos`.
+  writable. A field that is only stored needs no slot: see `with_setters_for`.
+  See `examples/todos`.
 - **effects**: slots run effects directly. `SQLite.query!` runs a query with typed values
   and parameters, on the app's own database (`roc_qt.sqlite` next to the app, or in `%LOCALAPPDATA%` for a packaged app; made when it is first
   used, after running `schema.sql` if present) or read-only on any other file. `SQLite.start!` does

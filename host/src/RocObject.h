@@ -12,8 +12,8 @@
 //   walked straight into Roc nodes
 // - a method per slot, if the slot union is known (TypeInfo.h): `toggle(id)`
 //   is `send("Toggle", id)`
-// - a prop `draft` with a slot `SetDraft` of the same type is writable (or one
-//   declared with `QtObject.with_writable`): `obj.draft = x` runs the slot
+// - a prop `draft` with a slot `SetDraft` of the same type is writable (and a
+//   `with_setters_for` field): `obj.draft = x` runs the slot
 //   `SetDraft(x)` synchronously, and the prop becomes whatever
 //   Roc made of it
 //

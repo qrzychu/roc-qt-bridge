@@ -107,7 +107,14 @@ qt_todos = QtObject.create(todos, "/todos")
 	.creates(qt_todo_item)
 	.with_public_props(
 		|model| {
-			remaining: model.entries.fold(0.U64, |count, entry| if entry.done { count } else { count + 1 }),
+			remaining: model.entries.fold(
+				0.U64,
+				|count, entry| if entry.done {
+					count
+				} else {
+					count + 1
+				},
+			),
 			draft: model.draft,
 			draft_error: draft_error(model),
 			can_add: can_add(model),
@@ -117,7 +124,11 @@ qt_todos = QtObject.create(todos, "/todos")
 		|{ state, slots, .. }, slot| {
 			next =
 				match slot {
-					Add => if can_add(state) { add!(slots, { ..state, draft: "" }, new_item(state.draft.trim())) } else { state }
+					Add => if can_add(state) {
+						add!(slots, { ..state, draft: "" }, new_item(state.draft.trim()))
+					} else {
+						state
+					}
 					# One object talking to many.
 					MarkAllDone => {
 						state.entries.items().for_each!(|entry| todo_items.at(entry.id).send!(SetDone(Bool.True)))
@@ -140,11 +151,9 @@ qt_todos = QtObject.create(todos, "/todos")
 # new_item : Str -> ItemModel
 new_item = |title| { title, details: "", open: Bool.False, done: Bool.False }
 
-# `id` is the number the platform gave this todo. `details` is writable through
-# `EditDetails`: a slot called `SetDetails` would be found by its name, like
-# `SetDone` is; any other name has to be mapped with `with_writable`.
+# `id` is the number the platform gave this todo. `SetDone` and `SetDetails` make
+# `done` and `details` writable from QML: the host finds them by their names.
 qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
-	.with_writable([("details", EditDetails(""))])
 	.with_slots(
 		|{ state, id, .. }, slot|
 			match slot {
@@ -152,7 +161,7 @@ qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
 					todos.send!(Changed({ id, done }))
 					Ok(({ ..state, done }, []))
 				}
-				EditDetails(details) => Ok(({ ..state, details }, []))
+				SetDetails(details) => Ok(({ ..state, details }, []))
 				ToggleDetails => {
 					if !state.open {
 						todos.send!(Opened(id))
@@ -176,12 +185,10 @@ main = |{}|
 
 # A model with two todos, as `start!` makes them. `item` holds nothing here.
 test_model = {
-	entries: QtList.from_list(
-		[
-			{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
-			{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
-		],
-	),
+	entries: QtList.from_list([
+		{ id: 1.U64, item: {}, title: "Write the Qt platform", done: Bool.True },
+		{ id: 2, item: {}, title: "Hot reload", done: Bool.False },
+	]),
 	draft: "",
 }
 

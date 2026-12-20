@@ -8,7 +8,7 @@
 // It arrives as JSON:
 //   {"object":"Todos",
 //    "slots":[{"name":"Toggle","payloads":[TYPE]}], "signals":[...],
-//    "props":[{"name":"items","type":TYPE}]}
+//    "props":[{"name":"items","part":0,"type":TYPE}]}   ("writable":true for with_setters_for)
 //   TYPE: {"k":"int"|"float"|"bool"|"str"|"other"} | {"k":"list","of":TYPE}
 //       | {"k":"record","name":"Todo","fields":[{"name","type"}]}
 //       | {"k":"tags","name":"","tags":[{"name","payloads"}]}
@@ -19,6 +19,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 #include "RowType.h"
 
@@ -69,6 +70,9 @@ struct ObjectTypes
     // The props with empty values, in the order Roc encodes them: what an
     // object of a group looks like before the group has one.
     std::vector<qtvalue::OwnedNode> shape;
+    // Each prop's name and the part of the props it is in (`with_computed` adds
+    // one), in order. A name may come twice: see `propProblems`.
+    QList<std::pair<QString, int>> propParts;
 
     static ObjectTypes fromJson(const QJsonObject &json);
 };
@@ -77,5 +81,10 @@ struct ObjectTypes
 // don't, or that QML already uses (`color`), get the name made from the object
 // and the prop instead (RowType::nameFor).
 void resolveRowNames(QHash<QString, ObjectTypes> &byObject);
+
+// The props of `object` that are defined more than once, as messages naming
+// the builders they come from: `parts` are the labels of the parts
+// (`with_public_props`, `with_computed`, ...).
+QStringList propProblems(const QString &object, const ObjectTypes &types, const QStringList &parts);
 
 QByteArray lowerFirst(QByteArray name);

@@ -103,6 +103,8 @@ private:
         RocList example; // owned: the props of a group without objects, from the types
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
+        QStringList parts;    // the builder of each part of the props, see TypeInfo propProblems
+        QStringList problems; // mistakes in the order of the builders, from Roc
         ObjectTypes types;
     };
     // What QML sees of one Roc registration: an object or a group.

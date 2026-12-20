@@ -128,6 +128,7 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
     for (const QJsonValue &value : json["props"].toArray()) {
         const QJsonObject type = value["type"].toObject();
         const QString prop = value["name"].toString();
+        types.propParts.append({prop, value["part"].toInt()});
         const QString setter = setterOf(prop);
         // A field of `with_setters_for`: a write is sent as `=prop` (a name no
         // slot has), which Roc puts into the field. Not a list: QML can only
@@ -175,4 +176,29 @@ void resolveRowNames(QHash<QString, ObjectTypes> &byObject)
         for (auto row = object->rows.begin(); row != object->rows.end(); ++row)
             if (row->typeName.isEmpty() || isQmlType(row->typeName) || ambiguous.contains(row->typeName))
                 row->typeName = RowType::nameFor(object.key(), row.key());
+}
+
+QStringList propProblems(const QString &object, const ObjectTypes &types, const QStringList &parts)
+{
+    const auto label = [&](int part) {
+        return part >= 0 && part < parts.size() ? parts[part] : QString("part %1").arg(part + 1);
+    };
+    QStringList problems;
+    QSet<QString> reported;
+    for (qsizetype i = 0; i < types.propParts.size(); ++i) {
+        const auto &[name, part] = types.propParts[i];
+        if (reported.contains(name))
+            continue;
+        QStringList from{label(part)};
+        for (qsizetype j = i + 1; j < types.propParts.size(); ++j)
+            if (types.propParts[j].first == name)
+                from.append(label(types.propParts[j].second));
+        if (from.size() < 2)
+            continue;
+        reported.insert(name);
+        problems.append(QString("%1: prop \"%2\" is defined %3 (%4)")
+                            .arg(object, name, from.size() == 2 ? QString("twice") : QString("%1 times").arg(from.size()),
+                                 from.join(", ")));
+    }
+    return problems;
 }

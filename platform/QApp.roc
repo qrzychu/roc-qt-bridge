@@ -64,6 +64,8 @@ QApp(err) := {
 			uri: registration.uri,
 			properties: registration.properties,
 			writes: registration.writes,
+			parts: registration.parts,
+			problems: registration.problems,
 			many: registration.many,
 			snapshot: registration.snapshot,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),

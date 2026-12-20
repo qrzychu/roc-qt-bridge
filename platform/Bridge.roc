@@ -13,7 +13,7 @@ Bridge := [].{
 	## properties (a `QtValue` record; its fields name the Q_PROPERTYs, its
 	## values type them), the writable props, and `send(...)` invokables. The
 	## signals and the row types come from the app's types (`roc.types.json`).
-	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), writes : List(Entity.WriteSpec), many : Bool }
+	ObjectInfo : { object : Str, uri : Str, properties : List(QtValue.Node), writes : List(Entity.WriteSpec), parts : List(Str), problems : List(Str), many : Bool }
 
 	Invoked : {
 		qapp : Box(Bridge.App),
@@ -34,6 +34,8 @@ Bridge := [].{
 					uri: entity.uri,
 					properties: (entity.properties)({}),
 					writes: entity.writes,
+					parts: entity.parts,
+					problems: entity.problems,
 					many: entity.many,
 				},
 			),

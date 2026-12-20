@@ -613,13 +613,25 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             child.start(QCoreApplication::applicationFilePath(),
                         arguments + QStringList{"--test", QString("%1#%2").arg(file).arg(i)});
             running.exec();
-            const bool ok = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0
+            // `(setup (expect-start-error "text"))`: the app must not start, and
+            // say why with this text (a mistake the platform reports at start).
+            QStringList startErrors;
+            for (const Spec &part : tests[i].items)
+                if (part.head() == "setup")
+                    for (const Spec &setting : part.items)
+                        if (setting.head() == "expect-start-error" && setting.items.size() == 2)
+                            startErrors.append(setting.items[1].text);
+            const QString output = QString::fromLocal8Bit(child.readAll());
+            const bool started = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0
                 && child.error() == QProcess::UnknownError && server.problems().isEmpty();
+            const bool ok = startErrors.isEmpty()
+                ? started
+                : child.exitStatus() == QProcess::NormalExit && child.exitCode() != 0
+                    && std::all_of(startErrors.cbegin(), startErrors.cend(), [&](const QString &text) { return output.contains(text); });
             print(QString("%1 %2").arg(ok ? "pass" : "FAIL", tests[i].items[1].text));
             ok ? ++passed : ++failed;
             for (const QString &problem : server.problems())
                 print("  " + problem);
-            const QString output = QString::fromLocal8Bit(child.readAll());
             for (const QString &line : output.split('\n', Qt::SkipEmptyParts)) {
                 // What `show` prints, and everything about a failure.
                 static const QStringList noise{"QFontDatabase:", "Note that Qt no longer ships fonts", "roc-qt dev: watching"};

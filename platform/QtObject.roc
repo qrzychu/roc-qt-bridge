@@ -31,8 +31,14 @@ QtObject(state, props, msg, signal, err, left) := {
 	uri : Str,
 	public : state -> props,
 
-	# What `with_computed` makes of `public` and itself. `[]` without one.
+	# The props, a part for each builder that adds some. `[]` for the whole
+	# state (`Whole`), which `makers` makes the only part.
 	parts : List(state -> Part(state)),
+
+	# The builder each part comes from (`with_computed`), for the host's
+	# messages; and mistakes in the order of the builders, which stop the app.
+	labels : List(Str),
+	problems : List(Str),
 	write_specs : List(Entity.WriteSpec),
 
 	# What `with_setters_for` made, in order: see `Setter`.
@@ -300,6 +306,10 @@ QtObject(state, props, msg, signal, err, left) := {
 		properties : {} -> List(QtValue.Node),
 		writes : List(Entity.WriteSpec),
 
+		## What `QtObject.labels` and `QtObject.problems` were.
+		parts : List(Str),
+		problems : List(Str),
+
 		## Whether this is a group of objects; see `registration_many`.
 		many : Bool,
 
@@ -346,6 +356,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri,
 		public: |state| { state: state },
 		parts: [],
+		labels: [],
+		problems: [],
 		write_specs: [],
 		setters: [],
 		run!: |ctx, message| Bad(ctx.state, QtValue.render(message)),
@@ -362,12 +374,23 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		public: project,
 		parts: [|state| Part.public(project, state)],
+		labels: ["with_public_props"],
+		problems: builder.problems.concat(QtObject.public_too_late(builder.labels)),
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
+
+	## `with_public_props` after another builder that adds props would drop
+	## them: it has to come first, once.
+	public_too_late : List(Str) -> List(Str)
+	public_too_late = |labels|
+		match labels.last() {
+			Ok(before) => ["${before} comes before with_public_props, which drops its props: use with_public_props first, once"]
+			Err(ListWasEmpty) => []
+		}
 
 	## More props, for what takes long to work out or is a long list. They are only
 	## calculated, compared and sent again when their key changed:
@@ -389,6 +412,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), compute(key_of(state))),
 		parts: builder.parts.append(|state| Part.computed(key_of, compute, key_of(state))),
+		labels: builder.labels.append("with_computed"),
+		problems: builder.problems,
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
@@ -416,6 +441,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), wrap(list_of(state))),
 		parts: builder.parts.append(|state| Part.rows(list_of, wrap, state)),
+		labels: builder.labels.append("with_rows"),
+		problems: builder.problems,
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
@@ -451,6 +478,8 @@ QtObject(state, props, msg, signal, err, left) := {
 			((builder.public)(state), wrap(QtCache.View.shown_rows(view, seen), QtCache.View.info(seen)))
 		},
 		parts: builder.parts.append(|state| Part.viewed(|now| QtView.at(defined, now), wrap, state)),
+		labels: builder.labels.append("with_view"),
+		problems: builder.problems,
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
@@ -485,6 +514,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), { fields: get(state) }),
 		parts: builder.parts.append(|state| Part.public(get, state)),
+		labels: builder.labels.append("with_setters_for"),
+		problems: builder.problems,
 		write_specs: builder.write_specs,
 		setters: builder.setters.append(
 			|state, prop, value| {
@@ -588,6 +619,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		public: builder.public,
 		parts: builder.parts,
+		labels: builder.labels,
+		problems: builder.problems,
 		write_specs: builder.write_specs,
 		setters: builder.setters,
 		run!: builder.run!,
@@ -641,6 +674,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		properties: |{}| Part.merge(parts, state),
 		writes: builder.write_specs,
+		parts: builder.labels,
+		problems: builder.problems,
 		many: Bool.False,
 		snapshot: |{}| QtValue.encode_with(QtValue.Format.Snapshot, state),
 		restore: |nodes| {
@@ -739,6 +774,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		uri: builder.uri,
 		properties: |{}| QtObject.by_id(members, |live| Part.merge(live.parts, live.state)),
 		writes: builder.write_specs,
+		parts: builder.labels,
+		problems: builder.problems,
 		many: Bool.True,
 		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_with(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
@@ -1106,4 +1143,28 @@ expect {
 		Done(todo, _) => todo == { title: "a", done: Bool.True } and QtValue.render(QtObject.Part.merge(builder.parts_of(todo), todo)) == "{\"done\":true,\"title\":\"a\"}"
 		_ => Bool.False
 	}
+}
+
+# `with_public_props` first, once: after a builder that adds props it would drop
+# them, and the app stops at start with this.
+TestForm : { name : Str, items : List(I64) }
+
+test_form : {} -> QtObject(TestForm, QtObject.Whole(TestForm), [NoSlots], [NoSignals], [], [])
+test_form = |{}| QtObject.named("Form", "/form")
+
+expect {
+	first = test_form({}).with_public_props(|m| { name: m.name }).with_computed(|m| m.items, |items| { count: items.len() })
+	late = test_form({}).with_computed(|m| m.items, |items| { count: items.len() }).with_public_props(|m| { name: m.name })
+	twice = test_form({}).with_public_props(|m| { name: m.name }).with_public_props(|m| { name: m.name })
+	first.problems.is_empty()
+	and first.labels == ["with_public_props", "with_computed"]
+	and late.problems == ["with_computed comes before with_public_props, which drops its props: use with_public_props first, once"]
+	and twice.problems.len() == 1
+}
+
+# The whole state is the props until a builder names some.
+expect {
+	state = { name: "a", items: [] }
+	whole = test_form({})
+	whole.labels.is_empty() and QtValue.render(QtObject.Part.merge(whole.parts_of(state), state)) == "{\"items\":[],\"name\":\"a\"}"
 }

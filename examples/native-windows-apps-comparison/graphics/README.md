@@ -106,7 +106,7 @@ Limits that follow from it:
 | Panning | a message to Roc for every movement | previewed by the host, then told to Roc |
 | Charts, map | made from shapes in this app (`Charts.roc`, `Regions.roc`) | ready in the platform (`Charts`, `GeoMap`) |
 | Interface | QML, seven files | in `src/main.roc` |
-| Roc | 1,195 lines | 2,541 lines |
+| Roc | 1,193 lines | 2,541 lines |
 | QML | 480 lines | none |
 
 A list of shapes is easier to write, and columns are more compact for many marks. The original's

@@ -155,7 +155,7 @@ Read first:
 
 - [main.roc:79-100](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L79-L100):
   `capture`, what a copy does to the model.
-- [main.roc:136-183](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L136-L183):
+- [main.roc:136-180](../examples/native-windows-apps-comparison/clipboard-history/main.roc#L136-L180):
   the slots, with `Clipboard.watch_all!`.
 - [History.roc:1-38](../examples/native-windows-apps-comparison/clipboard-history/History.roc#L1-L38):
   the history, as in the original.
@@ -171,14 +171,14 @@ Pick, drop or open files and folders, and look at them: text, bytes, pictures, S
 
 Read first:
 
-- [main.roc:157-184](../examples/native-windows-apps-comparison/files/main.roc#L157-L184): starting
+- [main.roc:155-182](../examples/native-windows-apps-comparison/files/main.roc#L155-L182): starting
   the background reads of the selected file.
-- [main.roc:266-318](../examples/native-windows-apps-comparison/files/main.roc#L266-L318): the
+- [main.roc:264-316](../examples/native-windows-apps-comparison/files/main.roc#L264-L316): the
   answers, each a message with the number of its job.
 
 Shows: `Files` (describe, list, read, hash, watch). Against the original: there a watcher on the
 selection asks for the digest, so nothing has to be stopped by hand; here `inspect!` stops and
-starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 380 lines
+starts the jobs ([README](../examples/native-windows-apps-comparison/files/README.md)). 378 lines
 of Roc.
 
 ### database-browser
@@ -267,7 +267,7 @@ Read first:
   graph as a list of shapes.
 
 Shows: `Drawing`, `with_computed`, `Drawing.navigate`, `Drawing.to_svg`. Against the original:
-1,195 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
+1,193 lines of Roc and 480 of QML, against 2,541 of Roc; there the charts and the map come with the
 platform ([README](../examples/native-windows-apps-comparison/graphics/README.md)). Measured in
 that README: 500 circles that all change take 15 ms a frame with `Drawing`, 28 with QML's `Canvas`
 and 84 with QML items.

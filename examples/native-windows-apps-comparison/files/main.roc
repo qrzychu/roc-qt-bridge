@@ -80,10 +80,8 @@ group_of = |file| Queue.group_key(Queue.extension(file.name))
 with_files = |model, files| {
 	items = files.map_with_index(|file, index| { key: model.next_key + index, file })
 	base = { ..initial, grouped: model.grouped, other: model.other, next_key: model.next_key + files.len(), items }
-	match items.first() {
-		Ok({ key, file }) => { ..base, selected: Showing({ key, view: new_view(file) }), expanded: [group_of(file)] }
-		Err(_) => base
-	}
+	{ key, file } = items.first() ?? return base
+	{ ..base, selected: Showing({ key, view: new_view(file) }), expanded: [group_of(file)] }
 }
 
 ## What was picked or dropped.

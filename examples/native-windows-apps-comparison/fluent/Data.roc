@@ -204,11 +204,10 @@ Data := [].{
 
 	## One place up (-1) or down (1).
 	step : List(Data.Palette), Str, I64 -> List(Data.Palette)
-	step = |rows, key, by|
-		match rows.find_first_index(|row| row.key == key) {
-			Ok(index) => rows.swap(index, (index.to_i64_wrap() + by).to_u64_wrap()) ?? rows
-			Err(_) => rows
-		}
+	step = |rows, key, by| {
+		index = rows.find_first_index(|row| row.key == key) ?? return rows
+		rows.swap(index, (index.to_i64_wrap() + by).to_u64_wrap()) ?? rows
+	}
 }
 
 expect {

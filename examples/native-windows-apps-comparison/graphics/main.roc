@@ -236,16 +236,14 @@ map_update = |state, slot|
 			{ ..state, selected: [next] }
 		}
 		ClearSelection => clear_selection(state)
-		ShowSelected =>
-			match first_selected(state.selected) {
-				Ok(region) => show_area(state, Regions.area(region))
-				Err(_) => state
-			}
-		Jump(name) =>
-			match Regions.jumps.find_first(|jump| jump.name == name) {
-				Ok({ area, .. }) => show_area(state, area)
-				Err(_) => state
-			}
+		ShowSelected => {
+			region = first_selected(state.selected) ?? return state
+			show_area(state, Regions.area(region))
+		}
+		Jump(name) => {
+			{ area, .. } = Regions.jumps.find_first(|jump| jump.name == name) ?? return state
+			show_area(state, area)
+		}
 		ZoomIn => zoom_from_center(state, 1.25)
 		ZoomOut => zoom_from_center(state, 0.8)
 		Reset => { ..state, view: Drawing.at_rest }

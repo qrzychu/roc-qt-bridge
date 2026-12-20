@@ -39,15 +39,30 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 
 
 
-		## A text, so an address can be in a state (snapshots) or a message:
-		## `Board` for an object of its own, `Item#5` for one of a kind.
+		## An `Object` node (`QtValue.kind_object`): the object's name, or its
+		## kind's, and its id (-1 for an object of its own). In a prop, QML gets
+		## the QObject; a message from QML with one of Roc's objects in it has
+		## the same node.
 		encoder_for : QtValue.Format -> (Slots.Address(to), List(QtValue.Node) -> Try(List(QtValue.Node), err))
-		encoder_for = |_| |address, nodes| Ok(nodes.append(QtValue.str(Slots.text_of(address.object, address.path))))
+		encoder_for = |_|
+			|address, nodes| {
+				number =
+					match address.path.get(1) {
+						Ok(n) => n.int
+						Err(_) => -1
+					}
+				Ok(nodes.append(QtValue.node(QtValue.kind_object, address.object, number)))
+			}
 
 		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Address(to), rest : QtValue.Cursor }, [InvalidQtValue]))
 		parser_for = |_|
 			|cursor| {
 				n = QtValue.current(cursor)?
+				if n.kind == QtValue.kind_object {
+					path = if n.int < 0 { [] } else { Slots.path_to(n.int.to_u64_wrap()) }
+					return Ok({ value: { object: n.text, path, never: [] }, rest: QtValue.advance(cursor) })
+				}
+				# Also as text: `Board`, `Item#5`.
 				if n.kind != QtValue.kind_str {
 					return Err(InvalidQtValue)
 				}

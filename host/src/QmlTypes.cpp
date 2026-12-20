@@ -71,9 +71,12 @@ QByteArray members(const QMetaObject &meta, const RocObject *object = nullptr)
     for (int i = meta.propertyOffset(); i < meta.propertyCount(); ++i) {
         const QMetaProperty property = meta.property(i);
         // List props are declared as QObject* but always hold a RocListModel.
-        const QByteArray type = object && object->model(property.name())
-            ? modelType(*object, property.name()) + '*'
-            : QByteArray(property.typeName());
+        // Object props are declared as QObject* and hold a Roc object of one kind,
+        // whose class is `Roc` and its name.
+        const QByteArray kind = object ? object->objectKind(property.name()) : QByteArray();
+        const QByteArray type = object && object->model(property.name()) ? modelType(*object, property.name()) + '*'
+            : !kind.isEmpty()                                            ? "Roc" + kind + '*'
+                                                                         : QByteArray(property.typeName());
         out += "        Property { name: " + quoted(property.name()) + "; " + typeOf(type);
         if (!property.isWritable())
             out += "; isReadonly: true";

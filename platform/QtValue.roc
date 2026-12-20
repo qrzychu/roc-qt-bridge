@@ -74,6 +74,11 @@ QtValue := [].{
 	kind_log : U8
 	kind_log = 12
 
+	## An object (`Slots.Address`): its name, or its kind's, and its id, -1 for
+	## an object of its own. QML gets the QObject.
+	kind_object : U8
+	kind_object = 13
+
 	node : U8, Str, I64 -> Node
 	node = |kind, text, payload| { kind, text, int: payload }
 
@@ -444,6 +449,8 @@ QtValue := [].{
 					{ text: QtValue.float_of(n).to_str(), pos: pos + 1 }
 				} else if n.kind == QtValue.kind_str {
 					{ text: QtValue.quote(n.text), pos: pos + 1 }
+				} else if n.kind == QtValue.kind_object {
+					{ text: QtValue.quote(if n.int < 0 { n.text } else { "${n.text}#${n.int.to_str()}" }), pos: pos + 1 }
 				} else if n.kind == QtValue.kind_list {
 					items = QtValue.render_seq(nodes, pos + 1, [])
 					{ text: "[${Str.join_with(items.parts, ",")}]", pos: items.pos }

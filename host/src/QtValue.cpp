@@ -41,7 +41,28 @@ bool integral(double d, int64_t &out)
     return true;
 }
 
+ObjectResolver g_resolver = nullptr;
+ObjectNamer g_namer = nullptr;
+thread_local bool g_sawObject = false;
+
+QVariant objectVariant(const QString &name, int64_t id)
+{
+    g_sawObject = true;
+    return QVariant::fromValue<QObject *>(resolveObject(name, id));
+}
+
 } // namespace
+
+void setObjectResolver(ObjectResolver resolver, ObjectNamer namer)
+{
+    g_resolver = resolver;
+    g_namer = namer;
+}
+
+QObject *resolveObject(const QString &name, int64_t id) { return g_resolver ? g_resolver(name, id) : nullptr; }
+
+bool sawObject() { return g_sawObject; }
+void clearSawObject() { g_sawObject = false; }
 
 QVariant read(const Nodes &nodes, size_t &pos)
 {
@@ -83,6 +104,8 @@ QVariant read(const Nodes &nodes, size_t &pos)
         tagged.insert(name, payloads.size() == 1 ? payloads.first() : QVariant(payloads));
         return tagged;
     }
+    case Object:
+        return objectVariant(text(node), node.int_field);
     default:
         return {};
     }
@@ -196,6 +219,19 @@ void Builder::value(const QVariant &input)
         value(QVariant(*row));
         return;
     }
+    if (input.metaType().flags() & QMetaType::PointerToQObject) {
+        QString name;
+        int64_t id = -1;
+        const QObject *object = input.value<QObject *>();
+        if (!object) {
+            add(Null);
+            return;
+        }
+        if (g_namer && g_namer(object, name, id)) {
+            add(Object, name, id);
+            return;
+        }
+    }
     const QVariant &v = input;
     switch (v.metaType().id()) {
     case QMetaType::UnknownType:
@@ -306,6 +342,7 @@ void release(const RocList &nodes)
 //   Record (Field, length, name, value)... End
 //   Tag    payload count, length, name, payload...
 //   Row    value... End          a record without its field names
+//   Object id 8 bytes, length, name
 //
 // Lengths and counts are 4 bytes. Anything else is Null.
 
@@ -372,6 +409,10 @@ QVariant unpackValue(const char *&p)
         tagged.insert(name, payloads.size() == 1 ? payloads.first() : QVariant(payloads));
         return tagged;
     }
+    case Object: {
+        const int64_t id = take<int64_t>(p);
+        return objectVariant(takeText(p), id);
+    }
     default:
         return {};
     }
@@ -417,6 +458,10 @@ void skipPacked(const char *&p)
             skipPacked(p);
         return;
     }
+    case Object:
+        p += sizeof(int64_t);
+        skipText(p);
+        return;
     default:
         return;
     }
@@ -525,6 +570,11 @@ void Packer::any(const Nodes &nodes, size_t &pos)
         text(node.text);
         for (int64_t i = 0; i < node.int_field; ++i)
             any(nodes, pos);
+        return;
+    case Object:
+        byte(Object);
+        number(node.int_field);
+        text(node.text);
         return;
     default:
         byte(Null);

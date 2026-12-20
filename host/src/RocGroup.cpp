@@ -109,8 +109,10 @@ RocObject *RocGroup::make(quint64 id, const qtvalue::Nodes &props)
 {
     if (!m_shape)
         learnShape(props);
-    return new RocObject(m_name, props, qtvalue::Nodes(), m_signalSpecs, m_writeSpecs, m_types,
-                         [this, id](RocList message) { m_send(id, message); }, this, m_shape.get());
+    auto *object = new RocObject(m_name, props, qtvalue::Nodes(), m_signalSpecs, m_writeSpecs, m_types,
+                                 [this, id](RocList message) { m_send(id, message); }, this, m_shape.get());
+    object->setId(static_cast<qint64>(id));
+    return object;
 }
 
 int RocGroup::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : count(); }
@@ -149,15 +151,20 @@ void RocGroup::add(quint64 id, const qtvalue::Nodes &props)
     RocObject *object = make(id, props);
     beginInsertRows(QModelIndex(), count(), count());
     m_members.append({id, object});
+    m_byId.insert(id, object);
     endInsertRows();
+    RocObject::objectChanged(m_name, static_cast<qint64>(id));
 }
 
 void RocGroup::removeRow(int row)
 {
     beginRemoveRows(QModelIndex(), row, row);
     RocObject *gone = m_members[row].object;
+    m_byId.remove(m_members[row].id);
+    const quint64 id = m_members[row].id;
     m_members.removeAt(row);
     endRemoveRows();
+    RocObject::objectChanged(m_name, static_cast<qint64>(id));
     // The view drops the row's delegate a little later (after a remove
     // transition, if it has one), and until then its bindings still read the
     // object. Roc ignores messages from it.

@@ -19,6 +19,7 @@
 #include <QByteArray>
 #include <QJSValue>
 #include <QList>
+#include <QObject>
 #include <QPair>
 #include <QString>
 #include <QVariant>
@@ -34,7 +35,21 @@ using QtNode = InvokeForHostArg2;
 
 namespace qtvalue {
 
-enum Kind : uint8_t { Null = 0, Bool, Int, Float, Str, List, Record, Field, Tag, End, Splice, Move };
+// `Object`: an object Roc names (a `Slots.Address`), text = its name or its
+// kind's, int = its id, -1 for an object of its own. Made the QObject when read.
+enum Kind : uint8_t { Null = 0, Bool, Int, Float, Str, List, Record, Field, Tag, End, Splice, Move, Log, Object };
+
+// What finds the QObject for an `Object` node (Host::objectFor); null when it is gone.
+using ObjectResolver = QObject *(*)(const QString &name, int64_t id);
+// And the other way: the name and id of a QObject Roc made, for a value QML sends.
+using ObjectNamer = bool (*)(const QObject *object, QString &name, int64_t &id);
+void setObjectResolver(ObjectResolver resolver, ObjectNamer namer);
+QObject *resolveObject(const QString &name, int64_t id);
+
+// Set by `read` and `unpack` when the value had an `Object` node: such a value
+// must be made again when it is read again, as the object may be gone.
+bool sawObject();
+void clearSawObject();
 
 struct Nodes
 {

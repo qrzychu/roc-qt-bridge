@@ -4,6 +4,7 @@
 #include <QSet>
 
 #include <algorithm>
+#include <optional>
 
 namespace {
 
@@ -39,6 +40,26 @@ QString setterOf(const QString &prop)
         name += part;
     }
     return name;
+}
+
+// An object (`Slots.Address`), or `[None, Some(object)]`: the object's kind.
+std::optional<QByteArray> objectKindOf(const QJsonObject &type)
+{
+    if (type["k"].toString() == "object")
+        return type["kind"].toString().toUtf8();
+    const QJsonArray tags = type["tags"].toArray();
+    if (type["k"].toString() != "tags" || tags.size() != 2)
+        return std::nullopt;
+    std::optional<QByteArray> kind;
+    bool none = false;
+    for (const QJsonValue &tag : tags) {
+        const QJsonArray payloads = tag["payloads"].toArray();
+        if (tag["name"].toString() == "None" && payloads.isEmpty())
+            none = true;
+        else if (tag["name"].toString() == "Some" && payloads.size() == 1 && payloads[0]["k"].toString() == "object")
+            kind = payloads[0]["kind"].toString().toUtf8();
+    }
+    return none ? kind : std::nullopt;
 }
 
 } // namespace
@@ -78,6 +99,8 @@ void appendEmpty(std::vector<qtvalue::OwnedNode> &out, const QJsonObject &type)
             appendEmpty(out, field["type"].toObject());
         }
         out.push_back({qtvalue::End, 0, {}});
+    } else if (kind == "object") {
+        out.push_back({qtvalue::Object, -1, {}});
     } else if (kind == "tags" && !type["tags"].toArray().isEmpty()) {
         const QJsonObject first = type["tags"].toArray().first().toObject();
         const QJsonArray payloads = first["payloads"].toArray();
@@ -138,6 +161,8 @@ ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
                 qWarning("roc-qt: %s isn't writable: the slot %s takes something else than the prop's type",
                          qPrintable(prop), qPrintable(setter));
         }
+        if (const auto kind = objectKindOf(type))
+            types.objectProps.insert(prop, *kind);
         const QJsonObject row = type["of"].toObject();
         if (type["k"].toString() != "list" || row["k"].toString() != "record")
             continue;

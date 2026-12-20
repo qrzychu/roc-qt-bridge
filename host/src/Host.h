@@ -140,6 +140,9 @@ private:
     QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
+    // The QObject Roc names `name` (an object's, or its kind's, with `id`), or null.
+    QObject *objectFor(const QString &name, int64_t id) const;
+    void makeObjects();
     // EXPERIMENT (owning-research): the last handle of an object of a group is gone.
     void objectGone(uint64_t kind, uint64_t id);
     // A message for later. A reload copies those that wait, as their texts can be
@@ -161,6 +164,8 @@ private:
     std::vector<Exposed> m_objects;
     QHash<QString, quint64> m_indexByName;
     std::vector<Waiting> m_waiting;
+    // `Create` messages, for `makeObjects`: the kind and the message.
+    std::vector<std::pair<QString, Waiting>> m_creates;
     bool m_inRoc = false;
     QString m_qmlFile;
     QDir m_projectDir;

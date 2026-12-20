@@ -45,6 +45,8 @@ public:
     QHash<int, QByteArray> roleNames() const override;
     int count() const { return static_cast<int>(m_members.size()); }
     Q_INVOKABLE QObject *get(int row) const;
+    // The object with this id, or null.
+    RocObject *object(quint64 id) const { return m_byId.value(id); }
 
     bool sameShape(const qtvalue::Nodes &members, const qtvalue::Nodes &example, const QList<SignalSpec> &signalSpecs,
                    const QList<WriteSpec> &writeSpecs, const ObjectTypes &types) const;
@@ -80,4 +82,5 @@ private:
     SendFn m_send;
     std::unique_ptr<RocObject> m_shape;
     QList<Member> m_members;
+    QHash<quint64, RocObject *> m_byId;
 };

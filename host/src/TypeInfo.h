@@ -12,6 +12,7 @@
 //   TYPE: {"k":"int"|"float"|"bool"|"str"|"other"} | {"k":"list","of":TYPE}
 //       | {"k":"record","name":"Todo","fields":[{"name","type"}]}
 //       | {"k":"tags","name":"","tags":[{"name","payloads"}]}
+//       | {"k":"object","kind":"TodoItem"}   (a Slots.Address; "kind" may be "")
 #pragma once
 
 #include <QByteArray>
@@ -63,6 +64,9 @@ struct ObjectTypes
     QList<SlotSpec> slotSpecs;
     QList<SignalSpec> signalSpecs;
     QHash<QString, RowSpec> rows; // by list prop
+    // The props that name an object (`Slots.Address`, or `None`/`Some` of one),
+    // and the QML type of the object if the types tell it (else empty).
+    QHash<QString, QByteArray> objectProps;
     // A prop is writable if there is a slot to set it: `SetDraft(Str)` for
     // `draft : Str`, `SetMaxCount(U64)` for `max_count : U64`.
     QList<WriteSpec> writeSpecs;

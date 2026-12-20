@@ -189,6 +189,16 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
     RowType::registerModule();
     Drawing::registerType(RowType::Module);
     g_host = this;
+    qtvalue::setObjectResolver(
+        [](const QString &name, int64_t id) -> QObject * { return g_host ? g_host->objectFor(name, id) : nullptr; },
+        [](const QObject *object, QString &name, int64_t &id) {
+            const auto *roc = dynamic_cast<const RocObject *>(object);
+            if (!roc)
+                return false;
+            name = roc->name();
+            id = roc->id();
+            return true;
+        });
     roc::tokens::onGone([](uint64_t kind, uint64_t id) {
         if (g_host)
             g_host->objectGone(kind, id);
@@ -686,7 +696,39 @@ bool Host::start(const RocAppApi &api)
     }
     buildObjects(described);
     release(described);
+    makeObjects(); // those `init!` made, before the QML sees the props that name them
     return loadQml() || (m_dev && m_root);
+}
+
+QObject *Host::objectFor(const QString &name, int64_t id) const
+{
+    const auto found = m_indexByName.constFind(name);
+    if (found == m_indexByName.constEnd() || found.value() >= m_objects.size())
+        return nullptr;
+    const Exposed &exposed = m_objects[found.value()];
+    if (exposed.group)
+        return id < 0 ? nullptr : exposed.group->object(static_cast<quint64>(id));
+    return exposed.object.get();
+}
+
+// The objects `slots.create!` asked for, in order. Each `Create` is a call of
+// its kind, which makes the QObject.
+void Host::makeObjects()
+{
+    while (!m_creates.empty()) {
+        const auto [object, waiting] = m_creates.front();
+        m_creates.erase(m_creates.begin());
+        const RocList message = take(waiting);
+        const auto found = m_indexByName.constFind(object);
+        if (found == m_indexByName.constEnd()) {
+            qCritical("roc-qt: an object of the kind %s was made, but the platform doesn't know the kind: the "
+                      "object whose handler makes it needs `.creates(qt_...)` with the kind's builder",
+                      qPrintable(object));
+            qtvalue::release(message);
+            continue;
+        }
+        invoke(found.value(), message);
+    }
 }
 
 Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
@@ -785,6 +827,7 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         result.qmlReloaded = true;
     }
     release(described);
+    makeObjects(); // those a fresh `init!` made
     return result;
 }
 
@@ -800,6 +843,15 @@ void Host::reloadQml()
 // queued before a hot reload reaches the reloaded object.
 void Host::post(const QString &object, RocList message, std::function<bool()> wanted)
 {
+    // An object is made right after the call that asked for it, before that
+    // call's props reach QML: so a prop or a row that names it finds it.
+    if (const qtvalue::Nodes nodes(message);
+        !wanted && nodes.count > 0 && nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create") {
+        m_creates.push_back({object, keep(message)});
+        if (!m_inRoc)
+            QTimer::singleShot(0, QCoreApplication::instance(), [this] { makeObjects(); });
+        return;
+    }
     QTimer::singleShot(0, QCoreApplication::instance(), [this, object, waiting = keep(message), wanted = std::move(wanted)] {
         const RocList message = take(waiting);
         if (wanted && !wanted()) {
@@ -856,6 +908,7 @@ void Host::invoke(quint64 index, RocList message)
     const InvokeForHost result = m_api->invoke(m_app, index, message);
     m_inRoc = false;
     m_app = result.qapp;
+    makeObjects();
 
     if (index < m_objects.size()) {
         const qtvalue::Nodes changes(result.changes), signalNodes(result.signals);

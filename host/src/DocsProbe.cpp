@@ -9,6 +9,7 @@
 #include <QJsonObject>
 #include <QProcess>
 #include <QRegularExpression>
+#include <QStringList>
 #include <QTemporaryDir>
 
 #include <stdexcept>
@@ -188,6 +189,27 @@ using Declarations = QHash<QString, Type>;
 
 QJsonObject toJson(const Type &type, const Declarations &declarations, const QString &name = {}, int depth = 0);
 
+// The tag names of a slot union, sorted: which object takes the messages of a
+// `Slots.Address(msg)`.
+QString tagSignature(const Type &type, const Declarations &declarations)
+{
+    const Type resolved = type.kind == Type::Apply ? declarations.value(type.name) : type;
+    if (resolved.kind != Type::Tags)
+        return {};
+    QStringList names;
+    for (const Type::Member &tag : resolved.members)
+        names.append(tag.name);
+    names.sort();
+    return names.join(',');
+}
+
+// The objects by `tagSignature` of their slots; "" where two have the same.
+QHash<QString, QString> &kindBySlots()
+{
+    static QHash<QString, QString> kinds;
+    return kinds;
+}
+
 QJsonArray membersToJson(const Type &tags, const Declarations &declarations, int depth)
 {
     QJsonArray out;
@@ -214,6 +236,11 @@ QJsonObject toJson(const Type &type, const Declarations &declarations, const QSt
         // A `QtList` is a list to QML.
         if ((type.name == "List" || type.name.section('.', -1) == "QtList") && type.args.size() == 1)
             return {{"k", "list"}, {"of", toJson(type.args[0], declarations, {}, depth + 1)}};
+        // `QtObject.shown(list, f)`: a list of what `f` gives.
+        if (type.name.section('.', -1) == "Shown" && type.args.size() == 2)
+            return {{"k", "list"}, {"of", toJson(type.args[1], declarations, {}, depth + 1)}};
+        if (type.name.section('.', -1) == "Address" && type.args.size() == 1)
+            return {{"k", "object"}, {"kind", kindBySlots().value(tagSignature(type.args[0], declarations))}};
         if (!type.args.isEmpty())
             return other;
         if (const auto kind = builtin.constFind(type.name); kind != builtin.constEnd())
@@ -331,7 +358,8 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
             values.insert(name, text.mid(text.indexOf(':') + 1).trimmed());
     }
 
-    QJsonArray objects;
+    QList<Type> types;
+    kindBySlots().clear();
     for (const Builder &builder : builders) {
         const QString text = values.value(ProbeFilePrefix + builder.name);
         if (text.isEmpty())
@@ -339,6 +367,15 @@ QJsonArray readDocs(const QDir &docs, const QString &module, const QList<Builder
         const Type type = Parser(text).parse();
         if (type.kind != Type::Apply || type.name.section('.', -1) != "QtObject" || type.args.size() != 5)
             throw std::runtime_error("unexpected type for " + builder.name.toStdString());
+        const QString signature = tagSignature(type.args[2], declarations);
+        if (!signature.isEmpty())
+            kindBySlots().insert(signature, kindBySlots().contains(signature) ? QString() : builder.object);
+        types.append(type);
+    }
+    QJsonArray objects;
+    for (qsizetype i = 0; i < builders.size(); ++i) {
+        const Builder &builder = builders[i];
+        const Type &type = types[i];
         QJsonArray propList;
         int part = 0;
         addProps(type.args[1], declarations, propList, part);

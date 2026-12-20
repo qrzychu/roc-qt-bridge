@@ -280,6 +280,32 @@ QtObject(state, props, msg, signal, err) := {
 		start! : {} => Registration(err),
 	}
 
+	## The rows of a `QtList` as something else for QML, made row by row when
+	## they are sent:
+	##
+	##     .with_public_props(|model| { todos: QtObject.shown(model.todos, |row| row.item.address()) })
+	##
+	## Only the rows that changed are made and sent, and a move is a move, as for
+	## the list itself. So a row may hold what can't be a prop (a strong handle)
+	## while QML gets what can: its address, which QML gets as the object. Only
+	## as a prop of its own, like a `QtList`.
+	shown : QtList(a), (a -> b) -> Shown(a, b)
+	shown = |list, show| { list, show }
+
+	Shown(a, b) := { list : QtList(a), show : a -> b }.{
+		encoder_for : QtValue.Format -> (Shown(a, b), List(QtValue.Node) -> Try(List(QtValue.Node), err))
+			where [b.encoder_for : QtValue.Format -> (b, List(QtValue.Node) -> Try(List(QtValue.Node), err))]
+		encoder_for = |format| {
+			Item : b
+			encode_item = Item.encoder_for(QtValue.Format.Default)
+			mode = QtValue.Format.mode(format)
+			|value, nodes| {
+				show = value.show
+				QtList.encode_as(value.list, mode, |row, so_far| encode_item(show(row), so_far), nodes)
+			}
+		}
+	}
+
 	## Where the object named `tag` gets its messages. Create the object from it,
 	## and Roc knows which messages it takes:
 	##

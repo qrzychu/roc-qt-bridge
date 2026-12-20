@@ -1,12 +1,11 @@
 import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
-import TodoApp
 
 Pane {
     id: root
 
-    property Todo todo: null
+    property QtObject todo: null
 
     Label {
         anchors.centerIn: parent
@@ -46,6 +45,7 @@ Pane {
 
             TextArea {
                 placeholderText: qsTr("Add some details…")
+                Accessible.name: "description"
                 wrapMode: TextEdit.Wrap
                 text: root.todo ? root.todo.description : ""
                 // TextArea has no textEdited signal; the equality check prevents

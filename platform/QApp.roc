@@ -45,7 +45,28 @@ QApp(err, _handler) := {
 	run : QApp(err, [ErrorHandler]) -> { qml : Str, entities : List(Entity) }
 	run = |qapp| {
 		qml: qapp.qml,
-		entities: qapp.registrations.map(|registration| QApp.erase(registration, qapp.on_error!)),
+		entities: QApp.with_kinds(qapp.registrations).map(|registration| QApp.erase(registration, qapp.on_error!)),
+	}
+
+	## The registrations, then the kinds they make (`QtObject.creates`), and the
+	## kinds those make, each name once.
+	with_kinds : List(QtObject.Registration(err)) -> List(QtObject.Registration(err))
+	with_kinds = |registrations| {
+		var $all = registrations
+		var $at = 0
+		while $at < $all.len() {
+			match $all.get($at) {
+				Ok(registration) =>
+					for made in registration.kinds {
+						if !$all.any(|known| known.object == made.object) {
+							$all = $all.append(made)
+						}
+					}
+				Err(OutOfBounds) => {}
+			}
+			$at = $at + 1
+		}
+		$all
 	}
 
 	erase : QtObject.Registration(err), (ErrorContext, err => {}) -> Entity
@@ -79,4 +100,42 @@ QApp(err, _handler) := {
 			},
 		}
 	}
+}
+
+# Kinds: an object that makes objects of a kind says so with `creates`; the app
+# then has the kind as well, once, after the objects in `main`, and the kinds
+# that kind makes after it.
+test_leaf = QtObject.create_many(QtObject.kind(TestLeaf), "/leaf")
+	.with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ ..state, size: state.size + 1.U64 }, [])) })
+
+test_branch = QtObject.create_many(QtObject.kind(TestBranch), "/branch")
+	.creates(test_leaf)
+	.with_slots(|{ state, .. }, slot| match slot { Rename => Ok(({ ..state, name: "renamed" }, [])) })
+
+test_tree = QtObject.create(QtObject.address(TestTree), "/tree")
+	.creates(test_branch)
+	.creates(test_leaf)
+	.with_slots(|{ state, .. }, slot| match slot { Count => Ok(({ ..state, count: state.count + 1.U64 }, [])) })
+
+test_garden = QtObject.create(QtObject.address(TestGarden), "/garden")
+	.creates(test_leaf)
+	.with_slots(|{ state, .. }, slot| match slot { Water => Ok((state, [])) })
+
+test_app = |{}|
+	QApp.new({})
+		.register(test_tree.init(QtSingleton({ count: 0.U64 })))
+		.register(test_garden.init(QtSingleton({ wet: Bool.False })))
+		.load_qml("qml/Main.qml")
+		.handle_errors(|_, _| {})
+		.run()
+
+expect test_app({}).entities.map(|entity| (entity.object, entity.many)) == [("TestTree", Bool.False), ("TestGarden", Bool.False), ("TestBranch", Bool.True), ("TestLeaf", Bool.True)]
+
+# A kind starts without objects.
+expect test_app({}).entities.map(|entity| QtValue.render((entity.properties)({}))) == ["{\"count\":0}", "{\"wet\":false}", "[]", "[]"]
+
+# What `new` gives `create!`: the kind's name and the first state.
+expect {
+	made = test_leaf.new({ size: 2.U64 })
+	made.object == "TestLeaf" and made.state.size == 2
 }

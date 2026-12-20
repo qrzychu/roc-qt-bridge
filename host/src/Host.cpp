@@ -644,7 +644,7 @@ QString Host::addTypes(Described &described)
                        "roc-qt build, run, dev and package make them; plain roc build doesn't")
             .arg(TypeInfoFile, which);
     return QString("the Roc types have nothing for %1. They are read from main.roc, for objects written as "
-                   "`todos = QtObject.address(Todos)` and `qt_todos = QtObject.create(todos, ...)` (or create_many) "
+                   "`todos = QtObject.address(Todos)` and `qt_todos = QtObject.create(todos, ...)` (or QtObject.kind and create_many) "
                    "at its top level")
         .arg(which);
 }
@@ -805,7 +805,13 @@ void Host::post(const QString &object, RocList message, std::function<bool()> wa
         }
         const auto found = m_indexByName.constFind(object);
         if (found == m_indexByName.constEnd()) {
-            qWarning("roc-qt: post to unknown object %s", qPrintable(object));
+            const qtvalue::Nodes nodes(message);
+            if (nodes.count > 0 && nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create")
+                qCritical("roc-qt: an object of the kind %s was made, but the platform doesn't know the kind: the "
+                          "object whose handler makes it needs `.creates(qt_...)` with the kind's builder",
+                          qPrintable(object));
+            else
+                qWarning("roc-qt: post to unknown object %s", qPrintable(object));
             qtvalue::release(message);
             return;
         }

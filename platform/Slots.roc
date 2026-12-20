@@ -11,11 +11,11 @@ import Token
 Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 
 	## Where one object gets its messages (`QtObject.address`, or `at` for one
-	## object of a group). `path` comes before the message: nothing for a single
-	## object, `At(id)` for one of a group.
+	## object of a kind). `path` comes before the message: nothing for a single
+	## object, `At(id)` for one of a kind.
 	Address(_to) := { object : Str, path : List(QtValue.Node) }.{
 		## A text, so an address can be in a state (snapshots) or a message:
-		## `Board` for an object of its own, `Item#5` for one of a group.
+		## `Board` for an object of its own, `Item#5` for one of a kind.
 		encoder_for : QtValue.Format -> (Slots.Address(to), List(QtValue.Node) -> Try(List(QtValue.Node), err))
 		encoder_for = |_|
 			|address, nodes| {
@@ -47,15 +47,19 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 			}
 	}
 
-	## Objects of one kind, told apart by a number the app picks
-	## (`QtObject.group`).
-	Group(_state, _to) := { object : Str }.{
+	## Objects of one kind, any number of them, told apart by a number the
+	## platform picks (`QtObject.kind`).
+	Kind(_state, _to) := { object : Str }.{
 
-		## The address of one of them: `todo_items.at(3)`. A message to an object
-		## that is gone by the time it runs is dropped.
-		at : Slots.Group(state, to), U64 -> Slots.Address(to)
-		at = |group, id| { object: group.object, path: Slots.path_to(id) }
+		## The address of one of them: `todo_items.at(id)`. A message to an
+		## object that is gone by the time it runs is dropped.
+		at : Slots.Kind(state, to), U64 -> Slots.Address(to)
+		at = |kind, id| { object: kind.object, path: Slots.path_to(id) }
 	}
+
+	## One object to make: `qt_todo_item.new({ title, done: Bool.False })` gives
+	## it. Only a description; `slots.create!` makes it.
+	New(state, _to) := { object : Str, state : state }
 
 	path_to : U64 -> List(QtValue.Node)
 	path_to = |id| [QtValue.tag("At", 2), QtValue.int(id.to_i64_wrap())]
@@ -78,29 +82,22 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 		where [msg.QtValue.Encodable([])]
 	trigger! = |slots, message| Host.post!(slots.object, slots.path.concat(QtValue.encode(message)))
 
-	## Add an object to a group: `slots.create!(todo_items, 3, Todo.new("Docs"))`.
-	## If the group already has one with that id, it stays as it is.
-	create! : Slots(msg), Slots.Group(state, to), U64, state => {}
-		where [state.QtValue.Encodable([])]
-	create! = |_, group, id, state| Host.post!(group.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(state)))
-
-	## EXPERIMENT (owning-research, ideas/owning.md). An object of a group that
-	## lives for as long as this value does, in any copy of it: in a row of a
-	## `QtList` or `QtCache`, anywhere else in a state, or in a message that
-	## waits. After the call in which the last copy goes, the platform removes
-	## the object, before the next message is handled: a message to it that
-	## waits is dropped.
+	## An object of a kind that lives for as long as this value does, in any
+	## copy of it: in a row of a `QtList` or `QtCache`, anywhere else in a state,
+	## or in a message that waits. After the call in which the last copy goes,
+	## the platform removes the object, before the next message is handled: a
+	## message to it that waits is dropped.
 	##
-	## Only `create_owned!` makes one. `address` gives where the object gets
-	## its messages, which holds nothing: give that to whoever only talks to
-	## the object. For QML it is the object's id.
+	## Only `create!` makes one. `address` gives where the object gets its
+	## messages, which holds nothing: give that to whoever only talks to the
+	## object. For QML it is the object's id.
 	Owned := { token : Token }.{
 		id : Owned -> U64
 		id = |owned| owned.token.id()
 
 		## Where the object gets its messages. It does not keep the object.
-		address : Owned, Slots.Group(state, to) -> Slots.Address(to)
-		address = |owned, group| { object: group.object, path: Slots.path_to(owned.token.id()) }
+		address : Owned, Slots.Kind(state, to) -> Slots.Address(to)
+		address = |owned, kind| { object: kind.object, path: Slots.path_to(owned.token.id()) }
 
 		is_eq : Owned, Owned -> Bool
 		is_eq = |a, b| a.token == b.token
@@ -122,26 +119,32 @@ Slots(_msg) := { object : Str, path : List(QtValue.Node) }.{
 			}
 	}
 
-	## The kind of the tokens of a group's objects: the host makes the same
-	## number of the group's name (`roc::tokens::kindOfGroup`).
+	## The kind of the tokens of a kind's objects: the host makes the same
+	## number of the kind's name (`roc::tokens::kindOfGroup`).
 	kind_of : Str -> U64
 	kind_of = |object| object.to_utf8().fold(7, |hash, byte| hash.times_wrap(31).plus_wrap(byte.to_u64())) % 9223372036854775808 + 9223372036854775808
 
-	## EXPERIMENT (owning-research). Add an object to a group, with an id the
-	## platform picks, and get the value that keeps it: see `Owned`. If the
-	## handler fails, or drops the value, the object is never there.
-	create_owned! : Slots(msg), Slots.Group(state, to), state => Slots.Owned
+	## Make an object, and get the value that keeps it (see `Owned`):
+	##
+	##     todo = slots.create!(qt_todo_item.new({ title, done: Bool.False }))
+	##
+	## The platform picks its id, from 1,000,000 on. If the handler fails, or
+	## drops the value, the object is never there. The object whose handler
+	## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
+	## on its builder.
+	create! : Slots(msg), Slots.New(state, to) => Slots.Owned
 		where [state.QtValue.Encodable([])]
-	create_owned! = |_, group, state| {
+	create! = |_, new| {
 		id = Host.token_stat!(20)
-		token = Token.new!(Slots.kind_of(group.object), id)
-		Host.post!(group.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(state)))
+		token = Token.new!(Slots.kind_of(new.object), id)
+		Host.post!(new.object, [QtValue.tag("Create", 2), QtValue.int(id.to_i64_wrap())].concat(QtValue.encode(new.state)))
 		{ token }
 	}
 
-	## Remove an object from a group.
-	remove! : Slots(msg), Slots.Group(state, to), U64 => {}
-	remove! = |_, group, id| Host.post!(group.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
+	## Remove an object now, whoever still holds it: the handles left are then
+	## addresses of nothing.
+	remove! : Slots(msg), Slots.Kind(state, to), U64 => {}
+	remove! = |_, kind, id| Host.post!(kind.object, [QtValue.tag("Remove", 1), QtValue.int(id.to_i64_wrap())])
 
 	## `Counter` encodes as `[Tag "Counter" 0]`; its name is the Qt name.
 	tag_name : tag -> Str where [tag.QtValue.Encodable([])]

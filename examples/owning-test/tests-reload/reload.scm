@@ -1,4 +1,4 @@
-; EXPERIMENT (owning-research): items through a hot reload. Not for --opt=speed.
+; Items through a hot reload. For --opt=speed, see tests-reload-speed.
 ;   roc cli/roc-qt.roc -- ui-test examples/owning-test examples/owning-test/tests-reload
 
 (test "hot reload: every item a row holds is there again, and goes when its row does"

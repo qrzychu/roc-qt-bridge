@@ -358,7 +358,7 @@ ProbedTypes probeTypes(const QString &mainRoc)
     const QString source = readText(mainRoc);
     static const auto multiline = QRegularExpression::MultilineOption;
     static const QRegularExpression address(
-        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.(?:address|group)\\(\\s*([A-Z][A-Za-z0-9_]*)", multiline);
+        "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.(?:address|kind)\\(\\s*([A-Z][A-Za-z0-9_]*)", multiline);
     static const QRegularExpression create(
         "^([a-z_][A-Za-z0-9_]*)\\s*=\\s*QtObject\\.create(?:_many)?\\(\\s*([a-z_][A-Za-z0-9_]*)", multiline);
     QHash<QString, QString> tagOf; // todos -> Todos

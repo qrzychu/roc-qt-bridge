@@ -28,6 +28,10 @@ QtObject(state, props, msg, signal, err) := {
 	parts : List(state -> Part(state)),
 	write_specs : List(Entity.WriteSpec),
 
+	# The kinds of objects the handler makes (`creates`), each as a registration
+	# without objects.
+	kinds : List(Registration(err)),
+
 	# An error comes with the state the object keeps.
 	run! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, List(QtValue.Node) => Try((state, List(signal)), (state, err)),
 	on_error! : { state : state, logger : Logger, slots : Slots(msg), id : U64 }, err => Try({}, err),
@@ -60,14 +64,14 @@ QtObject(state, props, msg, signal, err) := {
 		encoded = |project, nodes, layout| {
 			nodes: |state| if QtValue.has_logs(nodes, layout) { QtValue.encode(project(state)) } else { nodes },
 			count: layout.len(),
-			next: |new, first| {
-				new_nodes = QtValue.encode_with(QtValue.Format.Brief, project(new))
+			next: |later, first| {
+				new_nodes = QtValue.encode_with(QtValue.Format.Brief, project(later))
 				new_layout = QtValue.layout(new_nodes)
 				changes = QtValue.changes_between(first, nodes, layout, new_nodes, new_layout)
 				wanted = QtValue.asked(first, nodes, layout, new_nodes, new_layout)
 				{
 					part: Part.encoded(project, new_nodes, new_layout),
-					changes: if wanted.is_empty() { changes } else { QtValue.with_asked(changes, first, wanted, QtValue.encode_with(QtValue.Format.Since(wanted), project(new))) },
+					changes: if wanted.is_empty() { changes } else { QtValue.with_asked(changes, first, wanted, QtValue.encode_with(QtValue.Format.Since(wanted), project(later))) },
 				}
 			},
 		}
@@ -84,12 +88,12 @@ QtObject(state, props, msg, signal, err) := {
 		kept = |key_of, compute, key, nodes, layout| {
 			nodes: |_| nodes,
 			count: layout.len(),
-			next: |new, first| {
-				new_key = key_of(new)
+			next: |later, first| {
+				new_key = key_of(later)
 				if new_key == key {
 					{ part: Part.kept(key_of, compute, key, nodes, layout), changes: [] }
 				} else {
-					new_nodes = QtValue.encode_with(QtValue.Format.Computed, compute(new, new_key))
+					new_nodes = QtValue.encode_with(QtValue.Format.Computed, compute(later, new_key))
 					new_layout = QtValue.layout(new_nodes)
 					{ part: Part.kept(key_of, compute, new_key, new_nodes, new_layout), changes: QtValue.changes_between(first, nodes, layout, new_nodes, new_layout) }
 				}
@@ -108,9 +112,9 @@ QtObject(state, props, msg, signal, err) := {
 			nodes: |_| QtValue.encode(wrap(list)),
 			count,
 			next: |state, first| {
-				new = list_of(state)
-				splices = QtValue.splices(list.len(), new.len(), |i, j, len| list.sublist({ start: i, len }) == new.sublist({ start: j, len }))
-				{ part: Part.rows_of(list_of, wrap, new, count), changes: Part.row_changes(wrap, new, first, splices) }
+				later = list_of(state)
+				splices = QtValue.splices(list.len(), later.len(), |i, j, len| list.sublist({ start: i, len }) == later.sublist({ start: j, len }))
+				{ part: Part.rows_of(list_of, wrap, later, count), changes: Part.row_changes(wrap, later, first, splices) }
 			},
 		}
 
@@ -118,11 +122,11 @@ QtObject(state, props, msg, signal, err) := {
 		## row for each row it gets, all it makes of the whole list is sent.
 		row_changes : (List(row) -> props), List(row), U64, List(QtValue.Splice) -> List(QtValue.Node)
 			where [props.QtValue.Encodable([])]
-		row_changes = |wrap, new, first, splices| {
+		row_changes = |wrap, later, first, splices| {
 			done = splices.fold_until(
 				Ok([]),
 				|so_far, splice| {
-					nodes = QtValue.encode(wrap(new.sublist({ start: splice.from, len: splice.count })))
+					nodes = QtValue.encode(wrap(later.sublist({ start: splice.from, len: splice.count })))
 					match (so_far, QtValue.layout(nodes)) {
 						(Ok(changes), [only]) if only.rows.len() == splice.count + 1 =>
 							Continue(Ok(changes.concat(QtValue.splice_start(first, splice)).append_sublist(nodes, { start: only.start, len: only.len })))
@@ -133,7 +137,7 @@ QtObject(state, props, msg, signal, err) := {
 			match done {
 				Ok(changes) => changes
 				Err(NotRows) => {
-					nodes = QtValue.encode(wrap(new))
+					nodes = QtValue.encode(wrap(later))
 					QtValue.all_fields(first, nodes, QtValue.layout(nodes))
 				}
 			}
@@ -162,8 +166,8 @@ QtObject(state, props, msg, signal, err) := {
 				QtValue.encode(wrap(QtCache.View.shown_rows(view, fresh), QtCache.View.info(fresh)))
 			},
 			count: layout.len(),
-			next: |new, first| {
-				view = make(new)
+			next: |later, first| {
+				view = make(later)
 				done = QtCache.View.follow(view, seen)
 				now = QtValue.encode(wrap([], QtCache.View.info(done.seen)))
 				new_layout = QtValue.layout(now)
@@ -252,8 +256,12 @@ QtObject(state, props, msg, signal, err) := {
 		properties : {} -> List(QtValue.Node),
 		writes : List(Entity.WriteSpec),
 
-		## Whether this is a group of objects; see `registration_many`.
+		## Whether this is a kind of objects; see `registration_many`.
 		many : Bool,
+
+		## The kinds of objects this one makes (`creates`), without objects.
+		## `QApp.run` registers them, and the kinds they make, once each.
+		kinds : List(Registration(err)),
 
 		invoke! : List(QtValue.Node) => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), unhandled : List(err) },
 
@@ -274,22 +282,24 @@ QtObject(state, props, msg, signal, err) := {
 		where [tag.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [] }
 
-	## The same for any number of objects of one kind, which can come and go:
+	## The same for a kind of objects, any number of them, which come and go:
 	##
-	##     todo_items = QtObject.group(TodoItem)
+	##     todo_items = QtObject.kind(TodoItem)
 	##     qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
-	##     slots.create!(todo_items, 3, new_todo("Docs"))
-	##     slots.send!(todo_items.at(3), Toggle)
+	##
+	##     # in the handler of an object built with `.creates(qt_todo_item)`:
+	##     todo = slots.create!(qt_todo_item.new(new_todo("Docs")))
+	##     slots.send!(todo.address(todo_items), Toggle)
 	##
 	## In QML, `TodoItem` is the type of one and `TodoItemModel` the list of all.
-	group : tag -> Slots.Group(state, msg)
+	kind : tag -> Slots.Kind(state, msg)
 		where [tag.QtValue.Encodable([])]
-	group = |tag| { object: Slots.tag_name(tag) }
+	kind = |tag| { object: Slots.tag_name(tag) }
 
 	create : Slots.Address(msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
 	create = |target, uri| QtObject.named(target.object, uri)
 
-	create_many : Slots.Group(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
+	create_many : Slots.Kind(state, msg), Str -> QtObject(state, state, msg, [NoSignals, ..signal], [BadMessage(Str), ..err])
 	create_many = |target, uri| QtObject.named(target.object, uri)
 
 	named : Str, Str -> QtObject(state, state, msg, signal, [BadMessage(Str), ..err])
@@ -298,10 +308,29 @@ QtObject(state, props, msg, signal, err) := {
 		uri,
 		public: |state| state,
 		parts: [],
+		kinds: [],
 		write_specs: [],
 		run!: |ctx, message| Err((ctx.state, BadMessage(QtValue.render(message)))),
 		on_error!: |_, e| Err(e),
 	}
+
+	## One object of this kind to make, with its first state: give it to
+	## `slots.create!`, which makes it.
+	new : QtObject(state, props, msg, signal, err), state -> Slots.New(state, msg)
+	new = |builder, state| { object: builder.object, state }
+
+	## Say that the handler makes objects of a kind (`slots.create!`). The
+	## platform knows the kinds from this, before any of their objects exist,
+	## and after a hot reload: Roc can't find them in the handler.
+	##
+	##     qt_todos = QtObject.create(todos, "/todos")
+	##         .creates(qt_todo_item)
+	##         .with_slots(...)
+	##
+	## Unhandled errors of their objects go to `QApp.handle_errors` too.
+	creates : QtObject(state, props, msg, signal, err), QtObject(made, made_props, made_msg, made_signal, err) -> QtObject(state, props, msg, signal, err)
+		where [made_props.QtValue.Encodable([]), made_signal.QtValue.Encodable([]), made.QtValue.Encodable([]), made.QtValue.Parseable]
+	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made, [])) }
 
 	## Choose what QML sees. Every top-level field of the result becomes a
 	## Q_PROPERTY with a NOTIFY signal; anything not returned stays private.
@@ -311,6 +340,7 @@ QtObject(state, props, msg, signal, err) := {
 		uri: builder.uri,
 		public: project,
 		parts: [],
+		kinds: builder.kinds,
 		write_specs: builder.write_specs,
 		run!: builder.run!,
 		on_error!: builder.on_error!,
@@ -335,6 +365,7 @@ QtObject(state, props, msg, signal, err) := {
 		object: builder.object,
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), compute(state, key_of(state))),
+		kinds: builder.kinds,
 		parts: builder.makers().append(|state| Part.computed(key_of, compute, state, key_of(state))),
 		write_specs: builder.write_specs,
 		run!: builder.run!,
@@ -360,6 +391,7 @@ QtObject(state, props, msg, signal, err) := {
 		object: builder.object,
 		uri: builder.uri,
 		public: |state| ((builder.public)(state), wrap(list_of(state))),
+		kinds: builder.kinds,
 		parts: builder.makers().append(|state| Part.rows(list_of, wrap, state)),
 		write_specs: builder.write_specs,
 		run!: builder.run!,
@@ -393,6 +425,7 @@ QtObject(state, props, msg, signal, err) := {
 			seen = QtCache.View.begin(view)
 			((builder.public)(state), wrap(QtCache.View.shown_rows(view, seen), QtCache.View.info(seen)))
 		},
+		kinds: builder.kinds,
 		parts: builder.makers().append(|state| Part.viewed(|now| QtView.at(defined, now), wrap, state)),
 		write_specs: builder.write_specs,
 		run!: builder.run!,
@@ -467,12 +500,6 @@ QtObject(state, props, msg, signal, err) := {
 		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
 	init = |builder, QtSingleton(initial)| QtObject.registration(builder, initial)
 
-	## The objects a group (`create_many`) starts with, maybe none: QML knows the
-	## type of its objects from the app's types.
-	init_many : QtObject(state, props, msg, signal, err), List({ id : U64, state : state }) -> Registration(err)
-		where [props.QtValue.Encodable([]), signal.QtValue.Encodable([]), state.QtValue.Encodable([]), state.QtValue.Parseable]
-	init_many = |builder, initial| QtObject.registration_many(builder, initial)
-
 	makers : QtObject(state, props, msg, signal, err) -> List(state -> Part(state))
 		where [props.QtValue.Encodable([])]
 	makers = |builder| if builder.parts.is_empty() { [|state| Part.public(builder.public, state)] } else { builder.parts }
@@ -494,6 +521,7 @@ QtObject(state, props, msg, signal, err) := {
 		properties: |{}| Part.merge(parts, state),
 		writes: builder.write_specs,
 		many: Bool.False,
+		kinds: builder.kinds,
 		snapshot: |{}| QtValue.encode_with(QtValue.Format.Snapshot, state),
 		restore: |nodes| {
 			parsed : Try(state, [InvalidQtValue])
@@ -560,6 +588,7 @@ QtObject(state, props, msg, signal, err) := {
 		properties: |{}| QtObject.by_id(members, |live| Part.merge(live.parts, live.state)),
 		writes: builder.write_specs,
 		many: Bool.True,
+		kinds: builder.kinds,
 		snapshot: |{}| QtObject.by_id(members, |live| QtValue.encode_with(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
 		invoke!: |message| {

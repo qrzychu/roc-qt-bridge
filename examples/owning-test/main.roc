@@ -6,16 +6,15 @@ import pf.QtObject
 import pf.QApp
 import pf.Slots
 
-# EXPERIMENT (branch owning-research, see ideas/owning.md): objects that live
-# as long as a row of a `QtList` or `QtCache` holds them. The board makes items
-# (objects of a group) and keeps the value that owns each (`Slots.Owned`) in a
-# row. An item that is poked reports it to the board. The UI tests check that
-# an item whose row went is removed after that same call, and neither gets
-# nor reports anything afterwards.
+# Objects that live as long as a row of a `QtList` or `QtCache` holds them (see
+# ideas/owning.md). The board makes items (objects of a kind) and keeps the
+# value that owns each (`Slots.Owned`) in a row. An item that is poked reports
+# it to the board. The UI tests check that an item whose row went is removed
+# after that same call, and neither gets nor reports anything afterwards.
 
 board = QtObject.address(Board)
 
-items = QtObject.group(Item)
+items = QtObject.kind(Item)
 
 Row : { title : Str, item : Slots.Owned }
 
@@ -43,7 +42,7 @@ rename : Row -> Row
 rename = |row| { ..row, title: "${row.title}!" }
 
 # A new item, and the row that owns it.
-new_row! = |slots, title| { title, item: slots.create_owned!(items, { title, pokes: 0.U64 }) }
+new_row! = |slots, title| { title, item: slots.create!(qt_item.new({ title, pokes: 0.U64 })) }
 
 poke! = |slots, row| slots.send!(row.item.address(items), Poke)
 
@@ -60,6 +59,7 @@ qt_item = QtObject.create_many(items, "/item")
 	)
 
 qt_board = QtObject.create(board, "/board")
+	.creates(qt_item)
 	.with_public_props(
 		|model| {
 			left: ids(model.left.items()),
@@ -168,7 +168,6 @@ qt_board = QtObject.create(board, "/board")
 main = |{}|
 	QApp.new({})
 		.register(qt_board.init(QtSingleton(initial)))
-		.register(qt_item.init_many([]))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

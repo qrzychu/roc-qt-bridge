@@ -5,12 +5,12 @@ import pf.QtObject
 import pf.QApp
 import pf.Slots
 
-# EXPERIMENT: each item keeps the address of the board that made it in its own
-# state, and reports to that address. The item's code never names `board`.
+# Each item keeps the address of the board that made it in its own state, and
+# reports to that address. The item's code never names `board`.
 
 board = QtObject.address(Board)
 
-items = QtObject.group(Item)
+items = QtObject.kind(Item)
 
 Row : { title : Str, item : Slots.Owned }
 
@@ -28,6 +28,7 @@ qt_item = QtObject.create_many(items, "/item")
 	)
 
 qt_board = QtObject.create(board, "/board")
+	.creates(qt_item)
 	.with_public_props(
 		|model| {
 			rows: Str.join_with(model.rows.items().map(|row| row.title), " "),
@@ -40,7 +41,7 @@ qt_board = QtObject.create(board, "/board")
 				# The new item gets this board's own address in its state.
 				Add => {
 					title = "item${state.rows.len().to_str()}"
-					item = slots.create_owned!(items, { title, pokes: 0.U64, owner: slots.me() })
+					item = slots.create!(qt_item.new({ title, pokes: 0.U64, owner: slots.me() }))
 					Ok(({ ..state, rows: state.rows.append({ title, item }) }, []))
 				}
 				PokeFirst => {
@@ -58,7 +59,6 @@ qt_board = QtObject.create(board, "/board")
 main = |{}|
 	QApp.new({})
 		.register(qt_board.init(QtSingleton({ rows: QtList.from_list([]), poked: [] })))
-		.register(qt_item.init_many([]))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
 			|{ logger, .. }, err|

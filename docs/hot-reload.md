@@ -49,8 +49,9 @@ Keys, in the app's window:
 3. `Host::reload` takes a **snapshot** of every object with the old code: its state, not its public props, encoded with
    the `QtValue` codecs, and copies it out of Roc's memory. A strong handle (`Slots.Owned`) in a state goes along: the
    host keeps the object while its token is only in the copy, and the new build gets a new token for the same id.
-   Of an object of a kind, the snapshot has the address of the object that made it (as the text of its id), so what
-   that object hears of it (`creates_with`) goes on after the reload, with the watches of the new build.
+   Of an object of a kind, the snapshot has the address of the object that made it (as the text of its id).
+   Subscriptions (`with_subscriptions`) are not in it: they are functions of the builder, and what each object
+   listens to is worked out from its state (step 7).
 4. The messages that wait in the host's queue (`Host::keep`) are copied too, because their texts can be literals inside
    the old DLL. Then the old code frees its own app (`drop`) and the new code starts (`init`).
 5. The new code **restores** all the snapshots, or none:
@@ -69,6 +70,10 @@ Keys, in the app's window:
 7. If every object kept its shape (name, props and their types, signals, writable props), only the props are
    emitted again, and the QObjects and the QML stay. Otherwise the objects and the QML are rebuilt, and the QML check
    runs again.
+   Then the host forgets who listened to whom and asks every object what it listens to now (`describe` gives each
+   object's list, worked out by the new build from the restored state), subscribes them again, and each
+   subscription gets the current `Changed` at once, as a new one does. So subscriptions come back by themselves,
+   and a change to `with_subscriptions` in the code takes effect at the reload.
 
 Queued `post`s find their target **by name** when they run, because a reload can renumber the objects. A `QtList` and a
 `QtCache` snapshot their rows and their threshold, not their changes; a state can change from `List` to `QtList` across a

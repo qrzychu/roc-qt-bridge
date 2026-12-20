@@ -2,7 +2,7 @@ import QtQuick
 import QtQuick.Controls
 import QtQuick.Layouts
 
-// The board hears from the items it makes (see main.roc).
+// The items tell the board that made them (see main.roc).
 ApplicationWindow {
     width: 1000
     height: 400

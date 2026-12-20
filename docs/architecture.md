@@ -73,12 +73,17 @@
    returns only the rows that changed, as splices: "from row 7 on, 1 row goes
    and these 2 come". Of a kind (`create_many`) it returns only the object
    that changed, was created or was removed.
-   After a call of an object of a kind, the watches of the object that made it (`creates_with`) run: what they
-   pick from the new state is compared with what they picked before, and their messages are posted to the maker.
+   Of an object with `with_subscriptions`, Roc also works out what it listens to again, when its key changed,
+   and returns the list. If the host said the object has listeners, Roc returns its `Changed(props)` too, when
+   the props changed.
 5. The host stores each changed value. The rows of a list go to its model,
    which emits `dataChanged`, `rowsInserted` or `rowsRemoved` for just
    them, so the other delegates and the view's position stay. The host then
    emits `<field>Changed()` and the signals, in order.
+   It keeps who listens to whom (`Host::listen`). To the listeners of the object it posts `~heard` with the
+   object and the `Changed`, then one for each signal; the listener's Roc side maps them to its slots
+   (`address.on`, `on_signal`) and queues those. A new subscription gets the current `Changed` at once (the
+   host asks the object with `~changed`), and the listeners of an object that goes get `~gone`.
 
 The model does not make Qt values of the rows it gets. It copies each row out
 of the nodes into a few bytes of its own (`qtvalue::Packer`: the values

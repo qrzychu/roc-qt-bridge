@@ -5,40 +5,49 @@ import pf.QtObject
 import pf.QApp
 import pf.Slots
 
-# The board hears from the items it makes, as a C++ object connects to the
-# signals of the objects it makes: `creates_with` says what it hears.
+# The board hears from the items it makes: each item keeps the address of
+# the board that made it (`owner`), and tells it (a push, see "Objects talking
+# to each other" in the README).
 #
 # - `done` changed: `Done`, with the item's address and the new value
-# - `title` changed: `Renamed`, unless the new title is "quiet" (`Skip`)
-# - `count` changed: nothing, no watch picks it
-# - the signal `Deleted`: `Remove`; `Pinged`: nothing
+# - `title` changed: `Renamed`, unless the new title is "quiet"
+# - `count` changed: nothing
+# - `Delete`: `Remove`; `Ping`: nothing
 
 board = QtObject.address(Board)
 
 items = QtObject.kind(Item)
 
-qt_item : QtObject(Item, ItemProps, ItemMsg, ItemSignal, [], [])
 qt_item = QtObject.create_many(items, "/item")
 	.with_public_props(|item| { title: item.title, done: item.done, count: item.count })
 	.with_slots(
-		|{ state, .. }, slot|
+		|{ state, slots, .. }, slot|
 			match slot {
-				Toggle => Ok(({ ..state, done: !state.done }, []))
-				Rename(title) => Ok(({ ..state, title }, []))
+				Toggle => {
+					state.owner.send!(Done(slots.me(), !state.done))
+					Ok(({ ..state, done: !state.done }, []))
+				}
+				Rename(title) => {
+					if title != state.title and title != "quiet" {
+						state.owner.send!(Renamed(slots.me(), title))
+					}
+					Ok(({ ..state, title }, []))
+				}
 				Bump => Ok(({ ..state, count: state.count + 1 }, []))
-				Delete => Ok((state, [Deleted]))
-				Ping => Ok((state, [Pinged]))
+				Delete => {
+					state.owner.send!(Remove(slots.me()))
+					Ok((state, []))
+				}
+				Ping => Ok((state, []))
 			},
 	)
-
-Item : { title : Str, done : Bool, count : U64 }
 
 ItemMsg : [Toggle, Rename(Str), Bump, Delete, Ping]
 
 ItemProps : { title : Str, done : Bool, count : U64 }
 
-# `Changed` with the props, and the signals of its own.
-ItemSignal : [Changed(ItemProps), Deleted, Pinged, NoSignals]
+# An item sends only `Changed`, with its props.
+ItemSignal : [Changed(ItemProps), NoSignals]
 
 Row : { item : Slots.Owned(ItemMsg, ItemSignal) }
 
@@ -54,20 +63,7 @@ send_first! = |rows, message|
 	}
 
 qt_board = QtObject.create(board, "/board")
-	.creates_with(
-		qt_item,
-		[
-			QtObject.when_changed(|item| item.done, |done, item| Send(Done(item, done))),
-			QtObject.when_changed(|item| item.title, |title, item| if title == "quiet" { Skip } else { Send(Renamed(item, title)) }),
-			QtObject.listening(
-				|signal, item|
-					match signal {
-						Deleted => Send(Remove(item))
-						_ => Skip
-					},
-			),
-		],
-	)
+	.creates(qt_item)
 	.with_public_props(
 		|model| {
 			log: Str.join_with(model.log, " "),
@@ -79,7 +75,7 @@ qt_board = QtObject.create(board, "/board")
 			next =
 				match slot {
 					Add => {
-						made = slots.create!(qt_item.new({ title: "item", done: Bool.False, count: 0 }))
+						made = slots.create!(qt_item.new({ title: "item", done: Bool.False, count: 0, owner: slots.me() }))
 						{ ..state, rows: state.rows.append({ item: made }) }
 					}
 					ToggleFirst => {

@@ -677,20 +677,9 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `[None, Some(address)]` of a `with_setters_for` record is an object prop QML may assign, like
   C++'s writable `Todo *selected`: `Shelf.chosen = book`, or `= null`. See
   `examples/object-props`.
-- **hearing from the objects it makes**: what C++ does with `connect` for each object it
-  makes. `.creates_with(qt_todo_item, [...])` instead of `.creates(qt_todo_item)`, with
-  any number of these:
-  - `QtObject.when_changed(|t| t.done, |done, t| Send(TodoDone(t, done)))`: after each
-    change of an item's state, the first function picks a value from it. Only when that
-    value is another one than before does the second run, with the value and the item's
-    address, and return `Send(msg)` or `Skip`. Nothing for the first state.
-  - `QtObject.listening(|signal, t| match signal { Deleted => Send(Remove(t)), _ => Skip })`:
-    each signal the item's handler returns, after it went to QML.
-
-  `msg` is a slot of the maker, so Roc checks that its handler has it. The messages are
-  queued like `send!`, and come only from objects this one made, until they are gone. They
-  are part of the builder, so a hot reload keeps them. Only one object can hear a kind this
-  way. See `examples/subscribe-test`.
+- **talking to other objects**: send to an address (`address.send!`, a push), or listen to
+  another object with `with_subscriptions` (a pull): see
+  [Objects talking to each other](#objects-talking-to-each-other).
 - **errors** (`recover`, `handle_errors`): per object, then app-wide. An
   object's `recover` gets the state from before the failed call and returns
   `Ok(new_state)` for what it handled, and `Err(e)` for what it leaves to the
@@ -725,12 +714,68 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
 
   The objects of a kind (`.creates(qt_item)`) go the same way: what their own `recover` or
   `handle_errors` leaves goes to the app's handler, with the errors of the object that makes
-  them. For that, `.creates` and `.creates_with` come after the maker's own `recover` or
+  them. For that, `.creates` comes after the maker's own `recover` or
   `handle_errors`; before one, the app stops at start with
-  `roc-qt: Todos: creates comes before recover, which drops the kinds: use creates and creates_with after recover`.
+  `roc-qt: Todos: creates comes before recover, which drops the kinds: use creates after recover`.
 
 The app's QML file comes from `.load_qml("qml/Main.qml")`, relative to the app
 folder.
+
+### Objects talking to each other
+
+An object can't read another's state. There are two ways to hear from another object:
+
+| | push: the sender sends | pull: the receiver listens |
+| --- | --- | --- |
+| Written as | `parent.send!(Changed({ id, done }))` in a slot or in `with_effects` | `.with_subscriptions(key_of, subscriptions_of)` on the receiver |
+| Who knows whom | the sender holds the receiver's address | the receiver holds the sender's handle; the sender doesn't know who listens |
+| Good for | many children and one parent: 10,000 todos each tell `Todos` | siblings, and many listeners of one object: each todo listens to the details |
+| Costs | only the sender's own change | the receiver works out its list again when its key changes; the sender works out its `Changed` after each change, only while someone listens |
+
+Push needs nothing new: give the child its parent's address (`slots.me()`) when you make it, or
+use a top-level address. Pull is worked out from the state, like the props:
+
+```roc
+qt_todo_item = QtObject.create_many(todo_items, "/todo-item")
+    .with_subscriptions(
+        |todo| todo.details,
+        |details, me| [details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)],
+    )
+```
+
+- `with_subscriptions(key_of, subscriptions_of)`: the first function picks a key from the
+  state; the second makes the list of subscriptions from the key and the object's own address
+  (`me`). It runs again only when the key is another one (`==`), as for `with_computed`. A
+  subscription lasts as long as the list has it.
+- `address.on(key_of, messages_of, gone)` and `owned.on(key_of, messages_of)`: every object
+  sends `Changed(props)` (its public props, what QML sees) to its subscribers after a call, or a
+  write from QML, that changed its props. `key_of` picks a part of the props; only when that is
+  another one than the last time does `messages_of` run, with `Send(msg)` or `Skip`. A new
+  subscription gets the current `Changed` at once, so the receiver starts out right. An address
+  keeps nothing alive, so its object can go: `gone` (`Send(msg)` or `Skip`) says what then. A
+  strong handle (`Slots.Owned`) keeps its object, so `owned.on` has no `gone`.
+- `address.on_signal(|signal| ...)`, `owned.on_signal(...)`: the object's own signals, the ones its
+  handler returns, in order, after that call's `Changed`.
+- `msg` is a slot of the receiver, so Roc checks that its handler has it, and the address's type
+  has the sender's signals and props, so Roc checks the `match` and the fields too. The messages
+  are queued like `send!`.
+- `Changed`'s payload is the props' type: `Whole(state)` for an object that shows its whole state
+  (`shown.state.todo`), the record for `with_public_props`, and a tuple of the parts after
+  `with_computed` or `with_setters_for` (`|(shown, written)| ...`). QML doesn't see `Changed`: it
+  has the NOTIFY signals.
+- An object nobody listens to works out no `Changed`, and an object without `with_subscriptions`
+  does nothing more per call.
+- A hot reload keeps subscriptions: nothing about them is in a snapshot, the host works them out
+  again from the restored states, and each gets the current `Changed` again (see
+  [docs/hot-reload.md](docs/hot-reload.md)).
+- One thing Roc can't do: if two objects' props (or one's props and the other's messages) hold
+  each other's addresses, the type of an address would hold itself, and Roc refuses it
+  ("anonymous recursion"). Leave the address out of one object's props (`with_public_props`):
+  in `examples/todos` the todos don't show QML the details' address.
+
+See `examples/signals-test` (all of it), `examples/todos` (a sibling, and a pane that closes when
+its todo goes), `examples/object-props` (a maker listening to the objects it holds, QML's writes
+included) and `examples/subscribe-test` (push).
 
 ### Long lists: `QtList`
 

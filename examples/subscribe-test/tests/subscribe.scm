@@ -1,6 +1,6 @@
 ; roc cli/roc-qt.roc -- ui-test examples/subscribe-test
 ; The ids the platform picks start at 1000000; the log shows them from 0.
-(test "a change of a watched field sends one message, other changes send none"
+(test "a change the board cares about sends one message, other changes send none"
   (steps
     (click (button "Add"))
     (expect-visible (text "objects: 1"))
@@ -10,7 +10,7 @@
     (click (button "Toggle first"))
     (expect-visible (text "log: done0=yes done0=no"))))
 
-(test "several watches, and Skip sends nothing"
+(test "several kinds of messages, and a quiet title sends none"
   (steps
     (click (button "Add"))
     (click (button "Rename first"))
@@ -18,12 +18,12 @@
     (click (button "Rename first quietly"))
     (click (button "Toggle first"))
     (expect-visible (text "log: title0=x done0=yes"))
-    ; the same title again: the key didn't change
+    ; the same title again: nothing changed
     (click (button "Rename first quietly"))
     (click (button "Rename first"))
     (expect-visible (text "log: title0=x done0=yes title0=x"))))
 
-(test "a signal the board listens to, and one it skips"
+(test "Delete tells the board, Ping doesn't"
   (steps
     (click (button "Add"))
     (click (button "Add"))

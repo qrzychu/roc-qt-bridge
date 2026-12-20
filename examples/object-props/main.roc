@@ -52,8 +52,14 @@ ShelfMsg : [Add, Select(Slots.Address(BookMsg, BookSignal)), SelectNone, RemoveS
 
 
 qt_shelf = QtObject.create(shelf, "/shelf")
-	# The shelf hears of a book's `read`, however it changed: a slot, or QML's write.
-	.creates_with(qt_book, [QtObject.when_changed(|book| book.read, |_, _| Send(ReadChanged))])
+	.creates(qt_book)
+	# The shelf listens to the books it holds, and hears of a book's `read`,
+	# however it changed: a slot, or QML's write. Each book's first `Changed`
+	# comes when the shelf starts to listen to it, so that counts too.
+	.with_subscriptions(
+		|model| model.rows.items().map(|row| row.book),
+		|held, _| held.map(|book| book.on(|(whole, _)| whole.state.read, |_| Send(ReadChanged))),
+	)
 	.with_public_props(
 		|model| {
 			books: QtObject.shown(model.rows, |row| row.book.address()),
@@ -93,7 +99,7 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 					MoveLastFirst => { ..state, rows: state.rows.move(state.rows.len() - 1, 0) ?? state.rows }
 					# Sent by a book's effects.
 					Toggled => { ..state, toggles: state.toggles + 1 }
-					# Sent by the watch of `creates_with`.
+					# What the shelf hears of a book (`with_subscriptions`).
 					ReadChanged => { ..state, read_changes: state.read_changes + 1 }
 				}
 			Ok((next, []))

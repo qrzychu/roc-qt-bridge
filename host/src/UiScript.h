@@ -59,6 +59,8 @@
 //   as QML would (each argument a string), to send what the QML doesn't, such as a message that
 //   isn't one of the slots. expect-log "text": a warning the app logged since the start (a
 //   `logger.log_error!`, or the platform's `bad message ...`) contains the text.
+//   expect-changed-count "Lamp" 3: how many times an object (or kind) worked out its `Changed` for
+//   subscribers; one nobody listens to, none.
 // The network: there is none; see TestServer.h for what there is instead.
 // Steps for a drawing or anything else, at places in thousandths of its size:
 //   wheel <control> x y dx dy (pixels; down and right are positive, 48 is a notch),

@@ -713,7 +713,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	## A field that is a record is written as a whole: for setters on its own
 	## fields, use `with_setters_for` on it too. A list field is a list model
 	## that QML can only read; a `QtList` there is made again from its rows at
-	## every write, so keep long lists out of the record. For an object whose
+	## every write, so keep long lists out of the record. A field that is an
+	## object prop, `[None, Some(address)]`, takes an object or `null`. For an object whose
 	## whole state is stored:
 	## `.with_setters_for(|todo| todo, |_, todo| todo)`.
 	##
@@ -731,13 +732,27 @@ QtObject(state, props, msg, signal, err, left) := {
 		write_specs: builder.write_specs,
 		setters: builder.setters.append(
 			|state, prop, value| {
-				match QtValue.with_field(QtValue.encode(get(state)), prop, value) {
+				encoded = QtValue.encode(get(state))
+				match QtValue.with_field(encoded, prop, value) {
 					Ok(written) => {
 						parsed : Try(fields, [InvalidQtValue])
 						parsed = QtValue.parse(written)
 						match parsed {
 							Ok(record) => Wrote(put(state, record))
-							Err(InvalidQtValue) => WrongType(state)
+							Err(InvalidQtValue) => {
+								# An object prop that may be none, `[None, Some(address)]`.
+								match QtObject.object_or_none(value) {
+									Ok(option) => {
+										again : Try(fields, [InvalidQtValue])
+										again = QtValue.parse(QtValue.with_field(encoded, prop, option) ?? [])
+										match again {
+											Ok(record) => Wrote(put(state, record))
+											Err(InvalidQtValue) => WrongType(state)
+										}
+									}
+									Err(InvalidQtValue) => WrongType(state)
+								}
+							}
 						}
 					}
 					Err(NoSuchField) => NotMine(state)
@@ -750,6 +765,16 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 	}
+
+	## What QML writes to an object prop, as the `[None, Some(address)]` it is
+	## in Roc: an object is `Some` of its address, `null` is `None`.
+	object_or_none : List(QtValue.Node) -> Try(List(QtValue.Node), [InvalidQtValue])
+	object_or_none = |value|
+		match value {
+			[only] if only.kind == QtValue.kind_object => Ok([QtValue.tag("Some", 1), only])
+			[only] if only.kind == QtValue.kind_null => Ok([QtValue.tag("None", 0)])
+			_ => Err(InvalidQtValue)
+		}
 
 	## Let QML assign public props through slots with names of their own. Usually
 	## this isn't needed: a slot `SetDraft(Str)` makes the prop `draft : Str`
@@ -1639,4 +1664,21 @@ expect {
 	and early.kinds.is_empty()
 	and late.problems.is_empty()
 	and late.kinds.map(|kind| kind.object) == ["Made"]
+}
+
+# An object prop that may be none takes what QML writes: an object, or null.
+expect {
+	builder = QtObject.named("Shelf", "/shelf").with_setters_for(|shelf| shelf, |_, shelf| shelf)
+	book : Slots.Address([Toggle])
+	book = { object: "Book", path: Slots.path_to(7), never: [] }
+	chosen : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	chosen = QtObject.write(builder.setters, { selected: None }, "selected", QtValue.encode(book), [])
+	cleared : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	cleared = QtObject.write(builder.setters, { selected: Some(book) }, "selected", [QtValue.null], [])
+	wrong : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle]))] }, [NoSignals], [])
+	wrong = QtObject.write(builder.setters, { selected: None }, "selected", [QtValue.int(3)], [])
+	match (chosen, cleared, wrong) {
+		(Done(a, _), Done(b, _), Bad(c, _)) => a.selected == Some(book) and b.selected == None and c.selected == None
+		_ => Bool.False
+	}
 }

@@ -58,3 +58,13 @@
     (click (button "Toggle book0"))
     (expect-visible (text "row 0: book0 #1"))
     (expect-visible (text "toggles: 1"))))
+
+(test "an object prop is assigned from QML: an object, or null"
+  (steps
+    (click (button "Add"))
+    (click (button "Add"))
+    (expect-visible (text "selected: book1"))
+    (click (button "Choose book0"))
+    (expect-visible (text "selected: book0"))
+    (click (button "Choose none"))
+    (expect-visible (text "selected: none"))))

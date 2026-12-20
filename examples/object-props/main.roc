@@ -56,6 +56,9 @@ qt_shelf = QtObject.create(shelf, "/shelf")
 			toggles: model.toggles,
 		},
 	)
+	# An object prop QML may assign, like C++'s writable `Todo *selected`:
+	# `Shelf.chosen = book`, or `= null`.
+	.with_setters_for(|model| { chosen: model.selected }, |model, { chosen }| { ..model, selected: chosen })
 	.with_slots(
 		|{ state, slots, .. }, slot| {
 			next =

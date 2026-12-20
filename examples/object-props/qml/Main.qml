@@ -21,6 +21,7 @@ ApplicationWindow {
             spacing: 6
             Button { text: "Add"; onClicked: Shelf.add() }
             Button { text: "Select none"; onClicked: Shelf.selectNone() }
+            Button { text: "Choose none"; onClicked: Shelf.chosen = null }
             Button { text: "Remove selected"; onClicked: Shelf.removeSelected() }
             Button { text: "Move last first"; onClicked: Shelf.moveLastFirst() }
         }
@@ -46,6 +47,7 @@ ApplicationWindow {
                 Button { text: "Toggle " + row.modelData.title; onClicked: row.modelData.toggle() }
                 Button { text: "Rename " + row.modelData.title; onClicked: row.modelData.rename(row.modelData.title + "x") }
                 Button { text: "Select " + row.modelData.title; onClicked: Shelf.select(row.modelData) }
+                Button { text: "Choose " + row.modelData.title; onClicked: Shelf.chosen = row.modelData }
                 // A write to the object's prop, as to a C++ object's.
                 Button { text: "Mark " + row.modelData.title + " read"; onClicked: row.modelData.read = true }
             }

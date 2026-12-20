@@ -45,8 +45,9 @@
    So are two mistakes the compiler can't see: a prop that two builders define (the types say
    which part of the props each prop is in, `roc_qt_describe` which builder made each part) and
    `with_public_props` (or `with_more_props`) after a builder that adds props (Roc notes it as
-   the builder is made).
-   Both stop the start (`Host::addTypes`); after a hot reload they are logged.
+   the builder is made). Noted the same way: `.creates` before the object's own `handle_errors`
+   or `recover`, which set the type of the errors that are left and so can't keep the kinds.
+   All of these stop the start (`Host::addTypes`); after a hot reload they are logged.
 4. The host builds a `RocObject` per object (a `RocGroup` per group). Its metaobject is built at
    runtime with `QMetaObjectBuilder`. Each becomes a singleton type of the QML module `Roc`
    under its name (`qmlRegisterSingletonType`), and the app's `qmldir` has `import Roc`. The

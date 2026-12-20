@@ -635,6 +635,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   hot reload. `slots.remove!(todo_items, id)` removes one at once. Each is a QObject:
   in QML, `TodoItem` is their type and `TodoItemModel` a list model of all. See
   `examples/todos`, `examples/owner-test` and `examples/owning-test`.
+  A kind's builder takes what any object's does: `with_update`, `with_effects`,
+  `with_setters_for` (QML then assigns an object's prop, `book.read = true`), `recover`. See
+  `examples/object-props`.
 - **strong and weak handles**: `create!` returns a `Slots.Owned(msg)`, the strong
   handle. The object lives as long as that value, or a copy of it, is kept in the
   state of the object that made it, in a `QtList` or `QtCache` row: those free a row
@@ -668,7 +671,9 @@ To lock the types in, annotate them. The signals then include `NoSignals`:
   An object QML passes to a slot (`Todos.select(modelData)`) arrives as its address. An
   object made in a call exists before that call's props reach QML, so a prop can name it
   at once. In a record row the object is that field's role. `roc.qmltypes` gives a prop its
-  object's type when the address's slot union is that of one object. See
+  object's type when the address's slot union is that of one object. A field
+  `[None, Some(address)]` of a `with_setters_for` record is an object prop QML may assign, like
+  C++'s writable `Todo *selected`: `Shelf.chosen = book`, or `= null`. See
   `examples/object-props`.
 - **hearing from the objects it makes**: what C++ does with `connect` for each object it
   makes. `.creates_with(qt_todo_item, [...])` instead of `.creates(qt_todo_item)`, with

@@ -37,6 +37,25 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 		to_hash : Slots.Address(to, signal), Hasher -> Hasher
 		to_hash = |address, hasher| Hasher.write_u64(Hasher.write_str(hasher, address.object), address.id())
 
+		## Listen to the object (in `QtObject.with_subscriptions`): when a
+		## part of its props changes, `key_of` picks it from the props of each
+		## `Changed`, and only when it is another one than the last time (`==`
+		## of its encoding) does `messages_of` run with it. The first `Changed`,
+		## at once when the subscription starts, always does. An address keeps
+		## nothing alive, so the object may go: then `gone` (`Send(message)` or
+		## `Skip`), and nothing more.
+		##
+		##     details.on(|shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))), Skip)
+		on : Slots.Address(to, [Changed(props), ..others]), (props -> key), (key -> [Send(by), Skip]), [Send(by), Skip] -> Slots.Subscription(by)
+			where [props.QtValue.Parseable, key.QtValue.Encodable([]), by.QtValue.Encodable([])]
+		on = |address, key_of, messages_of, gone| Slots.keyed(address.object, Slots.object_id(address.path), key_of, messages_of, Slots.sent_of(gone))
+
+		## Listen to the object's own signals, the ones its handler returns, in
+		## order, after its `Changed`.
+		on_signal : Slots.Address(to, signal), (signal -> [Send(by), Skip]) -> Slots.Subscription(by)
+			where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
+		on_signal = |address, messages_of| Slots.signalled(address.object, Slots.object_id(address.path), messages_of)
+
 
 
 		## An `Object` node (`QtValue.kind_object`): the object's name, or its
@@ -147,6 +166,17 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 		to_hash : Slots.Owned(to, signal), Hasher -> Hasher
 		to_hash = |owned, hasher| Hasher.write_u64(Hasher.write_str(hasher, owned.object), owned.token.id())
 
+		## The same as `Address.on`, for the object this one holds: it can't go
+		## while it is held, so there is no `gone`.
+		on : Slots.Owned(to, [Changed(props), ..others]), (props -> key), (key -> [Send(by), Skip]) -> Slots.Subscription(by)
+			where [props.QtValue.Parseable, key.QtValue.Encodable([]), by.QtValue.Encodable([])]
+		on = |owned, key_of, messages_of| Slots.keyed(owned.object, owned.token.id().to_i64_wrap(), key_of, messages_of, [])
+
+		## The same as `Address.on_signal`.
+		on_signal : Slots.Owned(to, signal), (signal -> [Send(by), Skip]) -> Slots.Subscription(by)
+			where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
+		on_signal = |owned, messages_of| Slots.signalled(owned.object, owned.token.id().to_i64_wrap(), messages_of)
+
 
 		## `Owned` with two payloads: the kind's name, and the token (an `Int`
 		## node with the id, the token's block as its text), so a snapshot holds
@@ -172,6 +202,68 @@ Slots(_msg, _signal) := { object : Str, path : List(QtValue.Node) }.{
 				}
 			}
 	}
+
+	## One subscription (`address.on`, `owned.on`, `on_signal`), for
+	## `QtObject.with_subscriptions`. `by`: the slots of the object that
+	## listens; the other object's types are erased, so one object can listen
+	## to objects of several kinds. `hear` gets the value the other object
+	## sent (`Changed` or a signal), and gives the key (for `on`) and the
+	## message. `gone`: the message for when the object goes, or nothing.
+	Subscription(_by) := { object : Str, id : I64, kind : [Keyed, Signals], gone : List(QtValue.Node), hear : List(QtValue.Node) -> { key : List(QtValue.Node), message : {} -> List(QtValue.Node) } }
+
+	## An `Object` node's id: -1 for an object of its own.
+	object_id : List(QtValue.Node) -> I64
+	object_id = |path|
+		match path.get(1) {
+			Ok(n) => n.int
+			Err(_) => -1
+		}
+
+	keyed : Str, I64, (props -> key), (key -> [Send(by), Skip]), List(QtValue.Node) -> Slots.Subscription(by)
+		where [props.QtValue.Parseable, key.QtValue.Encodable([]), by.QtValue.Encodable([])]
+	keyed = |object, id, key_of, messages_of, gone| {
+		object,
+		id,
+		kind: Keyed,
+		gone,
+		hear: |nodes| {
+			# `Changed` and its payload.
+			parsed : Try(props, [InvalidQtValue])
+			parsed = QtValue.parse(nodes.drop_first(1))
+			match parsed {
+				Ok(props) => {
+					key = key_of(props)
+					{ key: QtValue.encode(key), message: |{}| Slots.sent_of(messages_of(key)) }
+				}
+				Err(_) => { key: [], message: |{}| [] }
+			}
+		},
+	}
+
+	signalled : Str, I64, (signal -> [Send(by), Skip]) -> Slots.Subscription(by)
+		where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
+	signalled = |object, id, messages_of| {
+		object,
+		id,
+		kind: Signals,
+		gone: [],
+		hear: |nodes| {
+			parsed : Try(signal, [InvalidQtValue])
+			parsed = QtValue.parse(nodes)
+			match parsed {
+				Ok(heard) => { key: [], message: |{}| Slots.sent_of(messages_of(heard)) }
+				Err(_) => { key: [], message: |{}| [] }
+			}
+		},
+	}
+
+	sent_of : [Send(by), Skip] -> List(QtValue.Node)
+		where [by.QtValue.Encodable([])]
+	sent_of = |what|
+		match what {
+			Send(message) => QtValue.encode(message)
+			Skip => []
+		}
 
 	## The kind of the tokens of a kind's objects: the host makes the same
 	## number of the kind's name (`roc::tokens::kindOfGroup`).

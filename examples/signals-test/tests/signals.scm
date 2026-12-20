@@ -86,3 +86,13 @@
     (click (button "Tick"))
     (expect-visible (text "blinks: 1"))
     (expect-visible (text "log: ticks=0 a:off:0 a:on:0 ticks=0 a:on:0 a:off:0 ticks=1 tick1"))))
+
+(test "a maker listens to the lamps it holds"
+  (steps
+    (click (button "Add"))
+    (expect-visible (text "board heard: a=off"))
+    (click (button "Toggle first"))
+    (click (button "Level first"))
+    (click (button "Add"))
+    (click (button "Toggle second"))
+    (expect-visible (text "board heard: a=off a=on b=off b=on"))))

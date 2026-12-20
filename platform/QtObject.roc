@@ -603,92 +603,16 @@ QtObject(state, props, msg, signal, err, left) := {
 	##
 	## The other way to talk is to send (`address.send!`), when the one that
 	## changes knows who to tell: many children and one parent.
-	with_subscriptions : QtObject(state, props, msg, signal, err, left), (state -> key), (key, Slots.Address(msg, signal) -> List(Subscription(msg))) -> QtObject(state, props, msg, signal, err, left)
+	with_subscriptions : QtObject(state, props, msg, signal, err, left), (state -> key), (key, Slots.Address(msg, signal) -> List(Slots.Subscription(msg))) -> QtObject(state, props, msg, signal, err, left)
 		where [key.is_eq : key, key -> Bool]
 	with_subscriptions = |builder, key_of, subscriptions_of| {
 		..builder,
 		listening: builder.listening.append(|{ me, state }| Listening.kept(key_of, |key| subscriptions_of(key, me), key_of(state))),
 	}
 
-	## Hear when a part of another object's props changes: `key_of` picks it
-	## from the props of each `Changed`, and only when it is another one than
-	## the last time (`==` of its encoding) does `messages_of` run with it. The
-	## first `Changed`, at once when the subscription starts, always does.
-	##
-	##     QtObject.on(details, |shown| shown.state.todo, |todo| Send(Shown(todo == Display(me))))
-	##
-	## `Changed` comes after a call or a write from QML that changed the
-	## props, before that call's own signals. The last key is kept encoded by
-	## the object that listens, not as a part of the other object's state.
-	on : Slots.Address(to, [Changed(props), ..others]), (props -> key), (key -> [Send(by), Skip]) -> Subscription(by)
-		where [props.QtValue.Parseable, key.QtValue.Encodable([]), by.QtValue.Encodable([])]
-	on = |target, key_of, messages_of| {
-		object: target.object,
-		id: QtObject.id_of(target),
-		kind: Keyed,
-		hear: |nodes| {
-			# `Changed` and its payload.
-			parsed : Try(props, [InvalidQtValue])
-			parsed = QtValue.parse(nodes.drop_first(1))
-			match parsed {
-				Ok(props) => {
-					key = key_of(props)
-					{ key: QtValue.encode(key), message: |{}| QtObject.sent_of(messages_of(key)) }
-				}
-				Err(_) => { key: [], message: |{}| [] }
-			}
-		},
-	}
-
-	## Hear the other object's own signals, the ones its handler returns, in
-	## order. (`Changed` comes through `on`.)
-	on_signal : Slots.Address(to, signal), (signal -> [Send(by), Skip]) -> Subscription(by)
-		where [signal.QtValue.Parseable, by.QtValue.Encodable([])]
-	on_signal = |target, messages_of| {
-		object: target.object,
-		id: QtObject.id_of(target),
-		kind: Signals,
-		hear: |nodes| {
-			parsed : Try(signal, [InvalidQtValue])
-			parsed = QtValue.parse(nodes)
-			match parsed {
-				Ok(heard) => { key: [], message: |{}| QtObject.sent_of(messages_of(heard)) }
-				Err(_) => { key: [], message: |{}| [] }
-			}
-		},
-	}
-
-	## Get `message` when the other object goes (its maker let go of it, or
-	## removed it). After that it sends nothing more; a message to it is dropped.
-	on_gone : Slots.Address(to, signal), by -> Subscription(by)
-		where [by.QtValue.Encodable([])]
-	on_gone = |target, message| {
-		encoded = QtValue.encode(message)
-		{ object: target.object, id: QtObject.id_of(target), kind: Gone, hear: |_| { key: [], message: |{}| encoded } }
-	}
-
-	id_of : Slots.Address(to, signal) -> I64
-	id_of = |target| if target.path.is_empty() { -1 } else { target.id().to_i64_wrap() }
-
-	sent_of : [Send(by), Skip] -> List(QtValue.Node)
-		where [by.QtValue.Encodable([])]
-	sent_of = |what|
-		match what {
-			Send(message) => QtValue.encode(message)
-			Skip => []
-		}
-
-	## One subscription (`on`, `on_signal`, `on_gone`). `by`: the slots of the
-	## object that hears; the other object's types are erased, so one object
-	## can hear objects of several kinds. `hear` gets the value the other
-	## object sent, and gives the key (for `on`) and the message.
-	Subscription(_by) := { object : Str, id : I64, kind : [Keyed, Signals, Gone], hear : List(QtValue.Node) -> Heard }
-
-	Heard : { key : List(QtValue.Node), message : {} -> List(QtValue.Node) }
-
-	## What one subscription keeps: `last` is the key of the last `Changed`
-	## (encoded; empty before the first).
-	Entry : { object : Str, id : I64, kind : [Keyed, Signals, Gone], last : List(QtValue.Node), hear : List(QtValue.Node) -> Heard }
+	## What one subscription keeps (see `Slots.Subscription`): `last` is the key
+	## of the last `Changed` (encoded; empty before the first).
+	Entry : { object : Str, id : I64, kind : [Keyed, Signals], gone : List(QtValue.Node), last : List(QtValue.Node), hear : List(QtValue.Node) -> { key : List(QtValue.Node), message : {} -> List(QtValue.Node) } }
 
 	## What one `with_subscriptions` gave for a state, and how to get it for the
 	## next one: again only when the key is another one.
@@ -696,10 +620,10 @@ QtObject(state, props, msg, signal, err, left) := {
 		entries : List(Entry),
 		next : state -> [Same, Now(Listening(state))],
 	}.{
-		kept : (state -> key), (key -> List(Subscription(by))), key -> Listening(state)
+		kept : (state -> key), (key -> List(Slots.Subscription(by))), key -> Listening(state)
 			where [key.is_eq : key, key -> Bool]
 		kept = |key_of, subscriptions_of, key| {
-			entries: subscriptions_of(key).map(|sub| { object: sub.object, id: sub.id, kind: sub.kind, last: [], hear: sub.hear }),
+			entries: subscriptions_of(key).map(|sub| { object: sub.object, id: sub.id, kind: sub.kind, gone: sub.gone, last: [], hear: sub.hear }),
 			next: |later| {
 				new_key = key_of(later)
 				if new_key == key { Same } else { Now(Listening.kept(key_of, subscriptions_of, new_key)) }
@@ -747,18 +671,22 @@ QtObject(state, props, msg, signal, err, left) := {
 			from = message.get(1) ?? QtValue.null
 			value = message.drop_first(2)
 			head = value.first() ?? QtValue.null
-			value_kind = if head.kind == QtValue.kind_tag and head.text == "Changed" { Keyed } else if head.kind == QtValue.kind_tag and head.text == "~gone" { Gone } else { Signals }
+			gone = head.kind == QtValue.kind_tag and head.text == "~gone"
+			value_kind = if head.kind == QtValue.kind_tag and head.text == "Changed" { Keyed } else { Signals }
+			post! = |nodes| if !nodes.is_empty() { Host.post!(object, path.concat(nodes)) }
 			var $all = []
 			for one in all {
 				var $entries = []
 				for entry in one.entries {
-					if entry.object == from.text and entry.id == from.int and entry.kind == value_kind {
+					if entry.object != from.text or entry.id != from.int {
+						$entries = $entries.append(entry)
+					} else if gone {
+						post!(entry.gone)
+						$entries = $entries.append(entry)
+					} else if entry.kind == value_kind {
 						heard = (entry.hear)(value)
-						if value_kind != Keyed or heard.key != entry.last {
-							nodes = (heard.message)({})
-							if !nodes.is_empty() {
-								Host.post!(object, path.concat(nodes))
-							}
+						if value_kind == Signals or heard.key != entry.last {
+							post!((heard.message)({}))
 						}
 						$entries = $entries.append({ ..entry, last: heard.key })
 					} else {

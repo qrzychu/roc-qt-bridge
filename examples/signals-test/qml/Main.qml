@@ -31,6 +31,7 @@ ApplicationWindow {
         }
         Label { text: "log: " + Watcher.log; Accessible.name: text }
         Label { text: "lamps: " + Board.count; Accessible.name: text }
+        Label { text: "board heard: " + Board.heard; Accessible.name: text }
         Label { text: "blinks: " + (Board.first ? Board.first.blinks : "none"); Accessible.name: text }
         Label { text: "lonely: " + Lonely.count; Accessible.name: text }
     }

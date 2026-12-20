@@ -869,7 +869,8 @@ change_overlays = |model, slot|
 	}
 
 qt_overlays = QtObject.create(overlays, "/overlays")
-	.with_more_props(|model| { progress_note: "Determinate progress (${model.inputs.progress.to_str()}%)" })
+	.with_public_props(|model| model)
+	.with_computed(|model| model.inputs.progress, |progress| { progress_note: "Determinate progress (${progress.to_str()}%)" })
 	.with_setters_for(|model| model.inputs, |model, inputs| { ..model, inputs })
 	.with_update(change_overlays)
 	.with_effects(
@@ -914,7 +915,9 @@ change_graphics = |model, slot|
 donut = [{ label: "Roc", value: 68.I64 }, { label: "Scene graph", value: 22 }, { label: "Windows", value: 10 }]
 
 qt_graphics = QtObject.create(graphics, "/graphics")
-	.with_more_props(
+	.with_public_props(|model| model)
+	.with_computed(
+		|model| model,
 		|model| {
 			place = Format.locale(model.inputs.locale)
 			{

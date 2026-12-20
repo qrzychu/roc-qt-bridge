@@ -45,7 +45,9 @@ update = |model, slot|
 	}
 
 qt_savings = QtObject.create(savings, "/savings")
-	.with_more_props(
+	.with_public_props(|model| model)
+	.with_computed(
+		|model| model,
 		|model| {
 			rows = by_year(model)
 			chosen = rows.get(model.selected.minus_saturated(1)) ?? nothing

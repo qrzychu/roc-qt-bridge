@@ -15,7 +15,6 @@ import Slots
 ## - `state`  : the model; from the handler and the value given to `init`
 ## - `props`  : what QML sees; `Whole(state)`, the whole state, unless
 ##              `with_public_props` or a `with_*` that adds props is used;
-##              `(AllFields(state), more)` after `with_more_props`.
 ##              `(props, more)` after `with_computed`, `(props, Writable(fields))`
 ##              after `with_setters_for`
 ## - `msg`    : the object's slots, one tag per slot carrying its message
@@ -97,28 +96,6 @@ QtObject(state, props, msg, signal, err, left) := {
 
 		## For a subscriber that gets the props in `Changed`.
 		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Whole(state), rest : QtValue.Cursor }, [InvalidQtValue]))
-			where [state.parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : state, rest : QtValue.Cursor }, [InvalidQtValue]))]
-		parser_for = |format| {
-			StateType : state
-			parse = StateType.parser_for(format)
-			|cursor| parse(cursor).map_ok(|{ value, rest }| { value: { state: value }, rest })
-		}
-	}
-
-	## The props of `with_more_props`: every field of the state. Unlike
-	## `Whole`, they stay when more props are added. The host knows them by
-	## this name in the type.
-	AllFields(state) := { state : state }.{
-		encoder_for : QtValue.Format -> (AllFields(state), List(QtValue.Node) -> Try(List(QtValue.Node), err))
-			where [state.encoder_for : QtValue.Format -> (state, List(QtValue.Node) -> Try(List(QtValue.Node), err))]
-		encoder_for = |format| {
-			State : state
-			encode_state = State.encoder_for(format)
-			|self, nodes| encode_state(self.state, nodes)
-		}
-
-		## For a subscriber that gets the props in `Changed`.
-		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : AllFields(state), rest : QtValue.Cursor }, [InvalidQtValue]))
 			where [state.parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : state, rest : QtValue.Cursor }, [InvalidQtValue]))]
 		parser_for = |format| {
 			StateType : state
@@ -657,41 +634,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_bad_message!: builder.on_bad_message!,
 	}
 
-	## Every field of the state as a prop, private ones too, plus the props
-	## the function makes:
-	##
-	##     .with_more_props(|model| { valid: is_valid(model) })
-	##
-	## For a state that is mostly what QML shows: a record update can't add a
-	## field, so `with_public_props` would name every field again. Each field
-	## is encoded and compared after every message, so leave large ones (a
-	## `QtCache`, long text) to a state that names its props. In place of
-	## `with_public_props`: first, once.
-	with_more_props : QtObject(state, _old, msg, signal, err, left), (state -> more) -> QtObject(state, (AllFields(state), more), msg, signal, err, left)
-		where [state.QtValue.Encodable([]), more.QtValue.Encodable([])]
-	with_more_props = |builder, extra| {
-		fields : state -> AllFields(state)
-		fields = |state| { state: state }
-		{
-			object: builder.object,
-			uri: builder.uri,
-			public: |state| (fields(state), extra(state)),
-			parts: [|state| Part.public(fields, state), |state| Part.public(extra, state)],
-			labels: ["with_more_props"],
-			problems: builder.problems.concat(QtObject.public_too_late(builder.labels, "with_more_props")),
-			kinds: builder.kinds,
-			setters: builder.setters,
-			run!: builder.run!,
-			effects!: builder.effects!,
-			has_effects: builder.has_effects,
-			encode_signals: builder.encode_signals,
-			listening: builder.listening,
-			on_error!: builder.on_error!,
-			on_bad_message!: builder.on_bad_message!,
-		}
-	}
-
-	## `with_public_props` (or `with_more_props`) after another builder that
+	## `with_public_props` after another builder that
 	## adds props would drop them: it has to come first, once.
 	public_too_late : List(Str), Str -> List(Str)
 	public_too_late = |labels, name|
@@ -1755,22 +1698,13 @@ expect {
 	whole.labels.is_empty() and QtValue.render(QtObject.Part.merge(whole.parts_of(state), state)) == "{\"items\":[],\"name\":\"a\"}"
 }
 
-# `with_more_props`: every field of the state, plus the extras, and more parts
-# after it.
+# Every field of the state plus extras: the state as the public props, then
+# `with_computed`.
 expect {
 	state = { name: "a", items: [1, 2] }
-	more = test_form({}).with_more_props(|m| { count: m.items.len() }).with_computed(|m| m.name, |name| { shout: "${name}!" })
-	parts = more.parts_of(state)
-	QtValue.render(QtObject.Part.merge(parts, state)) == "{\"items\":[1,2],\"name\":\"a\",\"count\":2,\"shout\":\"a!\"}"
-	and more.labels == ["with_more_props", "with_computed"]
+	more = test_form({}).with_public_props(|m| m).with_computed(|m| m.items, |items| { count: items.len() })
+	QtValue.render(QtObject.Part.merge(more.parts_of(state), state)) == "{\"items\":[1,2],\"name\":\"a\",\"count\":2}"
 	and more.problems.is_empty()
-	and QtObject.Part.advance(parts, { ..state, items: [1, 2, 3] }).changes == [QtValue.node(QtValue.kind_field, "", 0), QtValue.node(QtValue.kind_splice, "", 2), QtValue.int(0), QtValue.list_start, QtValue.int(3), QtValue.end, QtValue.node(QtValue.kind_field, "", 2), QtValue.int(3)]
-}
-
-# `with_more_props` first, once, like `with_public_props`.
-expect {
-	late = test_form({}).with_computed(|m| m.items, |items| { count: items.len() }).with_more_props(|m| { size: m.items.len() })
-	late.problems == ["with_computed comes before with_more_props, which drops its props: use with_more_props first, once"]
 }
 
 

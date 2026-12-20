@@ -45,12 +45,11 @@
 3. The host reads the app's Roc types (`roc.types.json`, next to the exe or in the app's `build`
    folder; `roc-qt` writes it with `roc docs`, see `host/src/DocsProbe.h`). The signals, the
    row types of list props, the slot methods, the props of `with_setters_for` (marked
-   `Writable` in the type), the state's fields of `with_more_props` (`AllFields`, which stays
-   in a tuple where `Whole` doesn't) and the shape of a group without objects come from
+   `Writable` in the type) and the shape of a group without objects come from
    there, so an object without types is an error.
    So are two mistakes the compiler can't see: a prop that two builders define (the types say
    which part of the props each prop is in, `roc_qt_describe` which builder made each part) and
-   `with_public_props` (or `with_more_props`) after a builder that adds props (Roc notes it as
+   `with_public_props` after a builder that adds props (Roc notes it as
    the builder is made). Noted the same way: `.creates` before the object's own `handle_errors`
    or `recover`, which set the type of the errors that are left and so can't keep the kinds.
    All of these stop the start (`Host::addTypes`); after a hot reload they are logged.

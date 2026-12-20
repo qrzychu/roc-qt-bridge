@@ -409,17 +409,6 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   | `List(_)` | a list model: `count`, `get(i)`, `values` (a JS array that stays up to date), and a `ListView` model whose roles are the record fields, plus `modelData` (the whole row) |
   | records, tags | `QVariant`: a JS object, or a tag (`"Name"` / `{ Name: payload }`) |
 
-- **the state plus more** (`with_more_props`): in place of `with_public_props`,
-  every field of the state is a prop, private ones too, and the function adds
-  some. A record update can't add a field, so this saves naming each field again:
-
-  ```roc
-  .with_more_props(|model| { price_per_month: price_per_month(model), valid: is_valid(model) })
-  ```
-
-  Every field is encoded and compared after each message, so it suits a small
-  state that is mostly what QML shows. For a state with a `QtCache`, long text
-  or anything QML shouldn't see, name the props with `with_public_props`.
 - **computed props** (`with_computed`): props that are slow to work out, or long
   lists. The first function picks a key from the state; only when that changes is
   the second one called, and are its props compared and sent again:
@@ -433,7 +422,18 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
 
   The second function gets only the key, so it can't read a field the key leaves
   out: that is a compile error, not a prop that goes stale.
-- **the order of the builders**: `with_public_props` (or `with_more_props`) comes first,
+
+  Every field of the state plus a few computed props: the state itself as the
+  public props, then `with_computed`:
+
+  ```roc
+  .with_public_props(|model| model)
+  .with_computed(|model| model, |model| { price_per_month: price_per_month(model), valid: is_valid(model) })
+  ```
+
+  With the whole state as the key, the extras are worked out after every change;
+  a narrower key (`|model| (model.country, model.interval)`) works them out less often.
+- **the order of the builders**: `with_public_props` comes first,
   once. `with_computed`, `with_rows`, `with_view` and `with_setters_for` add props after it, as
   many times as needed; without `with_public_props` they add to nothing (the whole state is
   the props only while nothing names them). Props are added as tuples, so the compiler can't

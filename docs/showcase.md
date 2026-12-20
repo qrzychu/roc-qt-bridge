@@ -58,12 +58,12 @@ Read first:
 
 - [main.roc:14-42](../examples/qt-comparison/subscription/main.roc#L14-L42): the rules, each a
   function of the state.
-- [main.roc:44-53](../examples/qt-comparison/subscription/main.roc#L44-L53): `update` and the object.
+- [main.roc:44-54](../examples/qt-comparison/subscription/main.roc#L44-L54): `update` and the object.
 
-Shows: the state as props plus two more (`with_more_props`), props computed from the state on every
+Shows: the state as props plus two more (`with_public_props(|model| model)` and `with_computed`), worked out on every
 message, tags as props (`country`).
 
-Against C++: 43 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
+Against C++: 44 lines against 84 ([README](../examples/qt-comparison/subscription/README.md)). The
 C++ uses Qt's bindable properties, which find out by themselves what a rule depends on; Roc works
 every prop out again and compares the results, which doesn't matter for a price. Each C++ property
 is declared four times. The C++ QML compares with real enum values, ours with text, so a typo
@@ -344,12 +344,12 @@ Roc ([README](../examples/native-windows-apps-comparison/fluent/README.md)).
 
 A savings calculator: Roc works out the numbers and Qt Graphs, a C++ library, draws them.
 
-Read first: [main.roc:18-62](../examples/roc-and-cpp/main.roc#L18-L62): the sums, and the lists
+Read first: [main.roc:18-64](../examples/roc-and-cpp/main.roc#L18-L64): the sums, and the lists
 that become bars.
 
 Shows: a list prop as a JS array (`Savings.paid.values`) for a C++ component, and a click on a bar
 as a message. Neither side knows about the other; they meet in QML
-([README](../examples/roc-and-cpp/README.md)). 57 lines of Roc. For C++ of your own,
+([README](../examples/roc-and-cpp/README.md)). 59 lines of Roc. For C++ of your own,
 `RocQt.Audio` in [host/audio](../host/audio) is the example.
 
 ## Lists and tables

@@ -329,8 +329,7 @@ bool isMarker(const Type &type, const char *name)
 }
 
 // `with_computed` adds to the props as `(props, more)`, `with_setters_for` as
-// `(props, Writable(fields))`: fields QML may assign; `with_more_props` makes
-// `(AllFields(state), more)`: the state's fields, kept in a tuple. An object made with
+// `(props, Writable(fields))`: fields QML may assign. An object made with
 // `create` has `Whole(state)`, the state's fields, but only until something
 // adds props: in a tuple it has none. `part` counts the records, which Roc
 // encodes one after the other, each in the order of its field names.
@@ -342,7 +341,7 @@ void addProps(const Type &type, const Declarations &declarations, QJsonArray &ou
                 addProps(each, declarations, out, part);
         return;
     }
-    if (isMarker(type, "Whole") || isMarker(type, "AllFields") || isMarker(type, "Writable")) {
+    if (isMarker(type, "Whole") || isMarker(type, "Writable")) {
         addProps(type.args[0], declarations, out, part, isMarker(type, "Writable"));
         return;
     }

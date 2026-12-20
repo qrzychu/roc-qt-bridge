@@ -49,7 +49,8 @@ update = |model, slot|
 	}
 
 qt_subscription = QtObject.create(subscription, "/subscription")
-	.with_more_props(|model| { price_per_month: price_per_month(model), valid: is_valid(model) })
+	.with_public_props(|model| model)
+	.with_computed(|model| model, |model| { price_per_month: price_per_month(model), valid: is_valid(model) })
 	.with_update(update)
 
 main = |{}|

@@ -10,6 +10,8 @@ class MainViewModel : public QObject
 {
     Q_OBJECT
     QML_ELEMENT
+    // One per engine, used by its name in QML, as the Roc version's objects are.
+    QML_SINGLETON
 
     Q_PROPERTY(TodoModel *todos    READ todos    CONSTANT)
     Q_PROPERTY(Todo *selected      READ selected WRITE setSelected NOTIFY selectedChanged)

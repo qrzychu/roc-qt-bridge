@@ -124,7 +124,9 @@ int packageCheck(int argc, char **argv)
             // Let the app do what it does when it starts.
             QTimer::singleShot(500, &app, &QCoreApplication::quit);
             app.exec();
-            say(QString("QML:      %1 loaded").arg(QDir::toNativeSeparators(host.qmlFile())));
+            say(QString("QML:      %1 loaded")
+                    .arg(packaged ? QString("%1 (in %2)").arg(Host::qmlUrl(host.qmlFile()).toString(), Host::PackageResources)
+                              : QDir::toNativeSeparators(host.qmlFile())));
             const QStringList objects = host.objectSummaries();
             say(QString("Roc:      %1 object(s) answered").arg(objects.size()));
             for (const QString &line : objects)

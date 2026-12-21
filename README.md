@@ -189,8 +189,11 @@ with `--opt=speed`, and then finds what the app needs from Qt:
   and the styles those fall back on. An app that picks another style at run
   time (`QT_QUICK_CONTROLS_STYLE`) has to import it somewhere.
   Of a module that loads its QML from its DLL (its `qmldir` says `prefer :/`,
-  as in all of Qt's and roc-qt's) only the `qmldir` and the DLLs are copied:
-  the `.qml` files and images next to them are for tools.
+  as in all of Qt's and roc-qt's) only the `qmldir` and the DLLs are taken:
+  the `.qml` files and images next to them are for tools. The qmldirs go into
+  `qml.rcc` (see below), the DLLs into `qt\qml-plugins\`. A module without
+  `prefer :/` would be copied whole to `qt\qml\<module>\`; none of Qt 6.8.3's is
+  like that.
 - **Plugins** by the Qt libraries in use, because Qt loads them by name:
   `qwindows` (and `qoffscreen`, for the check below), all image formats, the
   SQLite driver, Windows' own TLS (schannel; not OpenSSL), and for Qt Multimedia
@@ -205,26 +208,38 @@ What is in the folder:
 | | |
 | --- | --- |
 | `todos.exe` | the app; no console window opens behind it |
-| `qml\`, `assets\`, `schema.sql` | the app's own files (the last two if it has them) |
+| `qml.rcc` | one resource file: the app's QML folder (with its images) and the `qmldir` of every QML module |
+| `assets\`, `schema.sql` | the app's own files, if it has them |
 | `roc.types.json` | the app's Roc types: slot methods and typed rows in QML |
 | `*.dll` | Qt, what Qt needs, and the MSVC runtime |
-| `qt\plugins\`, `qt\qml\` | Qt's plugins, and its QML modules: a `qmldir` and a DLL each |
-| `qt.conf` | where those two are, relative to the exe |
+| `qt\plugins\` | Qt's plugins |
+| `qt\qml-plugins\` | the DLLs of the QML modules, all in one folder |
+| `qt.conf` | where the plugins are, relative to the exe |
 | `THIRD-PARTY-LICENSES.txt` | the licence of every DLL, see below |
 
 Not in it: the source, tests, `roc.qmltypes`, the hot-reload build, and the
 `roc_qt.sqlite` of your own runs.
 
-**Size.** `examples/todos` is 59 MB in 109 files, of which the app is 2 MB:
-45 DLLs next to the exe (52 MB), 16 plugins, 20 QML modules (41 files). Qt
-Graphs adds 11 MB and about 10 files, Qt Multimedia with ffmpeg about 120 MB.
+**Size.** `examples/todos` is 59 MB in 86 files, of which the app is 2 MB:
+45 DLLs next to the exe (52 MB), 16 plugins, the DLLs of 20 QML modules, and
+`qml.rcc` (14 KB: 21 qmldirs and the app's 3 QML files). Qt Graphs adds 11 MB
+and about 7 files, Qt Multimedia with ffmpeg about 120 MB.
+
+**`qml.rcc`.** `rcc` (from Qt's folder, `lib\qt6\rcc.exe`) packs the app's QML
+folder under its own name (`qrc:/qml/Main.qml`) and each `qmldir` under
+`qrc:/qt/qml/<module>/`, where Qt looks for QML modules by itself. The host
+registers the file when the app starts, loads the QML from it, and tells Qt to
+find the modules' DLLs in `qt\qml-plugins\`. A URL the QML makes from its own
+that leads out of the QML folder, such as `Qt.resolvedUrl("../assets/a.qsb")`,
+is the file of that path in the exe's folder (`assets\a.qsb`). `assets\` stays
+a folder so that SQLite and the media players get real files.
 
 **The app's database.** A packaged app may be in a folder it can't write to
 (Program Files), so `roc_qt.sqlite` is in the user's local app data:
 `%LOCALAPPDATA%\<exe name>\roc_qt.sqlite`. Two apps with the same exe name share
 it. In development it stays next to `main.roc`. `ROC_QT_SQLITE` overrides both.
-An app counts as packaged when its QML folder is next to the exe and `main.roc`
-isn't; then it takes `qml\`, `assets\` and `schema.sql` from the exe's folder,
+An app counts as packaged when `qml.rcc` is next to the exe and `main.roc`
+isn't; then it takes its QML from `qml.rcc`, and `assets\` and `schema.sql` from the exe's folder,
 whatever the working directory and whatever `ROC_QT_PROJECT` says. Paths in Roc
 that aren't absolute are relative to that folder, so use them for reading.
 
@@ -253,6 +268,8 @@ without the samples of `RocQt.Audio`. Not listened to yet.
   conda-forge doesn't offer, and under the LGPL the app's object files would
   have to be given out too, so that people can link it with another Qt. So
   Qt's DLLs, plugins and QML module DLLs stay separate files.
+- Hot reload doesn't work on a package: its QML is in `qml.rcc`. Edit the app
+  and package it again.
 - No installer, no Start menu entry, no uninstaller, no updates: it is a folder.
 - No signature. Windows SmartScreen may warn about an unknown publisher, and a
   zip from the internet is marked as such. A code-signing certificate fixes the

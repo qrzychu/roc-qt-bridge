@@ -22,6 +22,7 @@
 #include <QRect>
 #include <QSqlDatabase>
 #include <QString>
+#include <QUrl>
 
 #include <functional>
 #include <memory>
@@ -80,12 +81,16 @@ public:
     }
     // Where `roc-qt` leaves the app's type information (TypeInfo.h).
     static constexpr const char *TypeInfoFile = "roc.types.json";
+    // A package's QML and qmldirs, next to the exe (`roc-qt package`).
+    static constexpr const char *PackageResources = "qml.rcc";
+    // A QML file as the host keeps it (`:/qml/Main.qml` in a package) as a URL.
+    static QUrl qmlUrl(const QString &file);
     // A path as Roc gives it: relative to the project, absolute, or a file URL.
     QString filePath(const QString &path) const;
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 
-    // Made by `roc-qt package`: the app's files are next to the exe.
+    // Made by `roc-qt package`: qml.rcc and the app's files are next to the exe.
     bool packaged() const { return m_packaged; }
     // Where the app's own database is, or will be made.
     QString databaseFile() const;
@@ -175,6 +180,7 @@ private:
     Waiting keep(RocList message);
     RocList take(const Waiting &message);
     QString resolveQml(const QString &path, QDir &baseDir);
+    void usePackage(const QDir &exe);
     bool findQml(const QString &path);
     QString addTypes(Described &described);
     bool writeTypes() const;

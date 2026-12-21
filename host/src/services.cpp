@@ -10,6 +10,7 @@
 #include "Telemetry.h"
 #include "WindowFrame.h"
 #include "Taskbar.h"
+#include "Translations.h"
 
 std::unique_ptr<Service> makeService(const QString &name)
 {
@@ -33,5 +34,7 @@ std::unique_ptr<Service> makeService(const QString &name)
         return makeMotion();
     if (name == "taskbar")
         return makeTaskbar();
+    if (name == "translations")
+        return makeTranslations();
     return nullptr;
 }

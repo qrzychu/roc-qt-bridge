@@ -16,6 +16,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import I18n
 
 usage =
 	\\Usage: roc-qt <command> [args]
@@ -35,6 +36,8 @@ usage =
 	\\                        --no-ffmpeg leaves out Qt Multimedia's ffmpeg (GPL)
 	\\                        --name=<name> names the exe <name>.exe (default: the app's)
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
+	\\  translations <app>    Make Tr.roc, qml/Tr.qml and the translations Qt loads from
+	\\                        <app>/i18n/*.txt (build, run, dev and ui-test do too)
 	\\  test <app>            roc test the app
 	\\  ui-test <app> [tests] Run its UI tests (<app>/tests/*.scm) without a window
 	\\  ui-test <app> <tests> --opt=speed   The same with an optimised build
@@ -116,8 +119,10 @@ run_command! = |args|
 			ui_test!(settings!()?, target, "${target.dir}\\tests", "dev")
 		}
 		["ui-test", app_arg, tests, .. as rest] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display(), opt_of_or(rest, "dev"))
+		["translations", app_arg] => translate!(settings!()?, resolve_app!(app_arg)?)
 		["test", app_arg] => {
 			target = resolve_app!(app_arg)?
+			translate!(settings!()?, target)?
 			ran = Cmd.new("roc").args(["test", OsStr.from_str(target.main)]).inherit_stdio().run!()?
 			check_exit(ran.status, "roc test")
 		}
@@ -267,7 +272,7 @@ write_qt_conf! = |{ qt, root }, dir| {
 	forward = qt.replace_each("\\", "/")
 	Path.write_utf8!(
 		Path.utf8("${dir}\\qt.conf"),
-		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml, ${our_modules(root).replace_each("\\", "/")}\n",
+		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml, ${our_modules(root).replace_each("\\", "/")}\nTranslations = ${forward}/share/qt6/translations\n",
 	)
 }
 
@@ -304,6 +309,7 @@ dev! = |settings, target, opt| {
 ## The dev host (if missing) and the app's DLL; returns the command that built
 ## the DLL.
 build_dev! = |settings, target, opt| {
+	translate!(settings, target)?
 	if !exists!(dev_exe(settings.root)) build_host!(settings, Bool.False)?
 	write_qt_conf!(settings, dev_dir(settings.root))?
 	build_command = dev_build_command(settings, target, opt, declared_platform(target.dir, Path.read_utf8!(Path.utf8(target.main))?))
@@ -322,6 +328,113 @@ types! = |settings, target| {
 	check_exit(status, "writing the QML types")?
 	Stdout.line!("Wrote ${types_file(target)}")?
 	Ok({})
+}
+
+## The app's texts, from `<app>/i18n/<language>.txt` (cli/I18n.roc): writes
+## Tr.roc next to main.roc, Tr.qml in the QML folder (and its line in the
+## qmldir), and the `app_<language>.qm` files Qt loads, in the QML folder's
+## i18n. A file is only written when it changes. Nothing without the folder.
+translate! = |{ qt, .. }, target| {
+	dir = "${target.dir}\\i18n"
+	if !exists!(dir) return Ok({})
+	var $languages = []
+	for name in names_in!(dir)? {
+		if name.ends_with(".txt") {
+			language = name.drop_suffix(".txt")
+			parsed = I18n.parse(name, Path.read_utf8!(Path.utf8("${dir}\\${name}"))?)
+			$languages = $languages.append({ language, entries: parsed.entries, problems: parsed.problems })
+		}
+	}
+	source = match $languages.find_first(|found| found.language == "en") {
+		Ok(found) => found
+		Err(_) => return Err(NotFound("en.txt, the texts in English that the other languages translate,", dir))
+	}
+	others = $languages.keep_if(|found| found.language != "en")
+	problems = $languages
+		.fold([], |all, found| all.concat(found.problems))
+		.concat(I18n.problems(source.entries, others.map(|found| { language: found.language, entries: found.entries })))
+	if !problems.is_empty() {
+		for problem in problems {
+			Stderr.line!("${dir}\\${problem}")?
+		}
+		return Err(Problems)
+	}
+	qml = app_qml_dir!(target)?
+	names = ["en"].concat(others.map(|found| found.language))
+	_ = write_changed!("${target.dir}\\Tr.roc", I18n.roc_module(source.entries, names))?
+	_ = write_changed!("${qml.dir}\\Tr.qml", I18n.qml_singleton(source.entries))?
+	add_singleton!(qml.dir)?
+
+	ts_dir = "${target.dir}\\build\\i18n"
+	qm_dir = "${qml.dir}\\i18n"
+	Path.create_all!(Path.utf8(ts_dir))?
+	Path.create_all!(Path.utf8(qm_dir))?
+	lrelease = "${qt}\\lib\\qt6\\bin\\lrelease.exe"
+	if !exists!(lrelease) return Err(NotFound("lrelease.exe", "${qt}\\lib\\qt6\\bin"))
+	for found in [source].concat(others) {
+		ts = "${ts_dir}\\app_${found.language}.ts"
+		qm = "${qm_dir}\\app_${found.language}.qm"
+		changed = write_changed!(ts, I18n.ts_file(found.language, source.entries, found.entries))?
+		if changed or !exists!(qm) {
+			ran = Cmd.new(OsStr.from_str(lrelease))
+				.args(["-idbased", "-silent", OsStr.from_str(ts), "-qm", OsStr.from_str(qm)])
+				.env("PATH", OsStr.from_str("${qt_bin(qt)};${env_or!("PATH", "")}"))
+				.run!()?
+			if ran.status != Exited(0) return Err(ChildFailed("lrelease ${ts}: ${ran.stdout_utf8_lossy()}${ran.stderr_utf8_lossy()}", Str.inspect(ran.status)))
+		}
+	}
+	# A language whose file went.
+	for name in names_in!(qm_dir)? {
+		if name.starts_with("app_") and name.ends_with(".qm") and !List.contains(names, name.drop_prefix("app_").drop_suffix(".qm")) {
+			Path.delete!(Path.utf8("${qm_dir}\\${name}"))?
+		}
+	}
+	Ok({})
+}
+
+## Qt's catalogs of its own texts (qtbase, qtdeclarative) in each language the
+## app has texts in, that Qt has; none for an app without an i18n folder.
+qt_translations! = |qt, target| {
+	dir = "${target.dir}\\i18n"
+	if !exists!(dir) return Ok([])
+	from = "${qt}\\share\\qt6\\translations"
+	var $files = []
+	for name in names_in!(dir)? {
+		if name.ends_with(".txt") {
+			language = name.drop_suffix(".txt")
+			for catalog in ["qtbase", "qtdeclarative"] {
+				file = "${from}\\${catalog}_${language}.qm"
+				if exists!(file) {
+					$files = $files.append(file)
+				}
+			}
+		}
+	}
+	Ok($files)
+}
+
+## Writes `text` to `path` unless it is there already; says whether it wrote.
+write_changed! = |path, text| {
+	if (Path.read_utf8!(Path.utf8(path)) ?? "") == text return Ok(Bool.False)
+	Path.write_utf8!(Path.utf8(path), text)?
+	Ok(Bool.True)
+}
+
+## Tr.qml is a singleton, so the qmldir of the QML folder names it. Without a
+## qmldir, the one the host would write (host/src/QmlTypes.cpp) with this line.
+add_singleton! = |qml_dir| {
+	qmldir = "${qml_dir}\\qmldir"
+	line = "singleton Tr Tr.qml"
+	content = Path.read_utf8!(Path.utf8(qmldir)) ?? ""
+	if content.contains(line) return Ok({})
+	start = if content.is_empty() {
+		"# The app's Roc objects for the QML tools, and the row types of its lists\n# (see roc-qt types).\ntypeinfo ../build/roc.qmltypes\nimport Roc\n# `Drawing` is an Item.\ndepends QtQuick\n"
+	} else if content.ends_with("\n") {
+		content
+	} else {
+		"${content}\n"
+	}
+	Path.write_utf8!(Path.utf8(qmldir), "${start}# The app's texts (roc-qt translations).\n${line}\n")
 }
 
 ## Check the QML against the app's current Roc types, and the messages objects
@@ -361,7 +474,11 @@ dev_loop! = |settings, target, build_command| {
 		}
 	}
 	rebuilt = match build_host!(settings, Bool.False) {
-		Ok({}) => run_build!(build_command)
+		Ok({}) =>
+			match translate!(settings, target) {
+				Ok({}) => run_build!(build_command)
+				Err(problem) => Err(problem)
+			}
 		Err(problem) => Err(problem)
 	}
 	match rebuilt {
@@ -1066,6 +1183,12 @@ package! = |settings, target, flags| {
 	copy!(types, "${out}\\roc.types.json")?
 	if exists!("${target.dir}\\schema.sql") copy!("${target.dir}\\schema.sql", "${out}\\schema.sql")?
 	if exists!("${target.dir}\\assets") Path.copy_dir!(Path.utf8("${target.dir}\\assets"), Path.utf8("${out}\\assets"))?
+	# Qt's own texts in the app's languages (host/src/Translations.cpp).
+	qt_texts = qt_translations!(qt, target)?
+	if !qt_texts.is_empty() Path.create_all!(Path.utf8("${out}\\translations"))?
+	for file in qt_texts {
+		copy!(file, "${out}\\translations\\${file_name(file)}")?
+	}
 
 	for dll in needs.dlls {
 		copy!(dll.path, "${out}\\${dll.name}")?
@@ -1098,7 +1221,8 @@ package! = |settings, target, flags| {
 	# From the exe's folder, wherever that is. qt\qml only holds modules that
 	# aren't in qml.rcc.
 	qml_imports = if needs.modules.any(|qml_module| !qml_module.in_resources) "QmlImports = qt/qml\n" else ""
-	Path.write_utf8!(Path.utf8("${out}\\qt.conf"), "[Paths]\nPrefix = .\nPlugins = qt/plugins\n${qml_imports}")?
+	translations = if qt_texts.is_empty() "" else "Translations = translations\n"
+	Path.write_utf8!(Path.utf8("${out}\\qt.conf"), "[Paths]\nPrefix = .\nPlugins = qt/plugins\n${qml_imports}${translations}")?
 
 	licences = licences!(qt, needs)?
 	Path.write_utf8!(Path.utf8("${out}\\THIRD-PARTY-LICENSES.txt"), licence_text(name, licences))?

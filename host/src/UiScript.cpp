@@ -684,6 +684,9 @@ void UiScript::prepare()
     // The native Windows style can't draw without a window.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+    // The same texts on every computer (Translations.h).
+    if (!qEnvironmentVariableIsSet("ROC_QT_LANGUAGE"))
+        qputenv("ROC_QT_LANGUAGE", "en");
 }
 
 void UiScript::useTestServer()

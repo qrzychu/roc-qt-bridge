@@ -1,0 +1,7 @@
+Window_Title = Powitania
+Language = Język
+Name_Placeholder = Twoje imię
+Add = Dodaj jeden
+Name_Missing = Wpisz swoje imię.
+Greeting = Cześć, %1! Kliknięcia: %2.
+Big_Number = Duża liczba: %1

@@ -74,6 +74,8 @@ set(HOST_SOURCES
     src/Motion.h
     src/Taskbar.cpp
     src/Taskbar.h
+    src/Translations.cpp
+    src/Translations.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/Drawing.cpp

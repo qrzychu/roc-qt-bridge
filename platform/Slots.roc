@@ -28,7 +28,7 @@ Slots := [].{
 		id : Slots.Address(to, signal) -> U64
 		id = |address|
 			match address.path.get(1) {
-				Ok(n) => n.int.to_u64_wrap()
+				Ok(n) => QtValue.int_of(n).to_u64_wrap()
 				Err(_) => 0
 			}
 
@@ -71,7 +71,7 @@ Slots := [].{
 		only = |address, _| { object: address.object, path: address.path, never: [] }
 
 
-		## An `Object` node (`QtValue.kind_object`): the object's name, or its
+		## An `Object` node: the object's name, or its
 		## kind's, and its id (-1 for an object of its own). In a prop, QML gets
 		## the QObject; a message from QML with one of Roc's objects in it has
 		## the same node.
@@ -80,26 +80,27 @@ Slots := [].{
 			|address, nodes| {
 				number =
 					match address.path.get(1) {
-						Ok(n) => n.int
+						Ok(n) => QtValue.int_of(n)
 						Err(_) => -1
 					}
-				Ok(nodes.append(QtValue.node(QtValue.kind_object, address.object, number)))
+				Ok(nodes.append(Object(address.object, number)))
 			}
 
 		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Address(to, signal), rest : QtValue.Cursor }, [InvalidQtValue]))
 		parser_for = |_|
 			|cursor| {
-				n = QtValue.current(cursor)?
-				if n.kind == QtValue.kind_object {
-					path = if n.int < 0 { [] } else { Slots.path_to(n.int.to_u64_wrap()) }
-					return Ok({ value: { object: n.text, path, never: [] }, rest: QtValue.advance(cursor) })
+				match QtValue.current(cursor)? {
+					Object(object, number) => {
+						path = if number < 0 { [] } else { Slots.path_to(number.to_u64_wrap()) }
+						Ok({ value: { object, path, never: [] }, rest: QtValue.advance(cursor) })
+					}
+					# Also as text: `Board`, `Item#5`.
+					Str(text) => {
+						{ object, path } = Slots.from_text(text)
+						Ok({ value: { object, path, never: [] }, rest: QtValue.advance(cursor) })
+					}
+					_ => Err(InvalidQtValue)
 				}
-				# Also as text: `Board`, `Item#5`.
-				if n.kind != QtValue.kind_str {
-					return Err(InvalidQtValue)
-				}
-				{ object, path } = Slots.from_text(n.text)
-				Ok({ value: { object, path, never: [] }, rest: QtValue.advance(cursor) })
 			}
 	}
 
@@ -108,14 +109,14 @@ Slots := [].{
 	New(state, _to, _signal) := { object : Str, state : state }
 
 	path_to : U64 -> List(QtValue.Node)
-	path_to = |id| [QtValue.tag("At", 2), QtValue.int(id.to_i64_wrap())]
+	path_to = |id| [Tag("At", 2), Int(id.to_i64_wrap())]
 
 	## An address as text: `Board` for an object of its own, `Item#5` for one
 	## of a kind.
 	text_of : Str, List(QtValue.Node) -> Str
 	text_of = |object, path|
 		match path.get(1) {
-			Ok(n) => "${object}#${n.int.to_str()}"
+			Ok(n) => "${object}#${QtValue.int_of(n).to_str()}"
 			Err(_) => object
 		}
 
@@ -144,22 +145,22 @@ Slots := [].{
 		## calls this says that it makes objects of the kind: `.creates(qt_todo_item)`
 		## on its builder.
 		##
-		## The message is `Create`, the id (an `Int` node whose text is the address
-		## of the object that made it, see `text_of`) and the state.
+		## The message is `Create`, a `Member` node (the id, and the address of the
+		## object that made it, see `text_of`) and the state.
 		create! : Slots.Objects, Slots.New(state, to, signal) => Slots.Owned(to, signal)
 			where [state.QtValue.Encodable([StrongHandle])]
 		create! = |objects, new| {
 			id = Host.token_stat!(20)
 			token = Token.new!(Slots.kind_of(new.object), id)
-			made_by = QtValue.node(QtValue.kind_int, Slots.text_of(objects.object, objects.path), id.to_i64_wrap())
-			Host.post!(new.object, [QtValue.tag("Create", 2), made_by].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
+			made_by = Member(id, Slots.text_of(objects.object, objects.path))
+			Host.post!(new.object, [Tag("Create", 2), made_by].concat(QtValue.encode_state(QtValue.Format.Default, new.state)))
 			{ token, object: new.object, never: [] }
 		}
 
 		## Remove an object of a kind now, whoever still holds it: the handles
 		## left are then addresses of nothing.
 		remove! : Slots.Objects, Slots.Address(to, signal) => {}
-		remove! = |_, address| Host.post!(address.object, [QtValue.tag("Remove", 1), QtValue.int(address.id().to_i64_wrap())])
+		remove! = |_, address| Host.post!(address.object, [Tag("Remove", 1), Int(address.id().to_i64_wrap())])
 	}
 
 	## Sends messages: the `outbox` a handler gets, not `init_with!`. Only the
@@ -220,27 +221,23 @@ Slots := [].{
 		on_signal = |owned, messages_of| Slots.signalled(owned.object, owned.token.id().to_i64_wrap(), messages_of)
 
 
-		## `Owned` with two payloads: the kind's name, and the token (an `Int`
-		## node with the id, the token's block as its text), so a snapshot holds
+		## `Owned` with two payloads: the kind's name, and the token (a `Token`
+		## node), so a snapshot holds
 		## the object too.
 		encoder_for : QtValue.Format -> (Slots.Owned(to, signal), List(QtValue.Node) -> Try(List(QtValue.Node), [StrongHandle]))
-		encoder_for = |_| |owned, nodes| Ok(nodes.append(QtValue.tag("Owned", 2)).append(QtValue.str(owned.object)).append(Token.to_node(owned.token)))
+		encoder_for = |_| |owned, nodes| Ok(nodes.append(Tag("Owned", 2)).append(Str(owned.object)).append(Token.to_node(owned.token)))
 
 		parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Slots.Owned(to, signal), rest : QtValue.Cursor }, [InvalidQtValue]))
 		parser_for = |_|
 			|cursor| {
-				head = QtValue.current(cursor)?
-				if head.kind != QtValue.kind_tag or head.text != "Owned" {
+				if QtValue.current(cursor)? != Tag("Owned", 2) {
 					return Err(InvalidQtValue)
 				}
 				at_object = QtValue.advance(cursor)
-				object = QtValue.current(at_object)?
 				at_token = QtValue.advance(at_object)
-				n = QtValue.current(at_token)?
-				if object.kind == QtValue.kind_str and n.kind == QtValue.kind_int {
-					Ok({ value: { token: Token.from_node(n), object: object.text, never: [] }, rest: QtValue.advance(at_token) })
-				} else {
-					Err(InvalidQtValue)
+				match (QtValue.current(at_object)?, Token.from_node(QtValue.current(at_token)?)) {
+					(Str(object), Ok(token)) => Ok({ value: { token, object, never: [] }, rest: QtValue.advance(at_token) })
+					_ => Err(InvalidQtValue)
 				}
 			}
 	}
@@ -257,7 +254,7 @@ Slots := [].{
 	object_id : List(QtValue.Node) -> I64
 	object_id = |path|
 		match path.get(1) {
-			Ok(n) => n.int
+			Ok(n) => QtValue.int_of(n)
 			Err(_) => -1
 		}
 
@@ -316,8 +313,8 @@ Slots := [].{
 	tag_name : tag -> Str where [tag.QtValue.Encodable([])]
 	tag_name = |tag|
 		match QtValue.encode(tag).first() {
-			Ok(first) => first.text
-			Err(_) => ""
+			Ok(Tag(name, _)) => name
+			_ => ""
 		}
 }
 
@@ -340,9 +337,9 @@ expect {
 # a state's encoding (snapshots, `create!`) and back.
 expect {
 	owned : Slots.Owned([Poke], [NoSignals])
-	owned = { token: Token.from_node(QtValue.node(QtValue.kind_int, "roc-qt:token:1:5", 5)), object: "Item", never: [] }
+	owned = { token: { id: 5, block: "roc-qt:token:1:5" }, object: "Item", never: [] }
 	same : Slots.Owned([Poke], [NoSignals])
-	same = { token: Token.from_node(QtValue.node(QtValue.kind_int, "", 5)), object: "Item", never: [] }
+	same = { token: { id: 5, block: "" }, object: "Item", never: [] }
 	nodes = QtValue.encode_state(QtValue.Format.Snapshot, { title: "x", item: owned })
 	parsed : Try({ title : Str, item : Slots.Owned([Poke], [NoSignals]) }, _)
 	parsed = QtValue.parse(nodes)

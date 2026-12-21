@@ -79,7 +79,7 @@ RocListModel::Packed RocListModel::rowsAt(const qtvalue::Nodes &nodes, size_t &p
         // grows if it was not.
         rows.bytes.reserve(static_cast<qsizetype>(nodes.count - pos) * 8);
         qtvalue::Packer packer(rows.bytes);
-        while (p < nodes.count && nodes[p].kind != qtvalue::End) {
+        while (p < nodes.count && qtvalue::kind(nodes[p]) != qtvalue::End) {
             packer.value(nodes, p, m_rowType != nullptr);
             rows.ends.push_back(packer.size());
         }
@@ -90,15 +90,15 @@ RocListModel::Packed RocListModel::rowsAt(const qtvalue::Nodes &nodes, size_t &p
 
 void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
 {
-    if (pos < nodes.count && nodes[pos].kind == qtvalue::Splice) {
+    if (pos < nodes.count && qtvalue::kind(nodes[pos]) == qtvalue::Splice) {
         splice(nodes, pos);
         return;
     }
-    if (pos < nodes.count && nodes[pos].kind == qtvalue::Move) {
+    if (pos < nodes.count && qtvalue::kind(nodes[pos]) == qtvalue::Move) {
         move(nodes, pos);
         return;
     }
-    if (pos >= nodes.count || nodes[pos].kind != qtvalue::List) {
+    if (pos >= nodes.count || !qtvalue::isListStart(nodes[pos])) {
         qWarning("roc-qt: list prop isn't a list");
         pos = qtvalue::skip(nodes, pos);
         return;
@@ -145,8 +145,8 @@ void RocListModel::update(const qtvalue::Nodes &nodes, size_t &pos)
 // `Move row`, `Int` the row it becomes.
 void RocListModel::move(const qtvalue::Nodes &nodes, size_t &pos)
 {
-    const qint64 from = nodes[pos].int_field;
-    const qint64 to = pos + 1 < nodes.count && nodes[pos + 1].kind == qtvalue::Int ? nodes[pos + 1].int_field : -1;
+    const qint64 from = qtvalue::number(nodes[pos]);
+    const qint64 to = pos + 1 < nodes.count && qtvalue::kind(nodes[pos + 1]) == qtvalue::Int ? qtvalue::number(nodes[pos + 1]) : -1;
     pos += 2;
     if (from < 0 || to < 0 || from >= count() || to >= count()) {
         qWarning("roc-qt: a move of a row doesn't fit the list");
@@ -183,10 +183,10 @@ void RocListModel::moveRow(qsizetype from, qsizetype to)
 // `Splice first`, `Int removed`, `List row... End`.
 void RocListModel::splice(const qtvalue::Nodes &nodes, size_t &pos)
 {
-    const qint64 first = nodes[pos].int_field;
-    const qint64 removed = pos + 1 < nodes.count && nodes[pos + 1].kind == qtvalue::Int ? nodes[pos + 1].int_field : -1;
+    const qint64 first = qtvalue::number(nodes[pos]);
+    const qint64 removed = pos + 1 < nodes.count && qtvalue::kind(nodes[pos + 1]) == qtvalue::Int ? qtvalue::number(nodes[pos + 1]) : -1;
     pos += 2;
-    if (first < 0 || removed < 0 || first + removed > count() || pos >= nodes.count || nodes[pos].kind != qtvalue::List) {
+    if (first < 0 || removed < 0 || first + removed > count() || pos >= nodes.count || !qtvalue::isListStart(nodes[pos])) {
         // What follows can't be trusted either.
         qWarning("roc-qt: a change to the rows of a list doesn't fit the list");
         pos = nodes.count;

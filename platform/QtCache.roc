@@ -1172,7 +1172,7 @@ QtCache(key, row) := {
 		|self, nodes|
 			match mode {
 				Snapshot => {
-					var $out = nodes.append(QtValue.tag("QtCache", 2)).append(QtValue.int(self.limit.to_i64_wrap())).append(QtValue.list_start)
+					var $out = nodes.append(Tag("QtCache", 2)).append(Int(self.limit.to_i64_wrap())).append(ListStart)
 					for entries in self.slots {
 						for slot in entries {
 							match slot {
@@ -1183,10 +1183,10 @@ QtCache(key, row) := {
 							}
 						}
 					}
-					Ok($out.append(QtValue.end))
+					Ok($out.append(End))
 				}
 				_ => {
-					var $out = nodes.append(QtValue.list_start)
+					var $out = nodes.append(ListStart)
 					for entries in self.slots {
 						for slot in entries {
 							match slot {
@@ -1197,7 +1197,7 @@ QtCache(key, row) := {
 							}
 						}
 					}
-					Ok($out.append(QtValue.end))
+					Ok($out.append(End))
 				}
 			}
 	}
@@ -1220,8 +1220,8 @@ QtCache(key, row) := {
 		|cursor| {
 			head =
 				match (QtValue.current(cursor), QtValue.take_int(QtValue.advance(cursor))) {
-					(Ok(tag), Ok(number)) if tag.kind == QtValue.kind_tag and tag.text == "QtCache" and tag.int == 2 =>
-						match QtValue.expect_kind(number.rest, QtValue.kind_list) {
+					(Ok(Tag(name, 2)), Ok(number)) if name == "QtCache" =>
+						match QtValue.expect_list(number.rest) {
 							Ok(first) => Ok({ limit: number.value.to_u64_wrap(), first })
 							Err(InvalidQtValue) => Err(InvalidQtValue)
 						}
@@ -1231,7 +1231,7 @@ QtCache(key, row) := {
 				Ok({ limit, first }) => {
 					var $at = first
 					var $pairs = []
-					while QtValue.kind_at($at.nodes, $at.pos) != QtValue.kind_end {
+					while QtValue.node_at($at.nodes, $at.pos) != End {
 						if $at.pos >= $at.nodes.len() {
 							return Err(InvalidQtValue)
 						}

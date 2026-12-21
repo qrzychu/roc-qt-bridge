@@ -74,7 +74,7 @@
    it as text (by default it logs `bad message <text>`), and the state stays.
 4. Roc re-projects the props and diffs them against the old props
    (`QtValue.changed_fields`). It returns the new app box, only the changed
-   fields as `Field(index)` + value, and the signals as tags. Of a list it
+   fields as `PropAt(index)` + value, and the signals as tags. Of a list it
    returns only the rows that changed, as splices: "from row 7 on, 1 row goes
    and these 2 come". Of a kind (`create_many`) it returns only the object
    that changed, was created or was removed.
@@ -115,12 +115,12 @@ it, so step 4 compares two nodes for the list. Only when they differ are the pro
 more, in a format that carries the old version and stamp. The list then writes its changes
 since that version, in the form the host takes:
 
-    Field(index), Splice(row), Int(1), List, the row, End      a row was set
-    Field(index), Splice(row), Int(0), List, the row, End      a row was inserted
-    Field(index), Splice(row), Int(1), List, End               a row was removed
-    Field(index), Move(row), Int(the row it becomes)           a row was moved
+    PropAt(index), Splice(row), Int(1), ListStart, the row, End      a row was set
+    PropAt(index), Splice(row), Int(0), ListStart, the row, End      a row was inserted
+    PropAt(index), Splice(row), Int(1), ListStart, End               a row was removed
+    PropAt(index), Move(row), Int(the row it becomes)                a row was moved
 
-`Move` is the one new node kind for the host, which answers it with `beginMoveRows`. A row
+`Move` is the one new node for the host, which answers it with `beginMoveRows`. A row
 is sent as it is now, also for a change made before the last one. The list sends all its rows
 instead, as a plain list, when the host's version is not among the versions it remembers: after
 more changes than its threshold (64 unless set), after `replace`, or when the stamp says the
@@ -238,9 +238,10 @@ either; it works the view out from all rows.
   `restore`.
 - Hosted functions own their arguments. `Host.post!` keeps the message list
   as is and hands it back to Roc later.
-- The host reads Roc strings and node lists in place. It copies only into Qt
-  values, into the bytes a list model keeps of each row, and into `OwnedNode`
-  snapshots across a reload.
+- The host reads Roc strings, node lists and the lists of `Bytes` and `Words` nodes
+  in place. It copies only into Qt values, into the bytes a list model keeps of each
+  row, and into `OwnedNode` snapshots across a reload (`qtvalue::copy` and `toRoc`,
+  which own the strings and lists they copy).
 
 ## Regenerating the ABI
 
@@ -249,9 +250,36 @@ either; it works the view out from all rows.
 boundary: the provides in `platform/main.roc`, `Entity`, `QtValue.Node`, or a
 hosted function's signature.
 
-The command also patches `RocDec`, because cl.exe has no `__int128`. CGlue
-names anonymous records by hash and adds stable aliases
-(`InvokeForHostArg2` = the node record). The host uses only the aliases.
+The command also patches `RocDec`, because cl.exe has no `__int128`, and renames the
+payload member CGlue calls `bool` (of `Bool(Bool)`), which C++ can't have. CGlue names
+anonymous records by hash and tag unions by their tags, and adds stable aliases
+(`InvokeForHostArg2` = the node union). The host uses only the aliases, and reads a node
+through `qtvalue::kind`, `number`, `text` and `list` (`host/src/QtValue.h`).
+
+### The node union
+
+`QtValue.Node` is a tag union with a variant for each kind of node, and only the payload
+it needs: `Int(I64)`, `Str(Str)`, `Tag(Str, U64)` (the name and the number of payloads
+that follow), `Object(Str, I64)`, `Bytes(List(U8))` and so on (the table is at the top
+of `platform/QtValue.roc`). In C it is 40 bytes: a 32-byte payload, the largest being a
+`Str` with a number, and the tag. Floats are their F64 bits, so that props compare with
+`==`.
+
+Adding a variant:
+
+1. Add it to `Node` in `platform/QtValue.roc`, and wherever Roc reads nodes of that
+   kind: an encoder and a parser (a nominal type of its own, as `QtDateTime`), `render`,
+   and `skip_value` if it isn't one value.
+2. `roc-qt glue`. The tag values are the tags in alphabetical order, and CGlue's names
+   for them start with all the tags: change `QTVALUE_NODE_TAG` in `host/src/QtValue.h`
+   to the new prefix, and add the kind to `qtvalue::Kind`.
+3. In `QtValue.h` and `QtValue.cpp`: `number`, `text` or `list` for its payload, `make`
+   (or `makeList`), `read` (its Qt value), `Builder::value` if QML sends it, `copy` and
+   `toRoc` (hot reload) and `release` if its payload is refcounted, and the `Packer` if it
+   can be in a list's rows. `RocObject::typeOf` and `RowType::fieldsAt` say which Qt type a
+   prop or a role of it is (`QVariant` unless told).
+4. `roc-qt host`, and a test: a Roc `expect` for the codec, a UI test for what QML sees
+   (`examples/raw-values`).
 
 ## Hot reload
 

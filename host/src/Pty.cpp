@@ -410,7 +410,7 @@ public:
         if (!session)
             return;
         size_t pos = 1;
-        const QString what = roc::strToQString(input[0].text);
+        const QString what = roc::strToQString(qtvalue::text(input[0]));
         if (what == "Write")
             session->write(qtvalue::read(input, pos).toString().toUtf8());
         else if (what == "Resize")

@@ -263,11 +263,11 @@ QtObject(state, props, msg, signal, err, left) := {
 				now = QtValue.encode(wrap([], QtCache.View.info(done.seen)))
 				new_layout = QtValue.layout(now)
 				others = QtValue.changes_between(first, about, layout, now, new_layout)
-				field = QtValue.node(QtValue.kind_field, "", (first + Part.list_field(now, new_layout)).to_i64_wrap())
+				field = PropAt(first + Part.list_field(now, new_layout))
 				changes =
 					match done.step {
 						Ops(ops) => Part.op_nodes(ops, field, others)
-						Whole => QtCache.View.shown_rows(view, done.seen).fold(others.append(field).append(QtValue.list_start), |nodes, row| QtValue.encode_into(nodes, row)).append(QtValue.end)
+						Whole => QtCache.View.shown_rows(view, done.seen).fold(others.append(field).append(ListStart), |nodes, row| QtValue.encode_into(nodes, row)).append(End)
 					}
 				{ part: Part.viewing(make, wrap, done.seen, now, new_layout), changes }
 			},
@@ -275,7 +275,7 @@ QtObject(state, props, msg, signal, err, left) := {
 
 		## Which of the fields is the list of rows: the first list.
 		list_field : List(QtValue.Node), QtValue.Layout -> U64
-		list_field = |nodes, layout| layout.find_first_index(|value| QtValue.kind_at(nodes, value.start) == QtValue.kind_list) ?? 0
+		list_field = |nodes, layout| layout.find_first_index(|value| QtValue.is_list_start(QtValue.node_at(nodes, value.start))) ?? 0
 
 		## The changes to the rows of a view's page as the host takes them, like
 		## those of a `QtList` (`QtList.changes_since`).
@@ -286,10 +286,10 @@ QtObject(state, props, msg, signal, err, left) := {
 			for op in ops {
 				$out =
 					match op {
-						Set(at, row) => QtValue.encode_into($out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(1)).append(QtValue.list_start), row).append(QtValue.end)
-						Insert(at, row) => QtValue.encode_into($out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(0)).append(QtValue.list_start), row).append(QtValue.end)
-						Remove(at) => $out.append(field).append(QtValue.node(QtValue.kind_splice, "", at.to_i64_wrap())).append(QtValue.int(1)).append(QtValue.list_start).append(QtValue.end)
-						Move(from, to) => $out.append(field).append(QtValue.node(QtValue.kind_move, "", from.to_i64_wrap())).append(QtValue.int(to.to_i64_wrap()))
+						Set(at, row) => QtValue.encode_into($out.append(field).append(Splice(at)).append(Int(1)).append(ListStart), row).append(End)
+						Insert(at, row) => QtValue.encode_into($out.append(field).append(Splice(at)).append(Int(0)).append(ListStart), row).append(End)
+						Remove(at) => $out.append(field).append(Splice(at)).append(Int(1)).append(ListStart).append(End)
+						Move(from, to) => $out.append(field).append(Move(from)).append(Int(to.to_i64_wrap()))
 					}
 			}
 			$out
@@ -302,7 +302,7 @@ QtObject(state, props, msg, signal, err, left) := {
 
 		## All parts as one record.
 		merge : List(Part(state)), state -> List(QtValue.Node)
-		merge = |parts, state| parts.fold([QtValue.record_start], |nodes, part| nodes.concat((part.nodes)(state).drop_first(1).drop_last(1))).append(QtValue.end)
+		merge = |parts, state| parts.fold([RecordStart], |nodes, part| nodes.concat((part.nodes)(state).drop_first(1).drop_last(1))).append(End)
 
 		## The parts for a new state, and the changed props with their indexes.
 		advance : List(Part(state)), state -> { parts : List(Part(state)), changes : List(QtValue.Node) }
@@ -558,24 +558,28 @@ QtObject(state, props, msg, signal, err, left) := {
 		## What the host gets: the objects listened to, as `Object` nodes in a list.
 		watched : List(Listening(state)) -> List(QtValue.Node)
 		watched = |all|
-			all.fold([QtValue.list_start], |nodes, one| one.entries.fold(nodes, |so_far, entry| so_far.append(QtValue.node(QtValue.kind_object, entry.object, entry.id)))).append(QtValue.end)
+			all.fold([ListStart], |nodes, one| one.entries.fold(nodes, |so_far, entry| so_far.append(Object(entry.object, entry.id)))).append(End)
 
 		## The object at `object` and `path` heard `message`: `~heard`, the
 		## `Object` node of the object that sent it, and the value: `Changed`,
 		## `~gone` or one of its signals. Its messages are queued for it.
 		hear! : List(Listening(state)), Str, List(QtValue.Node), List(QtValue.Node) => List(Listening(state))
 		hear! = |all, object, path, message| {
-			from = message.get(1) ?? QtValue.null
+			from =
+				match message.get(1) {
+					Ok(Object(name, id)) => { object: name, id }
+					_ => { object: "", id: 0 }
+				}
 			value = message.drop_first(2)
-			head = value.first() ?? QtValue.null
-			gone = head.kind == QtValue.kind_tag and head.text == "~gone"
-			value_kind = if head.kind == QtValue.kind_tag and head.text == "Changed" { Keyed } else { Signals }
+			head = value.first() ?? Null
+			gone = QtValue.tag_name_of(head) == "~gone"
+			value_kind = if QtValue.tag_name_of(head) == "Changed" { Keyed } else { Signals }
 			post! = |nodes| if !nodes.is_empty() { Host.post!(object, path.concat(nodes)) }
 			var $all = []
 			for one in all {
 				var $entries = []
 				for entry in one.entries {
-					if entry.object != from.text or entry.id != from.int {
+					if entry.object != from.object or entry.id != from.id {
 						$entries = $entries.append(entry)
 					} else if gone {
 						post!(entry.gone)
@@ -599,15 +603,15 @@ QtObject(state, props, msg, signal, err, left) := {
 	## The signal `Changed` with the props, as a subscriber parses it.
 	changed_of : props -> List(QtValue.Node)
 		where [props.QtValue.Encodable([])]
-	changed_of = |props| [QtValue.tag("Changed", 1)].concat(QtValue.encode(props))
+	changed_of = |props| [Tag("Changed", 1)].concat(QtValue.encode(props))
 
 	## A message from the host, not a slot: `~changed` asks for the object's
 	## `Changed`, `~heard` brings what it listens to. No slot can have the name.
 	host_message : List(QtValue.Node) -> [Ask, Heard, Slot]
 	host_message = |message|
 		match message.first() {
-			Ok(head) if head.kind == QtValue.kind_tag and head.text == "~changed" => Ask
-			Ok(head) if head.kind == QtValue.kind_tag and head.text == "~heard" => Heard
+			Ok(head) if QtValue.tag_name_of(head) == "~changed" => Ask
+			Ok(head) if QtValue.tag_name_of(head) == "~heard" => Heard
 			_ => Slot
 		}
 
@@ -823,8 +827,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	object_or_none : List(QtValue.Node) -> Try(List(QtValue.Node), [InvalidQtValue])
 	object_or_none = |value|
 		match value {
-			[only] if only.kind == QtValue.kind_object => Ok([QtValue.tag("Some", 1), only])
-			[only] if only.kind == QtValue.kind_null => Ok([QtValue.tag("None", 0)])
+			[Object(name, id)] => Ok([Tag("Some", 1), Object(name, id)])
+			[Null] => Ok([Tag("None", 0)])
 			_ => Err(InvalidQtValue)
 		}
 
@@ -1120,7 +1124,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		snapshot: |{}| QtValue.encode_state(QtValue.Format.Snapshot, state),
 		restore: |nodes| QtObject.from_snapshot(builder, nodes),
 		start!: |_| QtObject.registered(builder, state, parts, listened),
-		listens: |{}| if listened.is_empty() { [] } else { [QtValue.list_start, QtValue.int(-1)].concat(Listening.watched(listened)).append(QtValue.end) },
+		listens: |{}| if listened.is_empty() { [] } else { [ListStart, Int(-1)].concat(Listening.watched(listened)).append(End) },
 		invoke!: |message, told|
 			match QtObject.host_message(message) {
 				Ask => { registration: QtObject.registered(builder, state, parts, listened), changes: [], signals: [], changed: QtObject.changed_of((builder.public)(state)), listens: [], unhandled: [] }
@@ -1137,7 +1141,7 @@ QtObject(state, props, msg, signal, err, left) := {
 						changes: next.changes,
 						signals: result.signals,
 						changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
-						listens: if heard.changed { [QtValue.int(-1)].concat(Listening.watched(heard.listening)) } else { [] },
+						listens: if heard.changed { [Int(-1)].concat(Listening.watched(heard.listening)) } else { [] },
 						unhandled: result.unhandled,
 					}
 				}
@@ -1180,7 +1184,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	written_prop : List(QtValue.Node) -> Try(Str, [NotAWrite])
 	written_prop = |message|
 		match message.first() {
-			Ok(head) if head.kind == QtValue.kind_tag and head.int == 1 and head.text.starts_with("=") => Ok(head.text.drop_prefix("="))
+			Ok(Tag(name, 1)) if name.starts_with("=") => Ok(name.drop_prefix("="))
 			_ => Err(NotAWrite)
 		}
 
@@ -1247,19 +1251,22 @@ QtObject(state, props, msg, signal, err, left) := {
 				[]
 			} else {
 				members.fold(
-					[QtValue.list_start],
+					[ListStart],
 					|nodes, member|
 						match member.live {
-							Live(live) => nodes.append(QtValue.int(member.id.to_i64_wrap())).concat(Listening.watched(live.listening))
+							Live(live) => nodes.append(Int(member.id.to_i64_wrap())).concat(Listening.watched(live.listening))
 							Away => nodes
 						},
-				).append(QtValue.end)
+				).append(End)
 			},
 		invoke!: |message, told| {
-			head = message.first() ?? QtValue.null
-			made_by = message.get(1) ?? QtValue.null
-			id = made_by.int.to_u64_wrap()
-			about = |what| [QtValue.tag(what, 0), QtValue.int(id.to_i64_wrap())]
+			head = QtValue.tag_name_of(message.first() ?? Null)
+			{ id, maker } =
+				match message.get(1) ?? Null {
+					Member(number, by) => { id: number, maker: by }
+					n => { id: QtValue.int_of(n).to_u64_wrap(), maker: "" }
+				}
+			about = |what| [Tag(what, 0), Int(id.to_i64_wrap())]
 			body = message.drop_first(2)
 
 			# Made where it is needed, not up here: it would hold `members`, and the
@@ -1267,7 +1274,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], changed: [], listens: [], unhandled: [] }
 			match members.find_first_index(|member| member.id == id) {
 				Ok(row) =>
-					if head.text == "At" and QtObject.host_message(body) != Slot {
+					if head == "At" and QtObject.host_message(body) != Slot {
 						match members.get(row) {
 							Ok({ live: Live(live), by, .. }) =>
 								if QtObject.host_message(body) == Ask {
@@ -1278,7 +1285,7 @@ QtObject(state, props, msg, signal, err, left) := {
 								}
 							_ => same(members)
 						}
-					} else if head.text == "At" {
+					} else if head == "At" {
 						match members.replace(row, { id, by: "", live: Away }) {
 							Ok({ list, prev }) =>
 								match prev.live {
@@ -1290,9 +1297,9 @@ QtObject(state, props, msg, signal, err, left) := {
 										{
 											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, by: prev.by, live: Live({ state: result.state, parts: next.parts, listening: heard.listening }) })),
 											changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
-											signals: [QtValue.int(id.to_i64_wrap())].concat(result.signals),
+											signals: [Int(id.to_i64_wrap())].concat(result.signals),
 											changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
-											listens: if heard.changed { [QtValue.int(id.to_i64_wrap())].concat(Listening.watched(heard.listening)) } else { [] },
+											listens: if heard.changed { [Int(id.to_i64_wrap())].concat(Listening.watched(heard.listening)) } else { [] },
 											unhandled: result.unhandled,
 										}
 									}
@@ -1300,20 +1307,20 @@ QtObject(state, props, msg, signal, err, left) := {
 								}
 							Err(OutOfBounds) => same(members)
 						}
-					} else if head.text == "Remove" {
+					} else if head == "Remove" {
 						{ registration: QtObject.registered_many(builder, members.drop_at(row)), changes: about("Removed"), signals: [], changed: [], listens: [], unhandled: [] }
 					} else {
 						same(members)
 					}
 				Err(_) =>
-					if head.text == "Create" {
+					if head == "Create" {
 						parsed : Try(state, [InvalidQtValue])
 						parsed = QtValue.parse(body)
 						match parsed {
 							Ok(state) => {
 								first = QtObject.alive(builder, id, state)
 								changes = about("Created").concat(Part.merge(first.parts, state))
-								{ registration: QtObject.registered_many(builder, members.append({ id, by: made_by.text, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [QtValue.int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [] }
+								{ registration: QtObject.registered_many(builder, members.append({ id, by: maker, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [Int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [] }
 							}
 							Err(_) => same(members)
 						}
@@ -1331,34 +1338,34 @@ QtObject(state, props, msg, signal, err, left) := {
 			Err(OutOfBounds) => members.append(member)
 		}
 
-	## `with_makers`: the id of each has the address of its maker as its text,
+	## `with_makers`: each id is a `Member` node with the address of its maker,
 	## as in a snapshot.
 	by_id : List(Member(state)), Bool, (Live(state) -> List(QtValue.Node)) -> List(QtValue.Node)
 	by_id = |members, with_makers, encode|
 		members.fold(
-			[QtValue.list_start],
+			[ListStart],
 			|nodes, member|
 				match member.live {
-					Live(live) => nodes.append(QtValue.node(QtValue.kind_int, if with_makers { member.by } else { "" }, member.id.to_i64_wrap())).concat(encode(live))
+					Live(live) => nodes.append(if with_makers { Member(member.id, member.by) } else { Int(member.id.to_i64_wrap()) }).concat(encode(live))
 					Away => nodes
 				},
-		).append(QtValue.end)
+		).append(End)
 
 	## The states in a group's snapshot, from `pos` on.
 	parse_members : List(QtValue.Node), U64, List({ id : U64, by : Str, state : state }) -> Try(List({ id : U64, by : Str, state : state }), [InvalidQtValue])
 		where [state.QtValue.Parseable]
 	parse_members = |nodes, pos, members| {
-		n = nodes.get(pos) ?? QtValue.null
-		if n.kind == QtValue.kind_end {
-			Ok(members)
-		} else if n.kind == QtValue.kind_int {
-			after = QtValue.skip_value(nodes, pos + 1)
-			parsed : Try(state, [InvalidQtValue])
-			parsed = QtValue.parse(nodes.sublist({ start: pos + 1, len: after - pos - 1 }))
-			QtObject.parse_members(nodes, after, members.append({ id: n.int.to_u64_wrap(), by: n.text, state: parsed? }))
-		} else {
-			Err(InvalidQtValue)
-		}
+		member =
+			match nodes.get(pos) ?? Null {
+				End => return Ok(members)
+				Member(id, by) => { id, by }
+				Int(id) => { id: id.to_u64_wrap(), by: "" }
+				_ => return Err(InvalidQtValue)
+			}
+		after = QtValue.skip_value(nodes, pos + 1)
+		parsed : Try(state, [InvalidQtValue])
+		parsed = QtValue.parse(nodes.sublist({ start: pos + 1, len: after - pos - 1 }))
+		QtObject.parse_members(nodes, after, members.append({ id: member.id, by: member.by, state: parsed? }))
 	}
 }
 
@@ -1383,9 +1390,9 @@ expect QtValue.render(QtObject.Part.merge(test_parts(test_start), test_start)) =
 expect test_changes({ ..test_start, unit: "g" }).is_empty()
 
 # Only the changed part, and its fields count on from the part before.
-expect test_changes({ ..test_start, draft: "a" }) == [QtValue.node(QtValue.kind_field, "", 0)].concat(QtValue.encode("a"))
+expect test_changes({ ..test_start, draft: "a" }) == [PropAt(0)].concat(QtValue.encode("a"))
 
-expect test_changes({ ..test_start, items: [1, 3] }) == [QtValue.node(QtValue.kind_field, "", 2)].concat(QtValue.encode("4 kg"))
+expect test_changes({ ..test_start, items: [1, 3] }) == [PropAt(2)].concat(QtValue.encode("4 kg"))
 
 # The new result is what the next change is compared with.
 expect {
@@ -1426,7 +1433,7 @@ expect {
 	counted = |todos| { items: todos, count: todos.len() }
 	part = QtObject.Part.rows(titles_of, counted, { todos: ["a", "b"] })
 	(part.next)({ todos: ["a", "b", "c"] }, 0).changes
-	== [QtValue.node(QtValue.kind_field, "", 0), QtValue.int(3), QtValue.node(QtValue.kind_field, "", 1)].concat(QtValue.encode(["a", "b", "c"]))
+	== [PropAt(0), Int(3), PropAt(1)].concat(QtValue.encode(["a", "b", "c"]))
 }
 
 # A `QtList` in the props: the part keeps its version, not its rows, and the
@@ -1441,23 +1448,23 @@ expect QtValue.render((test_listed(test_model).nodes)(test_model)) == "{\"draft\
 expect (test_listed(test_model).next)({ ..test_model, draft: "" }, 0).changes.is_empty()
 
 # Typing next to a long list costs nothing for the list.
-expect (test_listed(test_model).next)({ ..test_model, draft: "x" }, 0).changes == [QtValue.node(QtValue.kind_field, "", 0), QtValue.str("x")]
+expect (test_listed(test_model).next)({ ..test_model, draft: "x" }, 0).changes == [PropAt(0), Str("x")]
 
 expect {
 	next = (test_listed(test_model).next)({ draft: "x", names: (test_model.names.move(2, 0) ?? test_model.names).set(1, "A") ?? test_model.names }, 3)
 	next.changes
 	== [
-		QtValue.node(QtValue.kind_field, "", 3),
-		QtValue.str("x"),
-		QtValue.node(QtValue.kind_field, "", 4),
-		QtValue.node(QtValue.kind_move, "", 2),
-		QtValue.int(0),
-		QtValue.node(QtValue.kind_field, "", 4),
-		QtValue.node(QtValue.kind_splice, "", 1),
-		QtValue.int(1),
-		QtValue.list_start,
-		QtValue.str("A"),
-		QtValue.end,
+		PropAt(3),
+		Str("x"),
+		PropAt(4),
+		Move(2),
+		Int(0),
+		PropAt(4),
+		Splice(1),
+		Int(1),
+		ListStart,
+		Str("A"),
+		End,
 	]
 }
 
@@ -1516,7 +1523,7 @@ expect (test_viewed(test_book).next)(test_book, 3).changes.is_empty()
 # A row of the page that changes where it is: that row.
 expect
 	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.update(4, |c| { ..c, age: 51 }) }, 3).changes
-	== [QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 1), QtValue.int(1)]
+	== [PropAt(5), Splice(1), Int(1)]
 		.concat(QtValue.encode([{ name: "Bo", age: 51.U64 }]))
 
 # A row that is not on the page: nothing.
@@ -1525,23 +1532,23 @@ expect (test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts
 # A row that goes: the next one comes in, and the count is another one.
 expect
 	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.remove(2) }, 3).changes
-	== [QtValue.node(QtValue.kind_field, "", 4), QtValue.int(3), QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 0), QtValue.int(1), QtValue.list_start, QtValue.end, QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 1), QtValue.int(0)]
+	== [PropAt(4), Int(3), PropAt(5), Splice(0), Int(1), ListStart, End, PropAt(5), Splice(1), Int(0)]
 		.concat(QtValue.encode([{ name: "Cy", age: 20.U64 }]))
 
 # A row that moves within the page: a move, and the row as it is now.
 expect
 	(test_viewed(test_book).next)({ ..test_book, contacts: test_book.contacts.update(4, |c| { ..c, name: "Aaron" }) }, 3).changes
-	== [QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_move, "", 1), QtValue.int(0), QtValue.node(QtValue.kind_field, "", 5), QtValue.node(QtValue.kind_splice, "", 0), QtValue.int(1)]
+	== [PropAt(5), Move(1), Int(0), PropAt(5), Splice(0), Int(1)]
 		.concat(QtValue.encode([{ name: "Aaron", age: 50.U64 }]))
 
 # Another page, or another text to search for: the whole page.
 expect
 	(test_viewed(test_book).next)({ ..test_book, page: 1 }, 3).changes
-	== [QtValue.node(QtValue.kind_field, "", 5)].concat(QtValue.encode([{ name: "Cy", age: 20.U64 }, { name: "Dora", age: 40.U64 }]))
+	== [PropAt(5)].concat(QtValue.encode([{ name: "Cy", age: 20.U64 }, { name: "Dora", age: 40.U64 }]))
 
 expect
 	(test_viewed(test_book).next)({ ..test_book, search: "o" }, 3).changes
-	== [QtValue.node(QtValue.kind_field, "", 3), QtValue.int(1), QtValue.node(QtValue.kind_field, "", 4), QtValue.int(2), QtValue.node(QtValue.kind_field, "", 5)].concat(QtValue.encode([{ name: "Bo", age: 50.U64 }, { name: "Dora", age: 40.U64 }]))
+	== [PropAt(3), Int(1), PropAt(4), Int(2), PropAt(5)].concat(QtValue.encode([{ name: "Bo", age: 50.U64 }, { name: "Dora", age: 40.U64 }]))
 
 # What the part has seen is what the next call starts from.
 expect {
@@ -1554,7 +1561,7 @@ expect {
 expect {
 	parts = [QtObject.Part.public(|model| { search: model.search, page: model.page }, test_book), test_viewed(test_book)]
 	next = QtObject.Part.advance(parts, { ..test_book, search: "o", page: 1 })
-	next.changes.first() == Ok(QtValue.node(QtValue.kind_field, "", 0)) and next.changes.len() == 23 and next.parts.len() == 2 and QtObject.Part.advance(next.parts, { ..test_book, search: "o", page: 1 }).changes.is_empty()
+	next.changes.first() == Ok(PropAt(0)) and next.changes.len() == 23 and next.parts.len() == 2 and QtObject.Part.advance(next.parts, { ..test_book, search: "o", page: 1 }).changes.is_empty()
 }
 
 # `address.on`: what the listener hears of a `Changed` is the key, encoded, and
@@ -1587,8 +1594,8 @@ expect {
 # A list made again keeps the last keys of the entries that were there before.
 expect {
 	entry = |object, last| { object, id: 5, kind: Keyed, gone: [], last, hear: |_| { key: [], message: |{}| [] } }
-	carried = QtObject.Listening.carry([entry("A", [QtValue.int(1)]), entry("B", [QtValue.int(2)])], [entry("B", []), entry("C", [])])
-	carried.map(|e| e.last) == [[QtValue.int(2)], []]
+	carried = QtObject.Listening.carry([entry("A", [Int(1)]), entry("B", [Int(2)])], [entry("B", []), entry("C", [])])
+	carried.map(|e| e.last) == [[Int(2)], []]
 }
 
 # `with_setters_for`: a write from QML into one field of the record.
@@ -1610,7 +1617,7 @@ test_setters = |{}| {
 # The new state, or the text of the bad message.
 test_write : Str, List(QtValue.Node) -> Try(TestSettings, Str)
 test_write = |prop, value| {
-	message = [QtValue.tag("=${prop}", 1)].concat(value)
+	message = [Tag("=${prop}", 1)].concat(value)
 	prop_name = QtObject.written_prop(message) ?? "?"
 	ran : QtObject.Ran(TestDevice, [NoSignals], [])
 	ran = QtObject.write(test_setters({}).setters, test_device, prop_name, value, message)
@@ -1622,40 +1629,40 @@ test_write = |prop, value| {
 
 expect QtValue.render(QtObject.Part.merge(test_setters({}).parts_of(test_device), test_device)) == "{\"open\":false,\"baud\":9600,\"dtr\":false,\"level\":0.5,\"log\":[\"a\"],\"name\":\"COM1\",\"parity\":\"NoParity\",\"serial\":{\"port\":\"COM1\",\"speed\":1},\"stops\":1}"
 
-expect test_write("baud", [QtValue.int(115200)]).map_ok(|s| s.baud) == Ok(115200)
+expect test_write("baud", [Int(115200)]).map_ok(|s| s.baud) == Ok(115200)
 
-expect test_write("parity", [QtValue.str("Even")]).map_ok(|s| s.parity) == Ok(Even)
+expect test_write("parity", [Str("Even")]).map_ok(|s| s.parity) == Ok(Even)
 
-expect test_write("stops", [QtValue.int(2)]).map_ok(|s| s.stops) == Ok(2)
+expect test_write("stops", [Int(2)]).map_ok(|s| s.stops) == Ok(2)
 
-expect test_write("name", [QtValue.str("COM2")]).map_ok(|s| s.name) == Ok("COM2")
+expect test_write("name", [Str("COM2")]).map_ok(|s| s.name) == Ok("COM2")
 
 # QML sends a whole number as an Int.
-expect test_write("level", [QtValue.int(1)]).map_ok(|s| s.level) == Ok(1.0)
+expect test_write("level", [Int(1)]).map_ok(|s| s.level) == Ok(1.0)
 
 expect test_write("level", [QtValue.float(0.25)]).map_ok(|s| s.level) == Ok(0.25)
 
-expect test_write("dtr", [QtValue.bool(Bool.True)]).map_ok(|s| (s.dtr, s.baud)) == Ok((Bool.True, 9600))
+expect test_write("dtr", [Bool(Bool.True)]).map_ok(|s| (s.dtr, s.baud)) == Ok((Bool.True, 9600))
 
 # A record as a whole, its fields in any order.
-expect test_write("serial", [QtValue.record_start, QtValue.field("speed"), QtValue.int(2), QtValue.field("port"), QtValue.str("COM3"), QtValue.end]).map_ok(|s| s.serial) == Ok({ port: "COM3", speed: 2 })
+expect test_write("serial", [RecordStart, Field("speed"), Int(2), Field("port"), Str("COM3"), End]).map_ok(|s| s.serial) == Ok({ port: "COM3", speed: 2 })
 
 # The wrong type, a number too big, a record without a field, a prop no setter has.
-expect test_write("baud", [QtValue.str("fast")]) == Err("{\"=baud\":\"fast\"}")
+expect test_write("baud", [Str("fast")]) == Err("{\"=baud\":\"fast\"}")
 
-expect test_write("stops", [QtValue.int(300)]).is_err()
+expect test_write("stops", [Int(300)]).is_err()
 
-expect test_write("parity", [QtValue.str("Mark")]).is_err()
+expect test_write("parity", [Str("Mark")]).is_err()
 
-expect test_write("serial", [QtValue.record_start, QtValue.field("port"), QtValue.str("COM3"), QtValue.end]).is_err()
+expect test_write("serial", [RecordStart, Field("port"), Str("COM3"), End]).is_err()
 
-expect test_write("open", [QtValue.bool(Bool.True)]).is_err()
+expect test_write("open", [Bool(Bool.True)]).is_err()
 
 # Several setters: each takes its own props.
 expect {
 	builder = test_setters({}).with_setters_for(|model| { open: model.open }, |model, { open }| { ..model, open })
 	ran : QtObject.Ran(TestDevice, [NoSignals], [])
-	ran = QtObject.write(builder.setters, test_device, "open", [QtValue.bool(Bool.True)], [])
+	ran = QtObject.write(builder.setters, test_device, "open", [Bool(Bool.True)], [])
 	match ran {
 		Done(state, _) => state.open
 		_ => Bool.False
@@ -1666,7 +1673,7 @@ expect {
 expect {
 	builder = QtObject.named("Todo", "/todo").with_setters_for(|todo| todo, |_, todo| todo)
 	ran : QtObject.Ran({ title : Str, done : Bool }, [NoSignals], [])
-	ran = QtObject.write(builder.setters, { title: "a", done: Bool.False }, "done", [QtValue.bool(Bool.True)], [])
+	ran = QtObject.write(builder.setters, { title: "a", done: Bool.False }, "done", [Bool(Bool.True)], [])
 	match ran {
 		Done(todo, _) => todo == { title: "a", done: Bool.True } and QtValue.render(QtObject.Part.merge(builder.parts_of(todo), todo)) == "{\"done\":true,\"title\":\"a\"}"
 		_ => Bool.False
@@ -1741,9 +1748,9 @@ expect {
 	chosen : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
 	chosen = QtObject.write(builder.setters, { selected: None }, "selected", QtValue.encode(book), [])
 	cleared : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
-	cleared = QtObject.write(builder.setters, { selected: Some(book) }, "selected", [QtValue.null], [])
+	cleared = QtObject.write(builder.setters, { selected: Some(book) }, "selected", [Null], [])
 	wrong : QtObject.Ran({ selected : [None, Some(Slots.Address([Toggle], _))] }, [NoSignals], [])
-	wrong = QtObject.write(builder.setters, { selected: None }, "selected", [QtValue.int(3)], [])
+	wrong = QtObject.write(builder.setters, { selected: None }, "selected", [Int(3)], [])
 	match (chosen, cleared, wrong) {
 		(Done(a, _), Done(b, _), Bad(c, _)) => a.selected == Some(book) and b.selected == None and c.selected == None
 		_ => Bool.False

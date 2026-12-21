@@ -7,13 +7,13 @@ Clipboard := [].{
 	read! : {} => Str
 	read! = |{}| {
 		parsed : Try(Str, [InvalidQtValue])
-		parsed = QtValue.parse(Service.call!("clipboard", [QtValue.str("read")]))
+		parsed = QtValue.parse(Service.call!("clipboard", [Str("read")]))
 		parsed ?? ""
 	}
 
 	write! : Str => {}
 	write! = |text| {
-		_ = Service.call!("clipboard", [QtValue.tag("write", 1), QtValue.str(text)])
+		_ = Service.call!("clipboard", [Tag("write", 1), Str(text)])
 		{}
 	}
 
@@ -42,7 +42,7 @@ Clipboard := [].{
 	## each time.
 	watch_all! : Slots.Address([Copied({ id : U64, answer : Clipboard.Copied }), ..others], _), U64 => {}
 	watch_all! = |address, id|
-		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "Copied", id, request: [QtValue.str("all")] })
+		Service.start!({ service: "clipboard", object: address.object, path: address.path, tag: "Copied", id, request: [Str("all")] })
 
 	## Stops either kind.
 	unwatch! : U64 => {}

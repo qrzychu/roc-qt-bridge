@@ -49,8 +49,8 @@ Bridge := [].{
 	## nodes: built by the host from the QML arguments, or queued by `Host.post!`.
 	## Unhandled errors have already gone to the app's `QApp.handle_errors`.
 	##
-	## `changes` holds only the props that changed, as `Field` nodes whose `int`
-	## is the property index, each followed by the new value; the host writes
+	## `changes` holds only the props that changed, as `PropAt` nodes with
+	## the property index, each followed by the new value; the host writes
 	## them into its typed properties and emits their NOTIFY signals. Of a list
 	## only the rows that changed are there, and of a group only the object that
 	## changed. `signals` are the emitted signal values, one after another, in

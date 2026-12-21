@@ -32,18 +32,23 @@ knowing about Qt.
 | Direction | What | Form |
 | --- | --- | --- |
 | Roc → Qt, startup | each object's props | one node list, read in place |
-| Roc → Qt, per call | **only the changed fields** | `Field(index)` + value. Roc diffs the projected props itself (`QtValue.changed_fields`) |
+| Roc → Qt, per call | **only the changed fields** | `PropAt(index)` + value. Roc diffs the projected props itself (`QtValue.changed_fields`) |
 | Roc → Qt, lists | **only the changed rows** | splices: the first row, how many rows go, and the new rows. Roc finds them (`QtValue.splices`), or, for a `QtList` and a view of a `QtCache`, the list writes down its own changes, with moves; `RocListModel` keeps just those rows as bytes and converts them when QML reads them. Views get `dataChanged`/insert/remove/move, not a reset |
 | Roc → Qt, groups | **only the changed object** | its id, and its changed fields as above; or that it was created or removed |
 | Roc → Qt, signals | the slot's signals | tags, emitted as real Qt signals with typed arity |
 | Qt → Roc, per call | the message | `QJSValue` walked **directly** into nodes: no `QVariant` detour, no JSON |
 
 There is no JSON or other text format on any path; `QtValue.render` exists
-only for tests and logs. Nodes are a flat pre-order list of
-`{ kind : U8, int : I64, text : Str }` (floats are stored as their F64 bits),
-and the host reads them from Roc's memory with no copy. Strings stay Roc
+only for tests and logs. Nodes are a flat pre-order list of a tag union,
+`QtValue.Node`: `Int(I64)`, `Str(Str)`, `Tag(Str, U64)`, `Bytes(List(U8))` and so
+on, each with only the payload it needs (floats are stored as their F64 bits),
+40 bytes in C. The host reads them from Roc's memory with no copy. Strings stay Roc
 strings until a Qt value needs them. Small strings are inline, so they don't
-allocate.
+allocate. Raw data is one node however long it is: a `QtBytes` is a `Bytes` node
+and a `QtWords` (ARGB32 pixels, say) a `Words` node, whose list the host can read
+where it is (`qtvalue::rawBytes`). For QML it copies the bytes into a `QByteArray`
+(an `ArrayBuffer`); a view that draws the pixels needn't. A `QtDateTime` is a
+`DateTime` node, a `QDateTime` for Qt and a `Date` in QML.
 
 ## What QML sees is native Qt
 

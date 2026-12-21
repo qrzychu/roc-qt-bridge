@@ -6,120 +6,106 @@
 ## `Json`), so any value whose type derives `encoder_for` / `parser_for` can
 ## cross, without hand-written conversions on either side.
 ##
-## | kind   | value                      | node fields used          |
-## |--------|----------------------------|---------------------------|
-## | Null   | (unused by Roc; from QML)  |                           |
-## | Bool   | `Bool`                     | `int` (0 / 1)             |
-## | Int    | integers                   | `int`                     |
-## | Float  | `F32`, `F64`, `Dec`        | `int` (the F64 bit pattern) |
-## | Str    | `Str`                      | `text`                    |
-## | List   | lists and tuples           | items follow, then `End`  |
-## | Record | records                    | `Field`+value pairs, `End`|
-## | Field  | a record field name        | `text`; in prop changes `int` is the field index |
-## | Tag    | a tag                      | `text` name, `int` payload count; payloads follow |
-## | End    | closes a List or Record    |                           |
-## | Splice | rows of a list prop change | `int`: the first row; see `splices` |
-## | Move   | a row of a list prop moves | `int`: the row; an `Int` follows, the row it becomes |
-## | Log    | a `QtList` in short; never leaves Roc | `int`: its version; an `Int` follows; see `Format` |
+## | node              | value                                                         |
+## |-------------------|---------------------------------------------------------------|
+## | `Null`            | nothing (unused by Roc; from QML)                             |
+## | `Bool(b)`         | `Bool`                                                        |
+## | `Int(i)`          | integers                                                      |
+## | `Float(bits)`     | `F32`, `F64`: the F64 bit pattern                             |
+## | `Dec(bits, text)` | `Dec`: the F64 for QML, the exact text for Roc                |
+## | `Str(s)`          | `Str`                                                         |
+## | `Bytes(bytes)`    | raw bytes; QML gets an `ArrayBuffer`                          |
+## | `Words(words)`    | raw 32-bit words; QML gets their bytes (little-endian) as an `ArrayBuffer` |
+## | `DateTime(ms)`    | a point in time, ms since 1970-01-01 UTC (`QtDateTime`); QML gets a `Date` |
+## | `ListStart`       | lists and tuples: the items follow, then `End`                |
+## | `WholeListStart`  | all rows of a `QtList` that is not a prop: as `ListStart`     |
+## | `RecordStart`     | records: `Field`+value pairs follow, then `End`               |
+## | `Field(name)`     | a record field                                                |
+## | `Prop(name)`      | a field of the outer record: a prop (a `QtList` reads this)   |
+## | `PropAt(index)`   | in prop changes: the prop that changed; its value follows     |
+## | `Tag(name, n)`    | a tag with `n` payloads; they follow                          |
+## | `End`             | closes a list or a record                                     |
+## | `Splice(row)`     | rows of a list prop change: the first row; see `splices`      |
+## | `Move(row)`       | a row of a list prop moves; an `Int` follows, the row it becomes |
+## | `Log(version)`    | a `QtList` in short, never leaves Roc; an `Int` follows, its stamp; see `Format` |
+## | `Object(name, id)`| an address (`Slots.Address`): the object's name or its kind's, and its id, -1 for an object of its own. QML gets the QObject |
+## | `Token(id, block)`| a `Token`: QML gets the id; the host knows the block          |
+## | `Member(id, by)`  | one object of a kind in `Create` and in a snapshot: its id, and the address of the object that made it |
 ##
-## A node is `{ kind : U8, text : Str, int : I64 }`, 40 bytes in C. Floats
-## travel as bits so that encoded values compare with `==`, which is how the
-## platform diffs props before anything reaches the host: see `changed_fields`.
+## In C a node is 40 bytes: a 32-byte payload (the largest is a `Str` and a
+## number) and the tag. Floats travel as bits so that encoded values compare
+## with `==`, which is how the platform diffs props before anything reaches
+## the host: see `changed_fields`. `Bytes` and `Words` compare element by
+## element, at every call: a large value that changes often wants a version
+## node beside it that the diff compares instead, as a `QtList` has (`Log`).
 ##
-## `Counter(Save)` is `[Tag "Counter" 1, Tag "Save" 0]`;
-## `{ count: 1, dirty: true }` is `[Record, Field "count", Int 1, Field "dirty", Bool 1, End]`.
+## `Counter(Save)` is `[Tag("Counter", 1), Tag("Save", 0)]`;
+## `{ count: 1, dirty: true }` is `[RecordStart, Prop("count"), Int(1), Prop("dirty"), Bool(Bool.True), End]`.
 ##
 ## QML has no tags, so the parser also accepts Roc's JSON conventions as tags:
 ## a string is a tag without payload (`"Save"`), a single-field object a tag
 ## with one (`{ Update: "Inc" }`).
 QtValue := [].{
-	Node : { kind : U8, text : Str, int : I64 }
-
-	kind_null : U8
-	kind_null = 0
-
-	kind_bool : U8
-	kind_bool = 1
-
-	kind_int : U8
-	kind_int = 2
-
-	kind_float : U8
-	kind_float = 3
-
-	kind_str : U8
-	kind_str = 4
-
-	kind_list : U8
-	kind_list = 5
-
-	kind_record : U8
-	kind_record = 6
-
-	kind_field : U8
-	kind_field = 7
-
-	kind_tag : U8
-	kind_tag = 8
-
-	kind_end : U8
-	kind_end = 9
-
-	kind_splice : U8
-	kind_splice = 10
-
-	kind_move : U8
-	kind_move = 11
-
-	kind_log : U8
-	kind_log = 12
-
-	## An object (`Slots.Address`): its name, or its kind's, and its id, -1 for
-	## an object of its own. QML gets the QObject.
-	kind_object : U8
-	kind_object = 13
-
-	node : U8, Str, I64 -> Node
-	node = |kind, text, payload| { kind, text, int: payload }
-
-	null : Node
-	null = QtValue.node(QtValue.kind_null, "", 0)
-
-	bool : Bool -> Node
-	bool = |value| QtValue.node(QtValue.kind_bool, "", if value 1 else 0)
-
-	int : I64 -> Node
-	int = |value| QtValue.node(QtValue.kind_int, "", value)
+	Node : [
+		Null,
+		Bool(Bool),
+		Int(I64),
+		Float(U64),
+		Dec(U64, Str),
+		Str(Str),
+		Bytes(List(U8)),
+		Words(List(U32)),
+		DateTime(I64),
+		ListStart,
+		WholeListStart,
+		RecordStart,
+		Field(Str),
+		Prop(Str),
+		PropAt(U64),
+		Tag(Str, U64),
+		End,
+		Splice(U64),
+		Move(U64),
+		Log(U64),
+		Object(Str, I64),
+		Token(U64, Str),
+		Member(U64, Str),
+	]
 
 	float : F64 -> Node
-	float = |value| QtValue.node(QtValue.kind_float, "", F64.to_bits(value).to_i64_wrap())
+	float = |value| Float(F64.to_bits(value))
 
-	## The F64 a Float node carries.
-	float_of : Node -> F64
-	float_of = |n| F64.from_bits(n.int.to_u64_wrap())
+	## The name of a `Field` or a `Prop`.
+	field_name : Node -> Try(Str, [NotAField])
+	field_name = |n|
+		match n {
+			Field(name) => Ok(name)
+			Prop(name) => Ok(name)
+			_ => Err(NotAField)
+		}
 
-	str : Str -> Node
-	str = |value| QtValue.node(QtValue.kind_str, value, 0)
+	is_field : Node -> Bool
+	is_field = |n| QtValue.field_name(n).is_ok()
 
-	list_start : Node
-	list_start = QtValue.node(QtValue.kind_list, "", 0)
+	## The node at `pos`; `Null` past the end.
+	node_at : List(Node), U64 -> Node
+	node_at = |nodes, pos| nodes.get(pos) ?? Null
 
-	## The start of all rows of a `QtList` that is not a prop itself. The host
-	## takes it as any list, and warns once that the rows are sent whole.
-	list_start_whole : Node
-	list_start_whole = QtValue.node(QtValue.kind_list, "", 1)
+	## The name of a `Tag` node, "" for any other.
+	tag_name_of : Node -> Str
+	tag_name_of = |n|
+		match n {
+			Tag(name, _) => name
+			_ => ""
+		}
 
-	record_start : Node
-	record_start = QtValue.node(QtValue.kind_record, "", 0)
-
-	field : Str -> Node
-	field = |name| QtValue.node(QtValue.kind_field, name, 0)
-
-	tag : Str, U64 -> Node
-	tag = |name, count| QtValue.node(QtValue.kind_tag, name, count.to_i64_wrap())
-
-	end : Node
-	end = QtValue.node(QtValue.kind_end, "", 0)
+	## The number of an `Int` node, 0 for any other.
+	int_of : Node -> I64
+	int_of = |n|
+		match n {
+			Int(value) => value
+			_ => 0
+		}
 
 	## A value whose type derives an encoder for this format.
 	a.Encodable(err) :
@@ -188,12 +174,12 @@ QtValue := [].{
 	layout = |nodes| {
 		var $pos = 1
 		var $fields = []
-		while QtValue.kind_at(nodes, $pos) == QtValue.kind_field {
+		while QtValue.is_field(QtValue.node_at(nodes, $pos)) {
 			start = $pos + 1
-			if QtValue.kind_at(nodes, start) == QtValue.kind_list {
+			if QtValue.is_list_start(QtValue.node_at(nodes, start)) {
 				var $rows = []
 				var $row = start + 1
-				while $row < nodes.len() and QtValue.kind_at(nodes, $row) != QtValue.kind_end {
+				while $row < nodes.len() and QtValue.node_at(nodes, $row) != End {
 					$rows = $rows.append($row)
 					$row = QtValue.skip_value(nodes, $row)
 				}
@@ -208,11 +194,21 @@ QtValue := [].{
 		$fields
 	}
 
-	kind_at : List(Node), U64 -> U8
-	kind_at = |nodes, pos|
+	## `ListStart` or `WholeListStart`.
+	is_list_start : Node -> Bool
+	is_list_start = |n|
+		match n {
+			ListStart => Bool.True
+			WholeListStart => Bool.True
+			_ => Bool.False
+		}
+
+	## Whether the node at `pos` is a `Log`: a `QtList` in short.
+	is_log_at : List(Node), U64 -> Bool
+	is_log_at = |nodes, pos|
 		match nodes.get(pos) {
-			Ok(n) => n.kind
-			Err(OutOfBounds) => QtValue.kind_null
+			Ok(Log(_)) => Bool.True
+			_ => Bool.False
 		}
 
 	## One change to the rows of a list: `remove` rows from row `at` on go, and the
@@ -298,18 +294,18 @@ QtValue := [].{
 	## as a list.
 	splice_start : U64, Splice -> List(Node)
 	splice_start = |index, splice| [
-		QtValue.node(QtValue.kind_field, "", index.to_i64_wrap()),
-		QtValue.node(QtValue.kind_splice, "", splice.at.to_i64_wrap()),
-		QtValue.int(splice.remove.to_i64_wrap()),
+		PropAt(index),
+		Splice(splice.at),
+		Int(splice.remove.to_i64_wrap()),
 	]
 
 	## The fields of `after` whose values differ from `before` (two encodings
-	## of the same record type), as `Field` nodes whose `int` is the field's
+	## of the same record type), as `PropAt` nodes with the field's
 	## index, each followed by its new value. Unchanged fields don't cross the
 	## boundary at all; the host never compares or converts them.
 	##
-	## Of a list only the rows that changed cross: a `Field`, a `Splice` whose
-	## `int` is the first row, an `Int` with the number of rows that go, and the
+	## Of a list only the rows that changed cross: a `PropAt`, a `Splice` with
+	## the first row, an `Int` with the number of rows that go, and the
 	## new rows as a list. A list can have several, in the order to make them.
 	changed_fields : List(Node), List(Node) -> List(Node)
 	changed_fields = |before, after| QtValue.changes_between(0, before, QtValue.layout(before), after, QtValue.layout(after))
@@ -328,7 +324,7 @@ QtValue := [].{
 				match old_layout.get(index) {
 					Err(OutOfBounds) => changes
 					Ok(old) =>
-						if QtValue.kind_at(after, new.start) == QtValue.kind_log {
+						if QtValue.is_log_at(after, new.start) {
 							# A `QtList`: its changes come from the list itself, see `asked`.
 							changes
 						} else if !old.rows.is_empty() and !new.rows.is_empty() {
@@ -339,15 +335,15 @@ QtValue := [].{
 									stop = new.rows.get(splice.from + splice.count) ?? start
 									so_far
 										.concat(QtValue.splice_start(first + index, splice))
-										.append(QtValue.list_start)
+										.append(ListStart)
 										.append_sublist(after, { start, len: stop - start })
-										.append(QtValue.end)
+										.append(End)
 								},
 							)
 						} else if before.sublist({ start: old.start, len: old.len }) == after.sublist({ start: new.start, len: new.len }) {
 							changes
 						} else {
-							changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(after, { start: new.start, len: new.len })
+							changes.append(PropAt(first + index)).append_sublist(after, { start: new.start, len: new.len })
 						}
 				},
 		)
@@ -368,10 +364,10 @@ QtValue := [].{
 		fields.fold_with_index(
 			[],
 			|changes, value, index|
-				if QtValue.kind_at(nodes, value.start) == QtValue.kind_log {
+				if QtValue.is_log_at(nodes, value.start) {
 					changes
 				} else {
-					changes.append(QtValue.node(QtValue.kind_field, "", (first + index).to_i64_wrap())).append_sublist(nodes, { start: value.start, len: value.len })
+					changes.append(PropAt(first + index)).append_sublist(nodes, { start: value.start, len: value.len })
 				},
 		)
 
@@ -379,7 +375,7 @@ QtValue := [].{
 	## (the nodes of one value).
 	with_field : List(Node), Str, List(Node) -> Try(List(Node), [NoSuchField])
 	with_field = |record, name, value| {
-		found = QtValue.layout(record).find_first(|value_at| (record.get(value_at.start - 1) ?? QtValue.null).text == name) ?? return Err(NoSuchField)
+		found = QtValue.layout(record).find_first(|value_at| QtValue.field_name(QtValue.node_at(record, value_at.start - 1)) == Ok(name)) ?? return Err(NoSuchField)
 		Ok(record.take_first(found.start).concat(value).concat(record.drop_first(found.start + found.len)))
 	}
 
@@ -395,17 +391,18 @@ QtValue := [].{
 		new_layout.fold_with_index(
 			[],
 			|wanted, new, index|
-				match (after.get(new.start), after.get(new.start + 1), after.get(new.start - 1)) {
-					(Ok(log), Ok(stamp), Ok(name)) if log.kind == QtValue.kind_log => {
+				match (after.get(new.start), after.get(new.start + 1)) {
+					(Ok(Log(version)), Ok(Int(stamp))) => {
+						name = QtValue.field_name(QtValue.node_at(after, new.start - 1)) ?? ""
 						old = old_layout.get(index) ?? { start: 0, len: 0, rows: [] }
 						match (before.get(old.start), before.get(old.start + 1)) {
-							(Ok(old_log), Ok(old_stamp)) if old_log.kind == QtValue.kind_log and old_layout.len() == new_layout.len() =>
-								if old_log.int == log.int and old_stamp.int == stamp.int {
+							(Ok(Log(old_version)), Ok(Int(old_stamp))) if old_layout.len() == new_layout.len() =>
+								if old_version == version and old_stamp == stamp {
 									wanted
 								} else {
-									wanted.append({ name: name.text, index: first + index, version: old_log.int.to_u64_wrap(), stamp: old_stamp.int.to_u64_wrap() })
+									wanted.append({ name, index: first + index, version: old_version, stamp: old_stamp.to_u64_wrap() })
 								}
-							_ => wanted.append({ name: name.text, index: first + index, version: U64.highest, stamp: 0 })
+							_ => wanted.append({ name, index: first + index, version: U64.highest, stamp: 0 })
 						}
 					}
 					_ => wanted
@@ -414,7 +411,7 @@ QtValue := [].{
 
 	## Whether any prop is a `QtList` in short.
 	has_logs : List(Node), Layout -> Bool
-	has_logs = |nodes, fields| fields.any(|value| QtValue.kind_at(nodes, value.start) == QtValue.kind_log)
+	has_logs = |nodes, fields| fields.any(|value| QtValue.is_log_at(nodes, value.start))
 
 	## `changes` and then what the asked lists wrote into `more`: the props encoded
 	## with `Format.Since(wanted)`, where each of those lists is a list of its
@@ -449,33 +446,35 @@ QtValue := [].{
 		match nodes.get(pos) {
 			Err(OutOfBounds) => { text: "", pos }
 			Ok(n) =>
-				if n.kind == QtValue.kind_bool {
-					{ text: if n.int == 0 "false" else "true", pos: pos + 1 }
-				} else if n.kind == QtValue.kind_int {
-					{ text: n.int.to_str(), pos: pos + 1 }
-				} else if n.kind == QtValue.kind_float {
-					{ text: QtValue.float_of(n).to_str(), pos: pos + 1 }
-				} else if n.kind == QtValue.kind_str {
-					{ text: QtValue.quote(n.text), pos: pos + 1 }
-				} else if n.kind == QtValue.kind_object {
-					{ text: QtValue.quote(if n.int < 0 { n.text } else { "${n.text}#${n.int.to_str()}" }), pos: pos + 1 }
-				} else if n.kind == QtValue.kind_list {
-					items = QtValue.render_seq(nodes, pos + 1, [])
-					{ text: "[${Str.join_with(items.parts, ",")}]", pos: items.pos }
-				} else if n.kind == QtValue.kind_record {
-					fields = QtValue.render_seq(nodes, pos + 1, [])
-					{ text: "{${Str.join_with(fields.parts, ",")}}", pos: fields.pos }
-				} else if n.kind == QtValue.kind_tag {
-					count = n.int.to_u64_wrap()
-					if count == 0 {
-						{ text: QtValue.quote(n.text), pos: pos + 1 }
-					} else {
-						payloads = QtValue.render_n(nodes, pos + 1, count, [])
-						payload = if count == 1 Str.join_with(payloads.parts, "") else "[${Str.join_with(payloads.parts, ",")}]"
-						{ text: "{${QtValue.quote(n.text)}:${payload}}", pos: payloads.pos }
+				match n {
+					Bool(value) => { text: if value "true" else "false", pos: pos + 1 }
+					Int(value) => { text: value.to_str(), pos: pos + 1 }
+					Float(bits) => { text: F64.from_bits(bits).to_str(), pos: pos + 1 }
+					Dec(bits, _) => { text: F64.from_bits(bits).to_str(), pos: pos + 1 }
+					Token(id, _) => { text: id.to_str(), pos: pos + 1 }
+					Member(id, _) => { text: id.to_str(), pos: pos + 1 }
+					DateTime(ms) => { text: ms.to_str(), pos: pos + 1 }
+					Str(text) => { text: QtValue.quote(text), pos: pos + 1 }
+					Bytes(bytes) => { text: "[${Str.join_with(bytes.map(|b| b.to_str()), ",")}]", pos: pos + 1 }
+					Words(words) => { text: "[${Str.join_with(words.map(|w| w.to_str()), ",")}]", pos: pos + 1 }
+					Object(name, id) => { text: QtValue.quote(if id < 0 { name } else { "${name}#${id.to_str()}" }), pos: pos + 1 }
+					ListStart | WholeListStart => {
+						items = QtValue.render_seq(nodes, pos + 1, [])
+						{ text: "[${Str.join_with(items.parts, ",")}]", pos: items.pos }
 					}
-				} else {
-					{ text: "null", pos: pos + 1 }
+					RecordStart => {
+						fields = QtValue.render_seq(nodes, pos + 1, [])
+						{ text: "{${Str.join_with(fields.parts, ",")}}", pos: fields.pos }
+					}
+					Tag(name, count) =>
+						if count == 0 {
+							{ text: QtValue.quote(name), pos: pos + 1 }
+						} else {
+							payloads = QtValue.render_n(nodes, pos + 1, count, [])
+							payload = if count == 1 Str.join_with(payloads.parts, "") else "[${Str.join_with(payloads.parts, ",")}]"
+							{ text: "{${QtValue.quote(name)}:${payload}}", pos: payloads.pos }
+						}
+					_ => { text: "null", pos: pos + 1 }
 				}
 		}
 
@@ -484,15 +483,17 @@ QtValue := [].{
 	render_seq = |nodes, pos, parts|
 		match nodes.get(pos) {
 			Err(OutOfBounds) => { parts, pos }
+			Ok(End) => { parts, pos: pos + 1 }
 			Ok(n) =>
-				if n.kind == QtValue.kind_end {
-					{ parts, pos: pos + 1 }
-				} else if n.kind == QtValue.kind_field {
-					value = QtValue.render_at(nodes, pos + 1)
-					QtValue.render_seq(nodes, value.pos, parts.append("${QtValue.quote(n.text)}:${value.text}"))
-				} else {
-					value = QtValue.render_at(nodes, pos)
-					QtValue.render_seq(nodes, value.pos, parts.append(value.text))
+				match QtValue.field_name(n) {
+					Ok(name) => {
+						value = QtValue.render_at(nodes, pos + 1)
+						QtValue.render_seq(nodes, value.pos, parts.append("${QtValue.quote(name)}:${value.text}"))
+					}
+					Err(NotAField) => {
+						value = QtValue.render_at(nodes, pos)
+						QtValue.render_seq(nodes, value.pos, parts.append(value.text))
+					}
 				}
 		}
 
@@ -523,20 +524,25 @@ QtValue := [].{
 				}
 				Ok(n) => {
 					$pos = $pos + 1
-					if n.kind == QtValue.kind_list or n.kind == QtValue.kind_record {
-						$open = $open + 1
-					} else if $open > 0 {
-						if n.kind == QtValue.kind_end {
+					match n {
+						ListStart | WholeListStart | RecordStart => {
+							$open = $open + 1
+						}
+						End if $open > 0 => {
 							$open = $open - 1
 							if $open == 0 {
 								$left = $left - 1
 							}
 						}
-					} else if n.kind == QtValue.kind_tag and n.int > 0 {
-						$left = $left + n.int - 1
-					} else if n.kind != QtValue.kind_log {
+						_ if $open > 0 => {}
+						Tag(_, count) if count > 0 => {
+							$left = $left + count.to_i64_wrap() - 1
+						}
 						# A log is two nodes: one more follows it.
-						$left = $left - 1
+						Log(_) => {}
+						_ => {
+							$left = $left - 1
+						}
 					}
 				}
 			}
@@ -557,47 +563,50 @@ QtValue := [].{
 			Err(OutOfBounds) => Err(InvalidQtValue)
 		}
 
-	expect_kind : Cursor, U8 -> Try(Cursor, [InvalidQtValue])
-	expect_kind = |cursor, kind| {
+	## Past a node without payload (`End`, `RecordStart`), or an error.
+	expect_node : Cursor, Node -> Try(Cursor, [InvalidQtValue])
+	expect_node = |cursor, wanted| {
 		n = QtValue.current(cursor)?
-		if n.kind == kind Ok(QtValue.advance(cursor)) else Err(InvalidQtValue)
+		if n == wanted Ok(QtValue.advance(cursor)) else Err(InvalidQtValue)
+	}
+
+	## Past a `ListStart` or a `WholeListStart`, or an error.
+	expect_list : Cursor -> Try(Cursor, [InvalidQtValue])
+	expect_list = |cursor| {
+		n = QtValue.current(cursor)?
+		if QtValue.is_list_start(n) Ok(QtValue.advance(cursor)) else Err(InvalidQtValue)
 	}
 
 	## Integers come from Roc as Int, from QML as Int or (JS numbers) Float.
 	take_int : Cursor -> Try({ value : I64, rest : Cursor }, [InvalidQtValue])
-	take_int = |cursor| {
-		n = QtValue.current(cursor)?
-		if n.kind == QtValue.kind_int {
-			Ok({ value: n.int, rest: QtValue.advance(cursor) })
-		} else if n.kind == QtValue.kind_float {
-			number = QtValue.float_of(n)
-			match number.to_i64_try() {
-				Ok(value) => {
-					diff = number - value.to_f64()
-					if diff > 0.0 or diff < 0.0 {
-						Err(InvalidQtValue)
-					} else {
-						Ok({ value, rest: QtValue.advance(cursor) })
+	take_int = |cursor|
+		match QtValue.current(cursor)? {
+			Int(value) => Ok({ value, rest: QtValue.advance(cursor) })
+			Token(id, _) => Ok({ value: id.to_i64_wrap(), rest: QtValue.advance(cursor) })
+			Float(bits) | Dec(bits, _) => {
+				number = F64.from_bits(bits)
+				match number.to_i64_try() {
+					Ok(value) => {
+						diff = number - value.to_f64()
+						if diff > 0.0 or diff < 0.0 {
+							Err(InvalidQtValue)
+						} else {
+							Ok({ value, rest: QtValue.advance(cursor) })
+						}
 					}
+					Err(_) => Err(InvalidQtValue)
 				}
-				Err(_) => Err(InvalidQtValue)
 			}
-		} else {
-			Err(InvalidQtValue)
+			_ => Err(InvalidQtValue)
 		}
-	}
 
 	take_float : Cursor -> Try({ value : F64, rest : Cursor }, [InvalidQtValue])
-	take_float = |cursor| {
-		n = QtValue.current(cursor)?
-		if n.kind == QtValue.kind_float {
-			Ok({ value: QtValue.float_of(n), rest: QtValue.advance(cursor) })
-		} else if n.kind == QtValue.kind_int {
-			Ok({ value: n.int.to_f64(), rest: QtValue.advance(cursor) })
-		} else {
-			Err(InvalidQtValue)
+	take_float = |cursor|
+		match QtValue.current(cursor)? {
+			Float(bits) | Dec(bits, _) => Ok({ value: F64.from_bits(bits), rest: QtValue.advance(cursor) })
+			Int(value) => Ok({ value: value.to_f64(), rest: QtValue.advance(cursor) })
+			_ => Err(InvalidQtValue)
 		}
-	}
 
 	narrow : Cursor, (I64 -> Try(n, [OutOfRange])) -> Try({ value : n, rest : Cursor }, [InvalidQtValue])
 	narrow = |cursor, convert| {
@@ -632,40 +641,36 @@ QtValue := [].{
 				Computed => Computed
 			}
 
-		## The field of a record that starts the nodes is a prop: `int` is 1 for
-		## it and 0 for fields further in. A `QtList` reads this.
-		prop_field : Str -> QtValue.Node
-		prop_field = |name| QtValue.node(QtValue.kind_field, name, 1)
 
 		encode_str : Str, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_str = |value, nodes| Ok(nodes.append(QtValue.str(value)))
+		encode_str = |value, nodes| Ok(nodes.append(Str(value)))
 
 		encode_bool : Bool, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_bool = |value, nodes| Ok(nodes.append(QtValue.bool(value)))
+		encode_bool = |value, nodes| Ok(nodes.append(Bool(value)))
 
 		encode_u8 : U8, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_u8 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_u8 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_i8 : I8, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_i8 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_i8 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_u16 : U16, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_u16 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_u16 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_i16 : I16, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_i16 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_i16 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_u32 : U32, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_u32 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_u32 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_i32 : I32, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_i32 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64())))
+		encode_i32 = |value, nodes| Ok(nodes.append(Int(value.to_i64())))
 
 		encode_u64 : U64, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_u64 = |value, nodes| Ok(nodes.append(QtValue.int(value.to_i64_wrap())))
+		encode_u64 = |value, nodes| Ok(nodes.append(Int(value.to_i64_wrap())))
 
 		encode_i64 : I64, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_i64 = |value, nodes| Ok(nodes.append(QtValue.int(value)))
+		encode_i64 = |value, nodes| Ok(nodes.append(Int(value)))
 
 		encode_f32 : F32, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
 		encode_f32 = |value, nodes| Ok(nodes.append(QtValue.float(value.to_f64())))
@@ -676,15 +681,15 @@ QtValue := [].{
 		## A Float for QML, which has no decimal type, with the exact value as text
 		## for Roc: hot reload and messages between objects keep every digit.
 		encode_dec : Dec, List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_dec = |value, nodes| Ok(nodes.append({ ..QtValue.float(value.to_f64()), text: value.to_str() }))
+		encode_dec = |value, nodes| Ok(nodes.append(Dec(F64.to_bits(value.to_f64()), value.to_str())))
 
 		encode_null : List(QtValue.Node) -> Try(List(QtValue.Node), _never_fails)
-		encode_null = |nodes| Ok(nodes.append(QtValue.null))
+		encode_null = |nodes| Ok(nodes.append(Null))
 
 		encode_list : List(QtValue.Node), U64, (List(QtValue.Node), (List(QtValue.Node), (List(QtValue.Node) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)
 		encode_list = |nodes, _, write_items| {
-			written = write_items(nodes.append(QtValue.list_start), |items, write_value| write_value(items))?
-			Ok(written.append(QtValue.end))
+			written = write_items(nodes.append(ListStart), |items, write_value| write_value(items))?
+			Ok(written.append(End))
 		}
 
 		encode_tuple : List(QtValue.Node), U64, (List(QtValue.Node), (List(QtValue.Node), (List(QtValue.Node) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)
@@ -694,26 +699,32 @@ QtValue := [].{
 		encode_record = |nodes, _, write_fields| {
 			outer = nodes.is_empty()
 			written = write_fields(
-				nodes.append(QtValue.record_start),
-				|fields, name, write_value| write_value(fields.append(if outer { Format.prop_field(name) } else { QtValue.field(name) })),
+				nodes.append(RecordStart),
+				|fields, name, write_value| write_value(fields.append(if outer { Prop(name) } else { Field(name) })),
 			)?
-			Ok(written.append(QtValue.end))
+			Ok(written.append(End))
 		}
 
 		encode_tag : List(QtValue.Node), Str, U64, (List(QtValue.Node), (List(QtValue.Node), (List(QtValue.Node) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)) -> Try(List(QtValue.Node), err)
 		encode_tag = |nodes, name, count, write_payloads|
-			write_payloads(nodes.append(QtValue.tag(name, count)), |payloads, write_value| write_value(payloads))
+			write_payloads(nodes.append(Tag(name, count)), |payloads, write_value| write_value(payloads))
 
 		parse_str : Format, QtValue.Cursor -> Try({ value : Str, rest : QtValue.Cursor }, [InvalidQtValue])
 		parse_str = |_, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_str Ok({ value: n.text, rest: QtValue.advance(cursor) }) else Err(InvalidQtValue)
+			match n {
+				Str(value) => Ok({ value, rest: QtValue.advance(cursor) })
+				_ => Err(InvalidQtValue)
+			}
 		}
 
 		parse_bool : Format, QtValue.Cursor -> Try({ value : Bool, rest : QtValue.Cursor }, [InvalidQtValue])
 		parse_bool = |_, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_bool Ok({ value: n.int != 0, rest: QtValue.advance(cursor) }) else Err(InvalidQtValue)
+			match n {
+				Bool(value) => Ok({ value, rest: QtValue.advance(cursor) })
+				_ => Err(InvalidQtValue)
+			}
 		}
 
 		parse_u8 : Format, QtValue.Cursor -> Try({ value : U8, rest : QtValue.Cursor }, [InvalidQtValue])
@@ -753,45 +764,45 @@ QtValue := [].{
 		## turns into a Dec through text: 0.1 becomes exactly 0.1.
 		parse_dec : Format, QtValue.Cursor -> Try({ value : Dec, rest : QtValue.Cursor }, [InvalidQtValue])
 		parse_dec = |_, cursor| {
-			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_int {
-				Ok({ value: n.int.to_dec(), rest: QtValue.advance(cursor) })
-			} else if n.kind == QtValue.kind_float {
-				match Dec.from_str(if n.text.is_empty() { QtValue.float_of(n).to_str() } else { n.text }) {
-					Ok(value) => Ok({ value, rest: QtValue.advance(cursor) })
-					Err(_) => Err(InvalidQtValue)
+			exact =
+				match QtValue.current(cursor)? {
+					Int(value) => return Ok({ value: value.to_dec(), rest: QtValue.advance(cursor) })
+					Dec(_, text) => text
+					Float(bits) => F64.from_bits(bits).to_str()
+					_ => return Err(InvalidQtValue)
 				}
-			} else {
-				Err(InvalidQtValue)
+			match Dec.from_str(exact) {
+				Ok(value) => Ok({ value, rest: QtValue.advance(cursor) })
+				Err(_) => Err(InvalidQtValue)
 			}
 		}
 
 		parse_list_start : Format, QtValue.Cursor -> Try([Counted({ len : U64, rest : QtValue.Cursor }), Uncounted(QtValue.Cursor)], [InvalidQtValue])
-		parse_list_start = |_, cursor| Ok(Uncounted(QtValue.expect_kind(cursor, QtValue.kind_list)?))
+		parse_list_start = |_, cursor| Ok(Uncounted(QtValue.expect_list(cursor)?))
 
 		parse_list_next : Format, QtValue.Cursor -> Try([Item(QtValue.Cursor), Done(QtValue.Cursor)], [InvalidQtValue])
 		parse_list_next = |_, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_end Ok(Done(QtValue.advance(cursor))) else Ok(Item(cursor))
+			if n == End Ok(Done(QtValue.advance(cursor))) else Ok(Item(cursor))
 		}
 
 		parse_list_after_item : Format, QtValue.Cursor -> Try([Continue(QtValue.Cursor), Done(QtValue.Cursor)], [InvalidQtValue])
 		parse_list_after_item = |_, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_end Ok(Done(QtValue.advance(cursor))) else Ok(Continue(cursor))
+			if n == End Ok(Done(QtValue.advance(cursor))) else Ok(Continue(cursor))
 		}
 
 		parse_tuple_start : Format, QtValue.Cursor, U64 -> Try(QtValue.Cursor, [InvalidQtValue])
-		parse_tuple_start = |_, cursor, _| QtValue.expect_kind(cursor, QtValue.kind_list)
+		parse_tuple_start = |_, cursor, _| QtValue.expect_list(cursor)
 
 		parse_tuple_next : Format, QtValue.Cursor, U64, U64 -> Try(QtValue.Cursor, [InvalidQtValue])
 		parse_tuple_next = |_, cursor, _, _| Ok(cursor)
 
 		parse_tuple_end : Format, QtValue.Cursor, U64 -> Try(QtValue.Cursor, [InvalidQtValue])
-		parse_tuple_end = |_, cursor, _| QtValue.expect_kind(cursor, QtValue.kind_end)
+		parse_tuple_end = |_, cursor, _| QtValue.expect_node(cursor, End)
 
 		parse_record_start : Format, QtValue.Cursor -> Try([Counted({ len : U64, rest : QtValue.Cursor }), Uncounted(QtValue.Cursor)], [InvalidQtValue])
-		parse_record_start = |_, cursor| Ok(Uncounted(QtValue.expect_kind(cursor, QtValue.kind_record)?))
+		parse_record_start = |_, cursor| Ok(Uncounted(QtValue.expect_node(cursor, RecordStart)?))
 
 		parse_record_field : Format,
 		Encoding.FieldName.FieldNames(_shape),
@@ -807,19 +818,20 @@ QtValue := [].{
 		)
 		parse_record_field = |_, _, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_end {
+			if n == End {
 				Ok(Done(QtValue.advance(cursor)))
-			} else if n.kind == QtValue.kind_field {
-				Ok(TryField({ name: n.text, rest: QtValue.advance(cursor) }))
 			} else {
-				Err(InvalidQtValue)
+				match QtValue.field_name(n) {
+					Ok(name) => Ok(TryField({ name, rest: QtValue.advance(cursor) }))
+					Err(NotAField) => Err(InvalidQtValue)
+				}
 			}
 		}
 
 		parse_record_after_field : Format, QtValue.Cursor -> Try([Continue(QtValue.Cursor), Done(QtValue.Cursor)], [InvalidQtValue])
 		parse_record_after_field = |_, cursor| {
 			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_end Ok(Done(QtValue.advance(cursor))) else Ok(Continue(cursor))
+			if n == End Ok(Done(QtValue.advance(cursor))) else Ok(Continue(cursor))
 		}
 
 		skip_record_field : Format, QtValue.Cursor -> Try(QtValue.Cursor, [InvalidQtValue])
@@ -837,66 +849,66 @@ QtValue := [].{
 		## field's value, or a list of payloads.
 		parse_tag_union : Format, Encoding.ParseTagUnionSpec(a, Format, QtValue.Cursor, [InvalidQtValue]), QtValue.Cursor -> Try({ value : a, rest : QtValue.Cursor }, [InvalidQtValue])
 		parse_tag_union = |encoding, spec, cursor| {
-			n = QtValue.current(cursor)?
 			after = QtValue.advance(cursor)
-			if n.kind == QtValue.kind_tag {
-				declared = n.int.to_u64_wrap()
-				Encoding.ParseTagUnionSpec.parse(
-					spec,
-					{
-						tag: n.text,
-						encoding,
-						state: after,
-						start_payloads: |state, count| if count == declared Ok(state) else Err(InvalidQtValue),
-						next_payload: |state, _, _| Ok(state),
-						finish_payloads: |state, _| Ok(state),
-						missing: InvalidQtValue,
-					},
-				)
-			} else if n.kind == QtValue.kind_str {
-				Encoding.ParseTagUnionSpec.parse(
-					spec,
-					{
-						tag: n.text,
-						encoding,
-						state: after,
-						start_payloads: |state, count| if count == 0 Ok(state) else Err(InvalidQtValue),
-						next_payload: |_, _, _| Err(InvalidQtValue),
-						finish_payloads: |state, count| if count == 0 Ok(state) else Err(InvalidQtValue),
-						missing: InvalidQtValue,
-					},
-				)
-			} else if n.kind == QtValue.kind_record {
-				key = QtValue.current(after)?
-				if key.kind != QtValue.kind_field {
-					return Err(InvalidQtValue)
+			match QtValue.current(cursor)? {
+				Tag(name, declared) =>
+					Encoding.ParseTagUnionSpec.parse(
+						spec,
+						{
+							tag: name,
+							encoding,
+							state: after,
+							start_payloads: |state, count| if count == declared Ok(state) else Err(InvalidQtValue),
+							next_payload: |state, _, _| Ok(state),
+							finish_payloads: |state, _| Ok(state),
+							missing: InvalidQtValue,
+						},
+					)
+				Str(name) =>
+					Encoding.ParseTagUnionSpec.parse(
+						spec,
+						{
+							tag: name,
+							encoding,
+							state: after,
+							start_payloads: |state, count| if count == 0 Ok(state) else Err(InvalidQtValue),
+							next_payload: |_, _, _| Err(InvalidQtValue),
+							finish_payloads: |state, count| if count == 0 Ok(state) else Err(InvalidQtValue),
+							missing: InvalidQtValue,
+						},
+					)
+				RecordStart => {
+					name =
+						match QtValue.field_name(QtValue.current(after)?) {
+							Ok(key) => key
+							Err(NotAField) => return Err(InvalidQtValue)
+						}
+					Encoding.ParseTagUnionSpec.parse(
+						spec,
+						{
+							tag: name,
+							encoding,
+							state: QtValue.advance(after),
+							start_payloads: |state, count|
+								if count == 0 {
+									Err(InvalidQtValue)
+								} else if count == 1 {
+									Ok(state)
+								} else {
+									QtValue.expect_list(state)
+								},
+							next_payload: |state, _, _| Ok(state),
+							finish_payloads: |state, count|
+								if count <= 1 {
+									QtValue.expect_node(state, End)
+								} else {
+									QtValue.expect_node(QtValue.expect_node(state, End)?, End)
+								},
+							missing: InvalidQtValue,
+						},
+					)
 				}
-				Encoding.ParseTagUnionSpec.parse(
-					spec,
-					{
-						tag: key.text,
-						encoding,
-						state: QtValue.advance(after),
-						start_payloads: |state, count|
-							if count == 0 {
-								Err(InvalidQtValue)
-							} else if count == 1 {
-								Ok(state)
-							} else {
-								QtValue.expect_kind(state, QtValue.kind_list)
-							},
-						next_payload: |state, _, _| Ok(state),
-						finish_payloads: |state, count|
-							if count <= 1 {
-								QtValue.expect_kind(state, QtValue.kind_end)
-							} else {
-								QtValue.expect_kind(QtValue.expect_kind(state, QtValue.kind_end)?, QtValue.kind_end)
-							},
-						missing: InvalidQtValue,
-					},
-				)
-			} else {
-				Err(InvalidQtValue)
+				_ => Err(InvalidQtValue)
 			}
 		}
 	}
@@ -926,32 +938,32 @@ expect {
 # From QML: a string is a payload-free tag, a one-field object a tag with payload.
 expect {
 	parsed : Try([Update([Inc, Dec]), Save], _)
-	parsed = QtValue.parse([QtValue.record_start, QtValue.field("Update"), QtValue.str("Inc"), QtValue.end])
+	parsed = QtValue.parse([RecordStart, Field("Update"), Str("Inc"), End])
 	parsed == Ok(Update(Inc))
 }
 
 expect {
 	parsed : Try([Update([Inc, Dec]), Save], _)
-	parsed = QtValue.parse([QtValue.str("Save")])
+	parsed = QtValue.parse([Str("Save")])
 	parsed == Ok(Save)
 }
 
 # `Counter.send("Update", "Inc")`: the host writes a Tag node with one payload.
 expect {
 	parsed : Try([Update([Inc, Dec]), Save], _)
-	parsed = QtValue.parse([QtValue.tag("Update", 1), QtValue.str("Inc")])
+	parsed = QtValue.parse([Tag("Update", 1), Str("Inc")])
 	parsed == Ok(Update(Inc))
 }
 
 expect {
 	parsed : Try([ShowInformation({ title : Str }), Dismiss], _)
-	parsed = QtValue.parse([QtValue.record_start, QtValue.field("ShowInformation"), QtValue.record_start, QtValue.field("extra"), QtValue.list_start, QtValue.int(1), QtValue.end, QtValue.field("title"), QtValue.str("hi"), QtValue.end, QtValue.end])
+	parsed = QtValue.parse([RecordStart, Field("ShowInformation"), RecordStart, Field("extra"), ListStart, Int(1), End, Field("title"), Str("hi"), End, End])
 	parsed == Ok(ShowInformation({ title: "hi" }))
 }
 
 expect {
 	parsed : Try([ShowInformation({ title : Str }), Dismiss], _)
-	parsed = QtValue.parse([QtValue.record_start, QtValue.field("ShowInformation"), QtValue.record_start, QtValue.field("titel"), QtValue.str("hi"), QtValue.end, QtValue.end])
+	parsed = QtValue.parse([RecordStart, Field("ShowInformation"), RecordStart, Field("titel"), Str("hi"), End, End])
 	parsed.is_err()
 }
 
@@ -967,13 +979,13 @@ expect {
 # JS numbers arrive as Float; integral ones parse as integers.
 expect {
 	parsed : Try({ n : I32 }, _)
-	parsed = QtValue.parse([QtValue.record_start, QtValue.field("n"), QtValue.float(7.0), QtValue.end])
+	parsed = QtValue.parse([RecordStart, Field("n"), QtValue.float(7.0), End])
 	parsed == Ok({ n: 7 })
 }
 
 expect {
 	parsed : Try({ n : I32 }, _)
-	parsed = QtValue.parse([QtValue.record_start, QtValue.field("n"), QtValue.float(7.5), QtValue.end])
+	parsed = QtValue.parse([RecordStart, Field("n"), QtValue.float(7.5), End])
 	parsed.is_err()
 }
 
@@ -985,22 +997,22 @@ expect {
 	changes = QtValue.changed_fields(before, after)
 	changes
 	== [
-		QtValue.node(QtValue.kind_field, "", 0),
-		QtValue.int(2),
-		QtValue.node(QtValue.kind_field, "", 2),
-		QtValue.node(QtValue.kind_splice, "", 1),
-		QtValue.int(0),
-		QtValue.list_start,
-		QtValue.str("b"),
-		QtValue.end,
+		PropAt(0),
+		Int(2),
+		PropAt(2),
+		Splice(1),
+		Int(0),
+		ListStart,
+		Str("b"),
+		End,
 	]
 }
 
 # A value that stops being a list, or becomes one, goes whole.
 expect {
-	before = [QtValue.record_start, QtValue.field("x"), QtValue.int(1), QtValue.end]
-	after = [QtValue.record_start, QtValue.field("x"), QtValue.list_start, QtValue.int(1), QtValue.end, QtValue.end]
-	QtValue.changed_fields(before, after) == [QtValue.node(QtValue.kind_field, "", 0), QtValue.list_start, QtValue.int(1), QtValue.end]
+	before = [RecordStart, Field("x"), Int(1), End]
+	after = [RecordStart, Field("x"), ListStart, Int(1), End, End]
+	QtValue.changed_fields(before, after) == [PropAt(0), ListStart, Int(1), End]
 }
 
 expect {
@@ -1018,7 +1030,7 @@ expect {
 
 expect {
 	parsed : Try([Add(Dec)], _)
-	parsed = QtValue.parse([QtValue.tag("Add", 1), QtValue.int(2)])
+	parsed = QtValue.parse([Tag("Add", 1), Int(2)])
 	parsed == Ok(Add(2))
 }
 

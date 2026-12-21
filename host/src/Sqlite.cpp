@@ -195,8 +195,8 @@ void addAnswer(qtvalue::Builder &out, const Result &result)
 QVariantList sqlite::paramsFrom(const qtvalue::Nodes &nodes)
 {
     QVariantList params;
-    for (size_t pos = 1; pos < nodes.count && nodes[pos].kind == qtvalue::Tag;) {
-        const QByteArray tag = roc::strToBytes(nodes[pos].text);
+    for (size_t pos = 1; pos < nodes.count && qtvalue::kind(nodes[pos]) == qtvalue::Tag;) {
+        const QByteArray tag = roc::strToBytes(qtvalue::text(nodes[pos]));
         if (tag == "Null") {
             params.append(QVariant());
             ++pos;

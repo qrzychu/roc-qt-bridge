@@ -14,7 +14,7 @@ Translations := [].{
 	## their keys: check with `Tr.languages` first.
 	set_language! : Str => {}
 	set_language! = |language| {
-		_ = Service.call!("translations", [QtValue.tag("set", 1), QtValue.str(language)])
+		_ = Service.call!("translations", [Tag("set", 1), Str(language)])
 		{}
 	}
 
@@ -22,7 +22,7 @@ Translations := [].{
 	system_language! : {} => Str
 	system_language! = |{}| {
 		parsed : Try(Str, [InvalidQtValue])
-		parsed = QtValue.parse(Service.call!("translations", [QtValue.str("system")]))
+		parsed = QtValue.parse(Service.call!("translations", [Str("system")]))
 		parsed ?? "en"
 	}
 }

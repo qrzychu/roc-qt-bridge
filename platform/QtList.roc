@@ -440,7 +440,7 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 	## of this one.
 	changes_since : QtList(a), QtValue.Asked, (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
 	changes_since = |self, ask, encode_row, nodes| {
-		field = QtValue.node(QtValue.kind_field, "", ask.index.to_i64_wrap())
+		field = PropAt(ask.index)
 		match QtList.behind(self, ask) {
 			Err(AllRows) => QtList.all_rows(self.chunks, encode_row, nodes.append(field))
 			Ok(count) => {
@@ -449,17 +449,17 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 				while $next < self.log.len() {
 					change = self.log.get($next) ?? { kind: QtList.kind_set, at: 0, to: 0, before: 0 }
 					if change.kind == QtList.kind_remove {
-						$out = $out.append(field).append(QtValue.node(QtValue.kind_splice, "", change.at.to_i64_wrap())).append(QtValue.int(1)).append(QtValue.list_start).append(QtValue.end)
+						$out = $out.append(field).append(Splice(change.at)).append(Int(1)).append(ListStart).append(End)
 					} else if change.kind == QtList.kind_move {
-						$out = $out.append(field).append(QtValue.node(QtValue.kind_move, "", change.at.to_i64_wrap())).append(QtValue.int(change.to.to_i64_wrap()))
+						$out = $out.append(field).append(Move(change.at)).append(Int(change.to.to_i64_wrap()))
 					} else {
 						gone = if change.kind == QtList.kind_set { 1 } else { 0 }
 						match QtList.place(self.log, $next, change.at) {
 							Ok(now) =>
 								match QtList.get(self, now) {
 									Ok(row) => {
-										start = $out.append(field).append(QtValue.node(QtValue.kind_splice, "", change.at.to_i64_wrap())).append(QtValue.int(gone)).append(QtValue.list_start)
-										$out = encode_row(row, start)?.append(QtValue.end)
+										start = $out.append(field).append(Splice(change.at)).append(Int(gone)).append(ListStart)
+										$out = encode_row(row, start)?.append(End)
 									}
 									Err(_) => {
 										return QtList.all_rows(self.chunks, encode_row, nodes.append(field))
@@ -481,7 +481,7 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 	}
 
 	all_rows : List(List(a)), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
-	all_rows = |chunks, encode_row, nodes| QtList.rows_from(chunks, encode_row, nodes.append(QtValue.list_start))
+	all_rows = |chunks, encode_row, nodes| QtList.rows_from(chunks, encode_row, nodes.append(ListStart))
 
 	## The rows after the start of their list.
 	rows_from : List(List(a)), (a, List(QtValue.Node) -> Try(List(QtValue.Node), err)), List(QtValue.Node) -> Try(List(QtValue.Node), err)
@@ -492,23 +492,23 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 				$out = encode_row(row, $out)?
 			}
 		}
-		Ok($out.append(QtValue.end))
+		Ok($out.append(End))
 	}
 
-	## Whether what is encoded next is a prop: see `QtValue.Format.prop_field`.
+	## Whether what is encoded next is a prop: the last node is a `Prop`.
 	prop_name : List(QtValue.Node) -> Try(Str, [NotAProp])
 	prop_name = |nodes|
 		match nodes.last() {
-			Ok(field) if field.kind == QtValue.kind_field and field.int == 1 => Ok(field.text)
+			Ok(Prop(name)) => Ok(name)
 			_ => Err(NotAProp)
 		}
 
 	## The two nodes of `QtValue.Format.Brief`.
 	brief : QtList(a), List(QtValue.Node) -> List(QtValue.Node)
-	brief = |self, nodes| nodes.append(QtValue.node(QtValue.kind_log, "", self.number.to_i64_wrap())).append(QtValue.int(self.stamp.to_i64_wrap()))
+	brief = |self, nodes| nodes.append(Log(self.number)).append(Int(self.stamp.to_i64_wrap()))
 
 	## A plain list wherever all of it is wanted: the props at the start, a list
-	## inside another value (marked, see `QtValue.list_start_whole`). As a prop it depends on the format, see
+	## inside another value (marked, see `WholeListStart`). As a prop it depends on the format, see
 	## `QtValue.Format`. In a snapshot for a hot reload its threshold comes first.
 	encoder_for : QtValue.Format -> (QtList(a), List(QtValue.Node) -> Try(List(QtValue.Node), err))
 		where [a.encoder_for : QtValue.Format -> (a, List(QtValue.Node) -> Try(List(QtValue.Node), err))]
@@ -527,16 +527,16 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 				(Brief, Ok(_)) => Ok(QtList.brief(self, nodes))
 				(Since(wanted), Ok(name)) =>
 					match wanted.find_first(|ask| ask.name == name) {
-						Ok(ask) => Ok(QtList.changes_since(self, ask, encode_row, nodes.append(QtValue.list_start))?.append(QtValue.end))
+						Ok(ask) => Ok(QtList.changes_since(self, ask, encode_row, nodes.append(ListStart))?.append(End))
 						Err(_) => Ok(QtList.brief(self, nodes))
 					}
-				(Snapshot, _) => QtList.all_rows(self.chunks, encode_row, nodes.append(QtValue.tag("QtList", 2)).append(QtValue.int(self.limit.to_i64_wrap())))
+				(Snapshot, _) => QtList.all_rows(self.chunks, encode_row, nodes.append(Tag("QtList", 2)).append(Int(self.limit.to_i64_wrap())))
 				# The props as they are at the start.
 				(Default, Ok(_)) => QtList.all_rows(self.chunks, encode_row, nodes)
 				# Not a prop itself: inside another value, or in what `with_computed`
 				# made. All rows go at every change, and the list says so with a
 				# mark that the host warns about once.
-				_ => QtList.rows_from(self.chunks, encode_row, nodes.append(QtValue.list_start_whole))
+				_ => QtList.rows_from(self.chunks, encode_row, nodes.append(WholeListStart))
 			}
 
 	## From a snapshot, or from a plain list, so a state can change from `List` to
@@ -552,7 +552,7 @@ QtList(a) := { chunks : List(List(a)), count : U64, number : U64, stamp : U64, l
 		|cursor| {
 			limit =
 				match (QtValue.current(cursor), QtValue.take_int(QtValue.advance(cursor))) {
-					(Ok(head), Ok(number)) if head.kind == QtValue.kind_tag and head.text == "QtList" and head.int == 2 => Ok(number)
+					(Ok(Tag(name, 2)), Ok(number)) if name == "QtList" => Ok(number)
 					_ => Err(PlainList)
 				}
 			match limit {
@@ -616,10 +616,10 @@ expect QtValue.render(QtValue.encode({ items: test_names.remove(0) })) == "{\"it
 expect QtValue.encode_with(QtValue.Format.Brief, { items: test_names, n: 1.U8 }).len() == 7
 # It is marked there, for the host to warn that all rows are sent each time. So
 # is one that `with_computed` made. A prop itself is not.
-expect QtValue.encode({ page: { items: test_names } }).contains(QtValue.list_start_whole)
-expect QtValue.encode_with(QtValue.Format.Brief, { pages: [test_names] }).contains(QtValue.list_start_whole)
-expect QtValue.encode_with(QtValue.Format.Computed, { items: test_names }).contains(QtValue.list_start_whole)
-expect !QtValue.encode({ items: test_names }).contains(QtValue.list_start_whole)
+expect QtValue.encode({ page: { items: test_names } }).contains(WholeListStart)
+expect QtValue.encode_with(QtValue.Format.Brief, { pages: [test_names] }).contains(WholeListStart)
+expect QtValue.encode_with(QtValue.Format.Computed, { items: test_names }).contains(WholeListStart)
+expect !QtValue.encode({ items: test_names }).contains(WholeListStart)
 expect QtValue.render(QtValue.encode_with(QtValue.Format.Brief, { page: { items: test_names.remove(0) } })) == "{\"page\":{\"items\":[\"b\",\"c\",\"d\"]}}"
 
 # What the host does with the changes, on a list of names.
@@ -628,22 +628,29 @@ test_apply = |rows, changes| {
 	var $rows = rows
 	var $pos = 0
 	while $pos < changes.len() {
-		head = changes.get($pos + 1) ?? QtValue.null
-		count = (changes.get($pos + 2) ?? QtValue.null).int.to_u64_wrap()
-		at = head.int.to_u64_wrap()
-		if head.kind == QtValue.kind_move {
-			row = $rows.get(at) ?? "?"
-			$rows = $rows.drop_at(at).insert(count, row) ?? ["bad move"]
-			$pos = $pos + 3
-		} else if head.kind == QtValue.kind_splice {
-			after = QtValue.skip_value(changes, $pos + 3)
-			new = changes.sublist({ start: $pos + 4, len: after - $pos - 5 }).map(|n| n.text)
-			$rows = $rows.take_first(at).concat(new).concat($rows.drop_first(at + count))
-			$pos = after
-		} else {
-			after = QtValue.skip_value(changes, $pos + 1)
-			$rows = changes.sublist({ start: $pos + 2, len: after - $pos - 3 }).map(|n| n.text)
-			$pos = after
+		count = QtValue.int_of(changes.get($pos + 2) ?? Null).to_u64_wrap()
+		text = |n|
+			match n {
+				Str(name) => name
+				_ => "?"
+			}
+		match changes.get($pos + 1) ?? Null {
+			Move(at) => {
+				row = $rows.get(at) ?? "?"
+				$rows = $rows.drop_at(at).insert(count, row) ?? ["bad move"]
+				$pos = $pos + 3
+			}
+			Splice(at) => {
+				after = QtValue.skip_value(changes, $pos + 3)
+				new = changes.sublist({ start: $pos + 4, len: after - $pos - 5 }).map(text)
+				$rows = $rows.take_first(at).concat(new).concat($rows.drop_first(at + count))
+				$pos = after
+			}
+			_ => {
+				after = QtValue.skip_value(changes, $pos + 1)
+				$rows = changes.sublist({ start: $pos + 2, len: after - $pos - 3 }).map(text)
+				$pos = after
+			}
 		}
 	}
 	$rows
@@ -664,20 +671,20 @@ expect test_changes(test_names, test_names) == []
 
 expect
 	test_changes(test_names, test_ok(test_names.set(2, "C")))
-	== [QtValue.node(QtValue.kind_field, "", 0), QtValue.node(QtValue.kind_splice, "", 2), QtValue.int(1), QtValue.list_start, QtValue.str("C"), QtValue.end]
+	== [PropAt(0), Splice(2), Int(1), ListStart, Str("C"), End]
 
 expect
 	test_changes(test_names, test_ok(test_names.insert(1, "x")))
-	== [QtValue.node(QtValue.kind_field, "", 0), QtValue.node(QtValue.kind_splice, "", 1), QtValue.int(0), QtValue.list_start, QtValue.str("x"), QtValue.end]
+	== [PropAt(0), Splice(1), Int(0), ListStart, Str("x"), End]
 
 expect
 	test_changes(test_names, test_names.remove(3))
-	== [QtValue.node(QtValue.kind_field, "", 0), QtValue.node(QtValue.kind_splice, "", 3), QtValue.int(1), QtValue.list_start, QtValue.end]
+	== [PropAt(0), Splice(3), Int(1), ListStart, End]
 
-expect test_changes(test_names, test_ok(test_names.move(3, 0))) == [QtValue.node(QtValue.kind_field, "", 0), QtValue.node(QtValue.kind_move, "", 3), QtValue.int(0)]
+expect test_changes(test_names, test_ok(test_names.move(3, 0))) == [PropAt(0), Move(3), Int(0)]
 
 # All rows after `replace`.
-expect test_changes(test_names, test_names.replace(["z"])) == [QtValue.node(QtValue.kind_field, "", 0), QtValue.list_start, QtValue.str("z"), QtValue.end]
+expect test_changes(test_names, test_names.replace(["z"])) == [PropAt(0), ListStart, Str("z"), End]
 
 # Several changes in one call: each row is sent as it is in the end.
 # As an app writes it: `?` after each change that can fail.

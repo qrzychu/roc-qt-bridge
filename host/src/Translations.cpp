@@ -116,7 +116,7 @@ public:
     // `set(lang)`, answering whether the app has texts in it; or "system".
     void call(const qtvalue::Nodes &request, qtvalue::Builder &answer) override
     {
-        if (request.count == 0 || request[0].kind != qtvalue::Tag) {
+        if (request.count == 0 || qtvalue::kind(request[0]) != qtvalue::Tag) {
             answer.add(qtvalue::Str, translations::systemLanguage());
             return;
         }

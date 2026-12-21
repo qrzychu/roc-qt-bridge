@@ -1,7 +1,9 @@
 #include "QtValue.h"
 
+#include <QDateTime>
 #include <QJSValueIterator>
 #include <QMetaType>
+#include <QTimeZone>
 #include <QVariantList>
 #include <QVariantMap>
 
@@ -15,7 +17,7 @@ namespace qtvalue {
 
 namespace {
 
-QString text(const QtNode &node) { return roc::strToQString(node.text); }
+QString textOf(const QtNode &node) { return roc::strToQString(text(node)); }
 
 QVariant intVariant(int64_t value)
 {
@@ -24,6 +26,8 @@ QVariant intVariant(int64_t value)
         return QVariant(static_cast<int>(value));
     return QVariant(static_cast<qlonglong>(value));
 }
+
+QVariant dateTimeVariant(int64_t ms) { return QVariant(QDateTime::fromMSecsSinceEpoch(ms, QTimeZone::UTC)); }
 
 void readPayloads(const Nodes &nodes, size_t &pos, int64_t count, QVariantList &out)
 {
@@ -51,7 +55,53 @@ QVariant objectVariant(const QString &name, int64_t id)
     return QVariant::fromValue<QObject *>(resolveObject(name, id));
 }
 
+// A fresh Roc list of `count` plain elements of `size` bytes, from `data`.
+RocList plainList(const char *data, size_t count, size_t size)
+{
+    RocList list = size == 1 ? roc::listAllocate<uint8_t>(count, false) : roc::listAllocate<uint32_t>(count, false);
+    if (count)
+        std::memcpy(list.elements, data, count * size);
+    return list;
+}
+
 } // namespace
+
+QtNode make(Kind kind, RocStr str, int64_t value)
+{
+    QtNode node{};
+    node.tag = kind;
+    switch (kind) {
+    case Bool: node.payload.bool_field = value != 0; break;
+    case Int: node.payload.int_field = value; break;
+    case Float: node.payload.float_field = static_cast<uint64_t>(value); break;
+    case Dec: node.payload.dec._0 = static_cast<uint64_t>(value); node.payload.dec._1 = str; break;
+    case DateTime: node.payload.date_time = value; break;
+    case Str: node.payload.str = str; break;
+    case Field: node.payload.field = str; break;
+    case Prop: node.payload.prop = str; break;
+    case PropAt: node.payload.prop_at = static_cast<uint64_t>(value); break;
+    case Tag: node.payload.tag._0 = str; node.payload.tag._1 = static_cast<uint64_t>(value); break;
+    case Splice: node.payload.splice = static_cast<uint64_t>(value); break;
+    case Move: node.payload.move = static_cast<uint64_t>(value); break;
+    case Log: node.payload.log = static_cast<uint64_t>(value); break;
+    case Object: node.payload.object._0 = str; node.payload.object._1 = value; break;
+    case Token: node.payload.token._0 = static_cast<uint64_t>(value); node.payload.token._1 = str; break;
+    case Member: node.payload.member._0 = static_cast<uint64_t>(value); node.payload.member._1 = str; break;
+    default: break;
+    }
+    return node;
+}
+
+QtNode makeList(Kind kind, RocList list)
+{
+    QtNode node{};
+    node.tag = kind;
+    if (kind == Words)
+        node.payload.words = list;
+    else
+        node.payload.bytes = list;
+    return node;
+}
 
 void setObjectResolver(ObjectResolver resolver, ObjectNamer namer)
 {
@@ -69,43 +119,53 @@ QVariant read(const Nodes &nodes, size_t &pos)
     if (pos >= nodes.count)
         return {};
     const QtNode &node = nodes[pos++];
-    switch (node.kind) {
+    switch (kind(node)) {
     case Bool:
-        return QVariant(node.int_field != 0);
+        return QVariant(node.payload.bool_field);
     case Int:
-        return intVariant(node.int_field);
+    case Token:
+    case Member:
+        return intVariant(number(node));
     case Float:
+    case Dec:
         return QVariant(floatOf(node));
     case Str:
-        return QVariant(text(node));
-    case List: {
+        return QVariant(textOf(node));
+    case Bytes:
+    case Words:
+        return QVariant(rawBytes(node).toByteArray());
+    case DateTime:
+        return dateTimeVariant(node.payload.date_time);
+    case List:
+    case WholeList: {
         QVariantList items;
-        while (pos < nodes.count && nodes[pos].kind != End)
+        while (pos < nodes.count && kind(nodes[pos]) != End)
             items.append(read(nodes, pos));
         ++pos; // End
         return items;
     }
     case Record: {
         QVariantMap fields;
-        while (pos < nodes.count && nodes[pos].kind == Field) {
-            const QString name = text(nodes[pos++]);
+        while (pos < nodes.count && isField(nodes[pos])) {
+            const QString name = textOf(nodes[pos++]);
             fields.insert(name, read(nodes, pos));
         }
         ++pos; // End
         return fields;
     }
     case Tag: {
-        const QString name = text(node);
-        if (node.int_field == 0)
+        const QString name = textOf(node);
+        const int64_t count = number(node);
+        if (count == 0)
             return QVariant(name);
         QVariantList payloads;
-        readPayloads(nodes, pos, node.int_field, payloads);
+        readPayloads(nodes, pos, count, payloads);
         QVariantMap tagged;
         tagged.insert(name, payloads.size() == 1 ? payloads.first() : QVariant(payloads));
         return tagged;
     }
     case Object:
-        return objectVariant(text(node), node.int_field);
+        return objectVariant(textOf(node), number(node));
     default:
         return {};
     }
@@ -116,14 +176,15 @@ size_t skip(const Nodes &nodes, size_t pos)
     if (pos >= nodes.count)
         return pos;
     const QtNode &node = nodes[pos++];
-    switch (node.kind) {
+    switch (kind(node)) {
     case List:
+    case WholeList:
     case Record:
-        while (pos < nodes.count && nodes[pos].kind != End)
-            pos = nodes[pos].kind == Field ? pos + 1 : skip(nodes, pos);
+        while (pos < nodes.count && kind(nodes[pos]) != End)
+            pos = isField(nodes[pos]) ? pos + 1 : skip(nodes, pos);
         return pos + 1;
     case Tag:
-        for (int64_t i = 0; i < node.int_field; ++i)
+        for (int64_t i = 0; i < number(node); ++i)
             pos = skip(nodes, pos);
         return pos;
     default:
@@ -134,13 +195,13 @@ size_t skip(const Nodes &nodes, size_t pos)
 QList<QPair<QString, QVariant>> readRecord(const Nodes &nodes, size_t &pos)
 {
     QList<QPair<QString, QVariant>> fields;
-    if (pos >= nodes.count || nodes[pos].kind != Record) {
+    if (pos >= nodes.count || kind(nodes[pos]) != Record) {
         qWarning("roc-qt: props aren't a record");
         return fields;
     }
     ++pos;
-    while (pos < nodes.count && nodes[pos].kind == Field) {
-        const QString name = text(nodes[pos++]);
+    while (pos < nodes.count && isField(nodes[pos])) {
+        const QString name = textOf(nodes[pos++]);
         fields.append({name, read(nodes, pos)});
     }
     ++pos; // End
@@ -152,24 +213,25 @@ bool readTag(const Nodes &nodes, size_t &pos, QByteArray &name, QVariantList &pa
     if (pos >= nodes.count)
         return false;
     const QtNode &node = nodes[pos];
-    if (node.kind != Tag) {
+    if (kind(node) != Tag) {
         qWarning("roc-qt: signal isn't a tag");
         pos = skip(nodes, pos);
         return false;
     }
     ++pos;
-    name = roc::strToBytes(node.text);
-    readPayloads(nodes, pos, node.int_field, payloads);
+    name = roc::strToBytes(text(node));
+    readPayloads(nodes, pos, number(node), payloads);
     return true;
 }
 
 void Builder::add(uint8_t kind, const QString &str, int64_t value)
 {
-    QtNode node{};
-    node.kind = kind;
-    node.int_field = value;
-    node.text = str.isEmpty() ? RocStr{} : roc::strFromQString(str);
-    m_nodes.push_back(node);
+    m_nodes.push_back(make(static_cast<Kind>(kind), str.isEmpty() ? RocStr{} : roc::strFromQString(str), value));
+}
+
+void Builder::bytes(QByteArrayView bytes)
+{
+    m_nodes.push_back(makeList(Bytes, plainList(bytes.data(), static_cast<size_t>(bytes.size()), 1)));
 }
 
 void Builder::value(const QJSValue &v)
@@ -196,6 +258,13 @@ void Builder::value(const QJSValue &v)
     } else if (v.isVariant() || v.isQObject() || v.isDate() || v.isRegExp() || v.isCallable()) {
         value(v.toVariant());
     } else if (v.isObject()) {
+        // An ArrayBuffer is an object to QJSValue; only its variant tells.
+        // Other objects stay JS objects here, which costs nothing.
+        const QVariant retained = v.toVariant(QJSValue::RetainJSObjects);
+        if (retained.metaType() == QMetaType::fromType<QByteArray>()) {
+            bytes(retained.toByteArray());
+            return;
+        }
         add(Record);
         QJSValueIterator it(v);
         while (it.hasNext()) {
@@ -267,6 +336,15 @@ void Builder::value(const QVariant &input)
     case QMetaType::QString:
         add(Str, v.toString());
         return;
+    case QMetaType::QByteArray:
+        bytes(v.toByteArray());
+        return;
+    case QMetaType::QDateTime:
+        add(DateTime, {}, v.toDateTime().toMSecsSinceEpoch());
+        return;
+    case QMetaType::QDate:
+        add(DateTime, {}, v.toDate().startOfDay(QTimeZone::UTC).toMSecsSinceEpoch());
+        return;
     case QMetaType::QVariantMap: {
         add(Record);
         const QVariantMap map = v.toMap();
@@ -303,8 +381,16 @@ std::vector<OwnedNode> copy(const Nodes &nodes)
 {
     std::vector<OwnedNode> out;
     out.reserve(nodes.count);
-    for (size_t i = 0; i < nodes.count; ++i)
-        out.push_back({nodes[i].kind, nodes[i].int_field, roc::strToBytes(nodes[i].text), roc::tokens::pinOf(nodes[i].text)});
+    for (size_t i = 0; i < nodes.count; ++i) {
+        const QtNode &node = nodes[i];
+        const Kind k = kind(node);
+        if (k == Bytes || k == Words)
+            out.push_back({k, 0, rawBytes(node).toByteArray()});
+        else if (k == Token)
+            out.push_back({k, number(node), roc::strToBytes(text(node)), roc::tokens::pinOf(text(node))});
+        else
+            out.push_back({k, number(node), roc::strToBytes(text(node))});
+    }
     return out;
 }
 
@@ -313,15 +399,20 @@ RocList toRoc(const std::vector<OwnedNode> &nodes)
     RocList list = roc::listAllocate<QtNode>(nodes.size(), true);
     auto *out = static_cast<QtNode *>(list.elements);
     for (size_t i = 0; i < nodes.size(); ++i) {
-        QtNode node{};
-        node.kind = nodes[i].kind;
-        node.int_field = nodes[i].value;
+        const OwnedNode &owned = nodes[i];
+        const Kind k = static_cast<Kind>(owned.kind);
+        if (k == Bytes || k == Words) {
+            const size_t size = k == Words ? 4 : 1;
+            out[i] = makeList(k, plainList(owned.text.constData(), static_cast<size_t>(owned.text.size()) / size, size));
+            continue;
+        }
+        RocStr str{};
         // EXPERIMENT (tokens-research): what was a token's block becomes a block again.
-        if (nodes[i].pin)
-            node.text = roc::tokens::mint(nodes[i].pin->kind, nodes[i].pin->id);
-        else
-            node.text = nodes[i].text.isEmpty() ? RocStr{} : roc::strFromBytes(nodes[i].text);
-        out[i] = node;
+        if (owned.pin)
+            str = roc::tokens::mint(owned.pin->kind, owned.pin->id);
+        else if (!owned.text.isEmpty())
+            str = roc::strFromBytes(owned.text);
+        out[i] = make(k, str, owned.value);
     }
     return list;
 }
@@ -329,22 +420,35 @@ RocList toRoc(const std::vector<OwnedNode> &nodes)
 void release(const RocList &nodes)
 {
     roc::listDecref<QtNode>(nodes, [](const QtNode &node) {
-        // Most nodes have no text or a short one, which is in the node itself.
-        if (!roc::strIsSmall(node.text))
-            roc::strDecref(node.text);
+        switch (kind(node)) {
+        case Bytes:
+            roc::listDecrefPlain<uint8_t>(node.payload.bytes);
+            return;
+        case Words:
+            roc::listDecrefPlain<uint32_t>(node.payload.words);
+            return;
+        default: {
+            // Most nodes have no text or a short one, which is in the node itself.
+            const RocStr &str = text(node);
+            if (!roc::strIsSmall(str))
+                roc::strDecref(str);
+        }
+        }
     });
 }
 
 // ---- packed values ----------------------------------------------------------
 //
-//   kind byte, then: Bool 1 byte | Int, Float 8 bytes | Str length, UTF-8
+//   kind byte, then: Bool 1 byte | Int, Float, DateTime 8 bytes | Str length, UTF-8
+//   Bytes  length, the bytes     (also Words: their bytes)
 //   List   item... End
 //   Record (Field, length, name, value)... End
 //   Tag    payload count, length, name, payload...
 //   Row    value... End          a record without its field names
 //   Object id 8 bytes, length, name
 //
-// Lengths and counts are 4 bytes. Anything else is Null.
+// A Dec is kept as a Float, a Token and a Member as an Int: what QML gets of
+// them. Lengths and counts are 4 bytes. Anything else is Null.
 
 namespace {
 
@@ -377,8 +481,16 @@ QVariant unpackValue(const char *&p)
         return intVariant(take<int64_t>(p));
     case Float:
         return QVariant(std::bit_cast<double>(take<int64_t>(p)));
+    case DateTime:
+        return dateTimeVariant(take<int64_t>(p));
     case Str:
         return QVariant(takeText(p));
+    case Bytes: {
+        const quint32 len = take<quint32>(p);
+        const QByteArray bytes(p, len);
+        p += len;
+        return QVariant(bytes);
+    }
     case List:
     case Row: {
         QVariantList items;
@@ -432,9 +544,11 @@ void skipPacked(const char *&p)
         return;
     case Int:
     case Float:
+    case DateTime:
         p += sizeof(int64_t);
         return;
     case Str:
+    case Bytes:
         skipText(p);
         return;
     case List:
@@ -530,23 +644,45 @@ void Packer::any(const Nodes &nodes, size_t &pos)
         return;
     }
     const QtNode &node = nodes[pos++];
-    switch (node.kind) {
+    switch (kind(node)) {
     case Bool:
         byte(Bool);
-        byte(node.int_field != 0 ? 1 : 0);
+        byte(node.payload.bool_field ? 1 : 0);
         return;
     case Int:
+    case Token:
+    case Member:
+        byte(Int);
+        number(qtvalue::number(node));
+        return;
     case Float:
-        byte(node.kind);
-        number(node.int_field);
+    case Dec:
+        byte(Float);
+        number(qtvalue::number(node));
+        return;
+    case DateTime:
+        byte(DateTime);
+        number(node.payload.date_time);
         return;
     case Str:
         byte(Str);
-        text(node.text);
+        text(node.payload.str);
         return;
+    case Bytes:
+    case Words: {
+        const QByteArrayView raw = rawBytes(node);
+        room(static_cast<size_t>(raw.size()) + 16);
+        byte(Bytes);
+        length(static_cast<size_t>(raw.size()));
+        if (!raw.isEmpty())
+            std::memcpy(m_at, raw.data(), static_cast<size_t>(raw.size()));
+        m_at += raw.size();
+        return;
+    }
     case List:
+    case WholeList:
         byte(List);
-        while (pos < nodes.count && nodes[pos].kind != End)
+        while (pos < nodes.count && kind(nodes[pos]) != End)
             any(nodes, pos);
         ++pos; // End
         room(1);
@@ -554,27 +690,29 @@ void Packer::any(const Nodes &nodes, size_t &pos)
         return;
     case Record:
         byte(Record);
-        while (pos < nodes.count && nodes[pos].kind == Field) {
+        while (pos < nodes.count && isField(nodes[pos])) {
             room(1);
             byte(Field);
-            text(nodes[pos++].text);
+            text(qtvalue::text(nodes[pos++]));
             any(nodes, pos);
         }
         ++pos; // End
         room(1);
         byte(End);
         return;
-    case Tag:
+    case Tag: {
+        const int64_t count = qtvalue::number(node);
         byte(Tag);
-        length(static_cast<size_t>(node.int_field));
-        text(node.text);
-        for (int64_t i = 0; i < node.int_field; ++i)
+        length(static_cast<size_t>(count));
+        text(node.payload.tag._0);
+        for (int64_t i = 0; i < count; ++i)
             any(nodes, pos);
         return;
+    }
     case Object:
         byte(Object);
-        number(node.int_field);
-        text(node.text);
+        number(node.payload.object._1);
+        text(node.payload.object._0);
         return;
     default:
         byte(Null);
@@ -584,14 +722,14 @@ void Packer::any(const Nodes &nodes, size_t &pos)
 
 void Packer::value(const Nodes &nodes, size_t &pos, bool asRow)
 {
-    if (!asRow || pos >= nodes.count || nodes[pos].kind != Record) {
+    if (!asRow || pos >= nodes.count || kind(nodes[pos]) != Record) {
         any(nodes, pos);
         return;
     }
     room(1);
     byte(Row);
     ++pos;
-    while (pos < nodes.count && nodes[pos].kind == Field)
+    while (pos < nodes.count && isField(nodes[pos]))
         any(nodes, ++pos);
     ++pos; // End
     room(1);

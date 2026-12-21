@@ -49,15 +49,20 @@ Host *g_host = nullptr;
 
 using OwnedNodes = std::vector<qtvalue::OwnedNode>;
 
+bool isFieldKind(uint8_t kind) { return kind == qtvalue::Field || kind == qtvalue::Prop; }
+bool opensKind(uint8_t kind) { return kind == qtvalue::List || kind == qtvalue::WholeList || kind == qtvalue::Record; }
+// The id of a group's object in its snapshot.
+bool isIdKind(uint8_t kind) { return kind == qtvalue::Member || kind == qtvalue::Int; }
+
 // The same as qtvalue::skip.
 size_t skipOwned(const OwnedNodes &nodes, size_t pos)
 {
     int64_t values = 1; // still to skip; a list or record counts until its End
     for (; values > 0 && pos < nodes.size(); ++pos) {
         const qtvalue::OwnedNode &node = nodes[pos];
-        if (node.kind == qtvalue::List || node.kind == qtvalue::Record) {
+        if (opensKind(node.kind)) {
             for (++pos; pos < nodes.size() && nodes[pos].kind != qtvalue::End;)
-                pos = nodes[pos].kind == qtvalue::Field ? pos + 1 : skipOwned(nodes, pos);
+                pos = isFieldKind(nodes[pos].kind) ? pos + 1 : skipOwned(nodes, pos);
             --values;
         } else {
             values += (node.kind == qtvalue::Tag ? node.value : 0) - 1;
@@ -78,7 +83,7 @@ void appendWithNewFields(OwnedNodes &out, const OwnedNodes &old, size_t oldPos, 
     QList<QByteArray> known;
     for (size_t pos = oldPos + 1; pos < oldEnd - 1; pos = skipOwned(old, pos + 1))
         known.append(old[pos].text);
-    for (size_t pos = freshPos + 1, next; pos < fresh.size() && fresh[pos].kind == qtvalue::Field; pos = next) {
+    for (size_t pos = freshPos + 1, next; pos < fresh.size() && isFieldKind(fresh[pos].kind); pos = next) {
         next = skipOwned(fresh, pos + 1);
         if (!known.contains(fresh[pos].text))
             out.insert(out.end(), fresh.begin() + pos, fresh.begin() + next);
@@ -96,15 +101,15 @@ OwnedNodes withNewFields(const OwnedNodes &old, const OwnedNodes &fresh, bool gr
         return out;
     }
     // A list of an id and a state for each member.
-    if (old.empty() || fresh.size() < 2 || fresh[1].kind != qtvalue::Int)
+    if (old.empty() || fresh.size() < 2 || !isIdKind(fresh[1].kind))
         return old;
     out.push_back(old[0]);
     size_t pos = 1;
-    for (; pos < old.size() && old[pos].kind == qtvalue::Int; pos = skipOwned(old, pos + 1)) {
+    for (; pos < old.size() && isIdKind(old[pos].kind); pos = skipOwned(old, pos + 1)) {
         size_t from = 1;
-        while (from < fresh.size() && fresh[from].kind == qtvalue::Int && fresh[from].value != old[pos].value)
+        while (from < fresh.size() && isIdKind(fresh[from].kind) && fresh[from].value != old[pos].value)
             from = skipOwned(fresh, from + 1);
-        if (from >= fresh.size() || fresh[from].kind != qtvalue::Int)
+        if (from >= fresh.size() || !isIdKind(fresh[from].kind))
             from = 1;
         out.push_back(old[pos]);
         appendWithNewFields(out, old, pos + 1, fresh, from + 1);
@@ -940,7 +945,7 @@ void Host::post(const QString &object, RocList message, std::function<bool()> wa
     // An object is made right after the call that asked for it, before that
     // call's props reach QML: so a prop or a row that names it finds it.
     if (const qtvalue::Nodes nodes(message);
-        !wanted && nodes.count > 0 && nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create") {
+        !wanted && nodes.count > 0 && qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create") {
         m_creates.push_back({object, keep(message)});
         if (!m_inRoc)
             QTimer::singleShot(0, QCoreApplication::instance(), [this] { makeObjects(); });
@@ -955,7 +960,7 @@ void Host::post(const QString &object, RocList message, std::function<bool()> wa
         const auto found = m_indexByName.constFind(object);
         if (found == m_indexByName.constEnd()) {
             const qtvalue::Nodes nodes(message);
-            if (nodes.count > 0 && nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create")
+            if (nodes.count > 0 && qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create")
                 qCritical("roc-qt: an object of the kind %s was made, but the platform doesn't know the kind: the "
                           "object whose handler makes it needs `.creates(qt_...)` with the kind's builder",
                           qPrintable(object));
@@ -991,8 +996,8 @@ void Host::invoke(quint64 index, RocList message)
     // went before the message that makes it came (its maker failed) is not made.
     if (index < m_objects.size() && m_objects[index].group && message.length >= 2) {
         const qtvalue::Nodes nodes(message);
-        const uint64_t id = static_cast<uint64_t>(nodes[1].int_field);
-        if (nodes[0].kind == qtvalue::Tag && roc::strToBytes(nodes[0].text) == "Create" && id >= roc::tokens::FirstObjectId
+        const uint64_t id = static_cast<uint64_t>(qtvalue::number(nodes[1]));
+        if (qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create" && id >= roc::tokens::FirstObjectId
             && !roc::tokens::isLive(roc::tokens::kindOfGroup(m_objects[index].group->name().toUtf8()), id)) {
             qtvalue::release(message);
             return;
@@ -1003,7 +1008,7 @@ void Host::invoke(quint64 index, RocList message)
     if (index < m_objects.size()) {
         const Exposed &exposed = m_objects[index];
         const qtvalue::Nodes nodes(message);
-        target = exposed.group ? Address{exposed.group->name(), nodes.count >= 2 ? nodes[1].int_field : -1}
+        target = exposed.group ? Address{exposed.group->name(), nodes.count >= 2 ? qtvalue::number(nodes[1]) : -1}
                                : Address{exposed.object->name(), -1};
     }
     const std::optional<Address> replyTo = std::exchange(m_replyTo, std::nullopt);
@@ -1041,14 +1046,14 @@ void Host::invoke(quint64 index, RocList message)
 
         // What the object listens to now: its id, and the objects in a list.
         const qtvalue::Nodes listens(result.listens);
-        if (listens.count >= 2 && listens[0].kind == qtvalue::Int) {
+        if (listens.count >= 2 && qtvalue::kind(listens[0]) == qtvalue::Int) {
             QList<Address> objects;
-            for (size_t pos = 2; pos < listens.count && listens[pos].kind == qtvalue::Object; ++pos)
-                objects.append({roc::strToQString(listens[pos].text), listens[pos].int_field});
-            listen({target.first, listens[0].int_field}, objects);
+            for (size_t pos = 2; pos < listens.count && qtvalue::kind(listens[pos]) == qtvalue::Object; ++pos)
+                objects.append({roc::strToQString(qtvalue::text(listens[pos])), qtvalue::number(listens[pos])});
+            listen({target.first, qtvalue::number(listens[0])}, objects);
         }
-        if (changes.count >= 2 && changes[0].kind == qtvalue::Tag && roc::strToBytes(changes[0].text) == "Removed")
-            forget({target.first, changes[1].int_field});
+        if (changes.count >= 2 && qtvalue::kind(changes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(changes[0])) == "Removed")
+            forget({target.first, qtvalue::number(changes[1])});
     }
     qtvalue::release(result.changes);
     qtvalue::release(result.signals);

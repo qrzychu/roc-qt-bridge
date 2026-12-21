@@ -390,8 +390,8 @@ public:
     // `Watch(every_ms, processes)`; 0 ms is once.
     void start(quint64 id, const qtvalue::Nodes &request, const Reply &reply) override
     {
-        const int interval = int(qMin<qint64>(request[1].int_field, 24 * 60 * 60 * 1000));
-        const bool processes = request[2].int_field != 0;
+        const int interval = int(qMin<qint64>(qtvalue::number(request[1]), 24 * 60 * 60 * 1000));
+        const bool processes = qtvalue::number(request[2]) != 0;
         QMetaObject::invokeMethod(m_sampler, [=, sampler = m_sampler] { sampler->start(id, interval, processes, reply); });
     }
     void stop(quint64 id) override

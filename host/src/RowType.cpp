@@ -160,19 +160,21 @@ QByteArray RowType::nameFor(const QString &object, const QString &prop)
 
 std::optional<RowFields> RowType::fieldsAt(const qtvalue::Nodes &nodes, size_t pos)
 {
-    if (pos + 1 >= nodes.count || nodes[pos].kind != qtvalue::List || nodes[pos + 1].kind != qtvalue::Record)
+    if (pos + 1 >= nodes.count || !qtvalue::isListStart(nodes[pos]) || qtvalue::kind(nodes[pos + 1]) != qtvalue::Record)
         return std::nullopt;
     RowFields fields;
-    for (size_t p = pos + 2; p < nodes.count && nodes[p].kind == qtvalue::Field;) {
+    for (size_t p = pos + 2; p < nodes.count && qtvalue::isField(nodes[p]);) {
         RowField::Type type = RowField::Variant;
-        switch (nodes[p + 1].kind) {
+        switch (qtvalue::kind(nodes[p + 1])) {
         case qtvalue::Bool:
             type = RowField::Bool;
             break;
         case qtvalue::Int:
+        case qtvalue::Token:
             type = RowField::Int;
             break;
         case qtvalue::Float:
+        case qtvalue::Dec:
             type = RowField::Float;
             break;
         case qtvalue::Str:
@@ -181,7 +183,7 @@ std::optional<RowFields> RowType::fieldsAt(const qtvalue::Nodes &nodes, size_t p
         default:
             break;
         }
-        fields.append({roc::strToBytes(nodes[p].text), type});
+        fields.append({roc::strToBytes(qtvalue::text(nodes[p])), type});
         p = qtvalue::skip(nodes, p + 1);
     }
     return fields;

@@ -14,8 +14,10 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlAbstractUrlInterceptor>
 #include <QQmlError>
 #include <QPointer>
+#include <QResource>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -222,14 +224,16 @@ Host::~Host()
 
 QString Host::resolveQml(const QString &path, QDir &baseDir)
 {
-    // A packaged app (`roc-qt package`) has its QML next to the exe and no
-    // source there: then nothing else counts, so it runs the same from any
-    // working directory.
+    // A packaged app (`roc-qt package`) has its QML in qml.rcc next to the
+    // exe and no source there: then nothing else counts, so it runs the same
+    // from any working directory.
     const QDir exe(QCoreApplication::applicationDirPath());
-    m_packaged = QFileInfo::exists(exe.filePath(path)) && !QFileInfo::exists(exe.filePath("main.roc"));
+    m_packaged = QFileInfo::exists(exe.filePath(PackageResources)) && !QFileInfo::exists(exe.filePath("main.roc"));
     if (m_packaged) {
         baseDir = exe;
-        return exe.absoluteFilePath(path);
+        usePackage(exe);
+        const QString file = ":/" + path;
+        return QFileInfo::exists(file) ? file : QString();
     }
     // The app names its QML relative to the project (`qml/Main.qml`): try
     // ROC_QT_PROJECT, the working directory, then the executable's directory
@@ -252,6 +256,51 @@ QString Host::resolveQml(const QString &path, QDir &baseDir)
         }
     }
     return {};
+}
+
+namespace {
+
+// A URL the app's QML makes from its own (`Qt.resolvedUrl("../assets/a.qsb")`)
+// is a qrc: URL in a package. What qml.rcc doesn't have is a file of the
+// package: the same path from the exe's folder (`assets\a.qsb`).
+class PackageFiles : public QQmlAbstractUrlInterceptor
+{
+public:
+    explicit PackageFiles(const QDir &dir) : m_dir(dir) {}
+    QUrl intercept(const QUrl &url, DataType type) override
+    {
+        if (type != UrlString || url.scheme() != "qrc" || QFileInfo::exists(':' + url.path()))
+            return url;
+        const QString file = m_dir.filePath(url.path().mid(1));
+        return QFileInfo::exists(file) ? QUrl::fromLocalFile(file) : url;
+    }
+
+private:
+    const QDir m_dir;
+};
+
+} // namespace
+
+// The package's layout (`roc-qt package`): the app's QML and every qmldir in
+// qml.rcc, the QML modules' DLLs in qt\qml-plugins, what Qt can't read from
+// resources (schema.sql, assets, licences) as files.
+void Host::usePackage(const QDir &exe)
+{
+    static bool registered = false;
+    if (!registered && !QResource::registerResource(exe.filePath(PackageResources)))
+        qCritical("roc-qt: cannot read %s", qPrintable(QDir::toNativeSeparators(exe.filePath(PackageResources))));
+    registered = true;
+    // Qt looks there by itself too; this puts it first.
+    m_engine.addImportPath("qrc:/qt/qml");
+    // A qmldir in resources names its plugin; Qt looks for the DLL here.
+    m_engine.addPluginPath(exe.filePath("qt/qml-plugins"));
+    static PackageFiles files(exe);
+    m_engine.addUrlInterceptor(&files);
+}
+
+QUrl Host::qmlUrl(const QString &file)
+{
+    return file.startsWith(":/") ? QUrl("qrc" + file) : QUrl::fromLocalFile(file);
 }
 
 QString Host::filePath(const QString &path) const
@@ -556,7 +605,7 @@ bool Host::loadQml()
         engine->rootContext()->setContextProperty(name, object);
     }
 
-    QQmlComponent main(engine, QUrl::fromLocalFile(file));
+    QQmlComponent main(engine, qmlUrl(file));
     QQmlComponent errorWindow(engine);
     QQmlComponent *component = &main;
     QObject *root = main.isReady() ? main.beginCreate(engine->rootContext()) : nullptr;
@@ -621,7 +670,9 @@ bool Host::loadQml()
 bool Host::findQml(const QString &path)
 {
     m_qmlFile = resolveQml(path, m_projectDir);
-    if (m_qmlFile.isEmpty())
+    if (m_qmlFile.isEmpty() && m_packaged)
+        qCritical("roc-qt: QML file '%s' is not in %s", qPrintable(path), PackageResources);
+    else if (m_qmlFile.isEmpty())
         qCritical("roc-qt: QML file '%s' not found (looked in ROC_QT_PROJECT, the working directory and next to "
                   "the executable)",
                   qPrintable(path));

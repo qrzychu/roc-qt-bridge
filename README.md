@@ -231,8 +231,8 @@ folder under its own name (`qrc:/qml/Main.qml`) and each `qmldir` under
 registers the file when the app starts, loads the QML from it, and tells Qt to
 find the modules' DLLs in `qt\qml-plugins\`. A URL the QML makes from its own
 that leads out of the QML folder, such as `Qt.resolvedUrl("../assets/a.qsb")`,
-is the file of that path in the exe's folder (`assets\a.qsb`): media and
-databases stay files, as Qt can't play or open them from a resource file.
+is the file of that path in the exe's folder (`assets\a.qsb`). `assets\` stays
+a folder so that SQLite and the media players get real files.
 
 **The app's database.** A packaged app may be in a folder it can't write to
 (Program Files), so `roc_qt.sqlite` is in the user's local app data:

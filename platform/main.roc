@@ -2,7 +2,7 @@ platform ""
 	requires {
 		main : {} -> { qml : Str, entities : List(Entity) }
 	}
-	exposes [Clipboard, Devices, Drawing, Entity, Files, Host, Http, Logger, Motion, Pty, QApp, QtCache, QtList, QtObject, QtValue, QtView, SQLite, Service, Slots, Taskbar, Tcp, Telemetry, Text, Token, Translations, WindowFrame]
+	exposes [Clipboard, Devices, Drawing, Entity, Files, Host, Http, Logger, Motion, Pty, QApp, QtBytes, QtCache, QtDateTime, QtList, QtObject, QtValue, QtView, QtWords, SQLite, Service, Slots, Taskbar, Tcp, Telemetry, Text, Token, Translations, WindowFrame]
 	packages {}
 	provides {
 		"roc_qt_describe": describe_for_host,
@@ -89,11 +89,14 @@ platform ""
 		},
 	}
 
+import QtBytes
 import QtCache
+import QtDateTime
 import QtList
 import QtObject
 import QtValue
 import QtView
+import QtWords
 import QApp
 import Entity
 import Slots

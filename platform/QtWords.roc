@@ -8,8 +8,9 @@ import QtValue
 ## (an `ArrayBuffer` from QML is `QtBytes`). Snapshots for a hot reload and
 ## messages between objects keep them.
 ##
-## Two values compare word by word, also when the platform diffs the props: a
-## large one that changes often wants a version number beside it in the props.
+## Two values compare word by word, also when the platform diffs the props: for a
+## large one that changes often, that is the cost of every call. A type that
+## compares by a version number instead, as a `QtList` does, is still to come.
 QtWords := { words : List(U32) }.{
 
 	from_list : List(U32) -> QtWords

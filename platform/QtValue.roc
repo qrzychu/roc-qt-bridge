@@ -36,8 +36,8 @@
 ## number) and the tag. Floats travel as bits so that encoded values compare
 ## with `==`, which is how the platform diffs props before anything reaches
 ## the host: see `changed_fields`. `Bytes` and `Words` compare element by
-## element: a large one that changes often wants a version number beside it,
-## so that the diff can tell by that.
+## element, at every call: a large value that changes often wants a version
+## node beside it that the diff compares instead, as a `QtList` has (`Log`).
 ##
 ## `Counter(Save)` is `[Tag("Counter", 1), Tag("Save", 0)]`;
 ## `{ count: 1, dirty: true }` is `[RecordStart, Prop("count"), Int(1), Prop("dirty"), Bool(Bool.True), End]`.

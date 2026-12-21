@@ -4,8 +4,9 @@ import QtValue
 ## `ArrayBuffer`, and an `ArrayBuffer` (or a `QByteArray`) from QML parses as
 ## one. A plain `List(U8)` is a list of numbers instead, a node for each.
 ##
-## Two values compare byte by byte, also when the platform diffs the props: a
-## large one that changes often wants a version number beside it in the props.
+## Two values compare byte by byte, also when the platform diffs the props: for a
+## large one that changes often, that is the cost of every call. A type that
+## compares by a version number instead, as a `QtList` does, is still to come.
 QtBytes := { bytes : List(U8) }.{
 
 	from_list : List(U8) -> QtBytes

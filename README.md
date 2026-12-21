@@ -173,6 +173,11 @@ makes `examples\todos\build\package\todos\`, replacing the one from last time.
 Zip that folder, unzip it on another Windows 10 or 11 x64 computer, and start
 `todos.exe` there. Nothing has to be installed: not Qt, Roc or Visual Studio.
 
+The exe is named after the app: its folder (`todos.exe`), or its file for
+`<file>.roc`. `--name=<name>` names it `<name>.exe` instead, and the folder
+`build\package\<name>\`. The name is also the folder of the app's database (see
+below), so keep it once the app is in use.
+
 The command checks the QML like `build` (problems fail it), builds the Roc code
 with `--opt=speed`, and then finds what the app needs from Qt:
 
@@ -183,6 +188,9 @@ with `--opt=speed`, and then finds what the app needs from Qt:
   Windows when the app names none (FluentWinUI3 on Windows 11, Windows on 10),
   and the styles those fall back on. An app that picks another style at run
   time (`QT_QUICK_CONTROLS_STYLE`) has to import it somewhere.
+  Of a module that loads its QML from its DLL (its `qmldir` says `prefer :/`,
+  as in all of Qt's and roc-qt's) only the `qmldir` and the DLLs are copied:
+  the `.qml` files and images next to them are for tools.
 - **Plugins** by the Qt libraries in use, because Qt loads them by name:
   `qwindows` (and `qoffscreen`, for the check below), all image formats, the
   SQLite driver, Windows' own TLS (schannel; not OpenSSL), and for Qt Multimedia
@@ -200,15 +208,16 @@ What is in the folder:
 | `qml\`, `assets\`, `schema.sql` | the app's own files (the last two if it has them) |
 | `roc.types.json` | the app's Roc types: slot methods and typed rows in QML |
 | `*.dll` | Qt, what Qt needs, and the MSVC runtime |
-| `qt\plugins\`, `qt\qml\` | Qt's plugins and QML modules |
+| `qt\plugins\`, `qt\qml\` | Qt's plugins, and its QML modules: a `qmldir` and a DLL each |
 | `qt.conf` | where those two are, relative to the exe |
 | `THIRD-PARTY-LICENSES.txt` | the licence of every DLL, see below |
 
 Not in it: the source, tests, `roc.qmltypes`, the hot-reload build, and the
 `roc_qt.sqlite` of your own runs.
 
-**Size.** `examples/todos` is 60 MB in about 1100 files, of which the app is
-1 MB. Qt Graphs adds 11 MB, Qt Multimedia with ffmpeg about 120 MB.
+**Size.** `examples/todos` is 59 MB in 109 files, of which the app is 2 MB:
+45 DLLs next to the exe (52 MB), 16 plugins, 20 QML modules (41 files). Qt
+Graphs adds 11 MB and about 10 files, Qt Multimedia with ffmpeg about 120 MB.
 
 **The app's database.** A packaged app may be in a folder it can't write to
 (Program Files), so `roc_qt.sqlite` is in the user's local app data:
@@ -233,12 +242,17 @@ The check can't see what the app only uses later (a file it opens on a click),
 and "only Windows on `PATH`" still means this computer's Windows.
 
 **Options.** `--console` keeps the console window, to read the app's log.
+`--name=<name>` names the exe, see above.
 `--no-ffmpeg` leaves out Qt Multimedia's ffmpeg backend, so that Qt uses
 Windows Media Foundation: smaller and without the GPL, but with other formats, and
 without the samples of `RocQt.Audio`. Not listened to yet.
 
 **Not solved.**
 
+- One exe with everything in it would need Qt built as static libraries, which
+  conda-forge doesn't offer, and under the LGPL the app's object files would
+  have to be given out too, so that people can link it with another Qt. So
+  Qt's DLLs, plugins and QML module DLLs stay separate files.
 - No installer, no Start menu entry, no uninstaller, no updates: it is a folder.
 - No signature. Windows SmartScreen may warn about an unknown publisher, and a
   zip from the internet is marked as such. A code-signing certificate fixes the

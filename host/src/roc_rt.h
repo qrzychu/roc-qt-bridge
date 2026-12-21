@@ -181,6 +181,17 @@ void listDecref(const RocList &l, Release release)
     roc_dealloc(alloc - headerBytes(alignof(T), true), align);
 }
 
+// Release a list whose elements are not refcounted (List(U8), List(U32)).
+template <typename T>
+void listDecrefPlain(const RocList &l)
+{
+    uint8_t *alloc = listAllocation(l);
+    if (!alloc || !decrefIsLast(alloc))
+        return;
+    const size_t align = alignof(T) > sizeof(size_t) ? alignof(T) : sizeof(size_t);
+    roc_dealloc(alloc - headerBytes(alignof(T), false), align);
+}
+
 template <typename T>
 const T *listElements(const RocList &l) { return static_cast<const T *>(l.elements); }
 

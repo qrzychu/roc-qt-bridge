@@ -22,9 +22,10 @@ std::vector<MemberNodes> membersOf(const qtvalue::Nodes &nodes)
 {
     std::vector<MemberNodes> members;
     size_t pos = 1; // after List
-    while (pos + 1 < nodes.count && nodes[pos].kind == qtvalue::Int) {
+    // Each id is an `Int`, or in a snapshot a `Member`.
+    while (pos + 1 < nodes.count && (qtvalue::kind(nodes[pos]) == qtvalue::Int || qtvalue::kind(nodes[pos]) == qtvalue::Member)) {
         const size_t end = qtvalue::skip(nodes, pos + 1);
-        members.push_back({static_cast<quint64>(nodes[pos].int_field), nodes.slice(pos + 1, end)});
+        members.push_back({static_cast<quint64>(qtvalue::number(nodes[pos])), nodes.slice(pos + 1, end)});
         pos = end;
     }
     return members;
@@ -193,12 +194,12 @@ void RocGroup::update(const qtvalue::Nodes &nodes)
 
 void RocGroup::apply(const qtvalue::Nodes &change)
 {
-    if (change.count < 2 || change[0].kind != qtvalue::Tag || change[1].kind != qtvalue::Int) {
+    if (change.count < 2 || qtvalue::kind(change[0]) != qtvalue::Tag || qtvalue::kind(change[1]) != qtvalue::Int) {
         qWarning("roc-qt: %s: malformed change to a group", qPrintable(m_name));
         return;
     }
-    const QByteArray what = roc::strToBytes(change[0].text);
-    const quint64 id = static_cast<quint64>(change[1].int_field);
+    const QByteArray what = roc::strToBytes(qtvalue::text(change[0]));
+    const quint64 id = static_cast<quint64>(qtvalue::number(change[1]));
     const qtvalue::Nodes rest = change.slice(2, change.count);
     const int row = rowOf(id);
     if (what == "Changed" && row >= 0) {
@@ -217,9 +218,9 @@ void RocGroup::apply(const qtvalue::Nodes &change)
 
 void RocGroup::emitSignals(const qtvalue::Nodes &nodes)
 {
-    if (nodes.count < 2 || nodes[0].kind != qtvalue::Int)
+    if (nodes.count < 2 || qtvalue::kind(nodes[0]) != qtvalue::Int)
         return;
-    const quint64 id = static_cast<quint64>(nodes[0].int_field);
+    const quint64 id = static_cast<quint64>(qtvalue::number(nodes[0]));
     for (const Member &member : std::as_const(m_members)) {
         if (member.id == id) {
             member.object->emitRocSignals(nodes, 1);

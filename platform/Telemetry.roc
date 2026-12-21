@@ -43,7 +43,7 @@ Telemetry := [].{
 			path: address.path,
 			tag: "Measured",
 			id,
-			request: [QtValue.tag("Watch", 2), QtValue.int(every_ms.to_i64_wrap()), QtValue.bool(processes)],
+			request: [Tag("Watch", 2), Int(every_ms.to_i64_wrap()), Bool(processes)],
 		})
 
 	stop! : U64 => {}

@@ -115,7 +115,7 @@ public:
     void call(const qtvalue::Nodes &request, qtvalue::Builder &answer) override
     {
         size_t pos = 1;
-        if (request[0].kind == qtvalue::Tag) {
+        if (qtvalue::kind(request[0]) == qtvalue::Tag) {
             m_written = qtvalue::read(request, pos).toString();
             m_writing = true;
             QGuiApplication::clipboard()->setText(m_written);

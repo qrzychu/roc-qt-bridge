@@ -27,7 +27,7 @@ Files := [].{
 
 	describe! : Slots.Address([FilesFound({ id : U64, answer : Files.Found }), ..others], _), U64, List(Str) => {}
 	describe! = |address, id, paths|
-		Files.start!(address.object, address.path, "FilesFound", id, [QtValue.tag("describe", 1)].concat(QtValue.encode(paths)))
+		Files.start!(address.object, address.path, "FilesFound", id, [Tag("describe", 1)].concat(QtValue.encode(paths)))
 
 	## What is directly in a folder, by name, without hidden files. `limit` is
 	## for the files and for the folders; `more` says that some were left out.
@@ -53,13 +53,13 @@ Files := [].{
 	## The SHA-256 of a file's content, in hexadecimal.
 	sha256! : Slots.Address([Hashed({ id : U64, answer : [Sha256(Str), Failed(Str)] }), ..others], _), U64, Str => {}
 	sha256! = |address, id, path|
-		Files.start!(address.object, address.path, "Hashed", id, [QtValue.tag("sha256", 1), QtValue.str(path)])
+		Files.start!(address.object, address.path, "Hashed", id, [Tag("sha256", 1), Str(path)])
 
 	## From now on, send `FileChanged({ id, answer })`, with the path, whenever the
 	## file changes, goes or comes back, or something directly in the folder does.
 	watch! : Slots.Address([FileChanged({ id : U64, answer : Str }), ..others], _), U64, Str => {}
 	watch! = |address, id, path|
-		Files.start!(address.object, address.path, "FileChanged", id, [QtValue.tag("watch", 1), QtValue.str(path)])
+		Files.start!(address.object, address.path, "FileChanged", id, [Tag("watch", 1), Str(path)])
 
 	## Stop any of these; no answer comes after this.
 	stop! : U64 => {}
@@ -69,5 +69,5 @@ Files := [].{
 	start! = |object, path, tag, id, request| Service.start!({ service: "files", object, path, tag, id, request })
 
 	limited : Str, Str, U64 -> List(QtValue.Node)
-	limited = |what, path, limit| [QtValue.tag(what, 2), QtValue.str(path), QtValue.int(limit.to_i64_wrap())]
+	limited = |what, path, limit| [Tag(what, 2), Str(path), Int(limit.to_i64_wrap())]
 }

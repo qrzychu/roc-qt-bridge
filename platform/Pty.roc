@@ -26,15 +26,15 @@ Pty := [].{
 
 	## What the keyboard would send: `"\r"` is Enter, `"\u(3)"` Ctrl+C.
 	write! : U64, Str => {}
-	write! = |id, text| Service.tell!("pty", id, [QtValue.tag("Write", 1), QtValue.str(text)])
+	write! = |id, text| Service.tell!("pty", id, [Tag("Write", 1), Str(text)])
 
 	## Tell the program that its window has another size.
 	resize! : U64, { columns : U64, rows : U64 } => {}
-	resize! = |id, size| Service.tell!("pty", id, [QtValue.tag("Resize", 1)].concat(QtValue.encode(size)))
+	resize! = |id, size| Service.tell!("pty", id, [Tag("Resize", 1)].concat(QtValue.encode(size)))
 
 	## End the program at once. Its last output and `Exited` still come.
 	kill! : U64 => {}
-	kill! = |id| Service.tell!("pty", id, [QtValue.tag("Kill", 0)])
+	kill! = |id| Service.tell!("pty", id, [Tag("Kill", 0)])
 
 	## End it at once, and send no more messages.
 	stop! : U64 => {}

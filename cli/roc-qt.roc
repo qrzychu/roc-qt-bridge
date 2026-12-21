@@ -557,7 +557,8 @@ launch_dev! = |{ root, qt }, target, args| {
 }
 
 ## Regenerates the host's view of the platform's types with Roc's C glue
-## spec, then patches what cl.exe can't compile (`__int128` in RocDec).
+## spec, then patches what cl.exe can't compile: `__int128` in RocDec, and a
+## payload member named `bool` (the `Bool` variant of `QtValue.Node`).
 glue! = |{ root, .. }| {
 	parent = parent_dir(root)
 	spec = env_or!("ROC_QT_GLUE_SPEC", "${parent_dir(parent)}\\roc\\src\\glue\\src\\CGlue.roc")
@@ -570,9 +571,11 @@ glue! = |{ root, .. }| {
 	check_exit(ran.status, "roc glue")?
 	header = Path.utf8("${out_dir}\\roc_platform_abi.h")
 	text = Path.read_utf8!(header)?
-	patched = patch_roc_dec(text)
+	dec_patched = patch_roc_dec(text)
+	patched = patch_bool_member(dec_patched)
 	Path.write_utf8!(header, patched)?
-	if patched == text Stdout.line!("glue: RocDec already patched or changed shape; check ${header.display()}")? else Stdout.line!("glue: wrote ${header.display()} (RocDec patched for cl.exe)")?
+	if dec_patched == text Stdout.line!("glue: RocDec already patched or changed shape; check ${header.display()}")? else Stdout.line!("glue: wrote ${header.display()} (RocDec patched for cl.exe)")?
+	if patched != dec_patched Stdout.line!("glue: renamed the payload member `bool` to `bool_field`")?
 	Ok({})
 }
 
@@ -597,6 +600,18 @@ patch_roc_dec = |text|
 
 expect patch_roc_dec("a\n${roc_dec_original}b") == "a\n${roc_dec_patched}b"
 expect patch_roc_dec(patch_roc_dec(roc_dec_original)) == roc_dec_patched
+
+## CGlue names a payload member after its tag, and renames C keywords (`int`
+## becomes `int_field`) but not `bool`, which C++ and C23 have: `bool bool;`
+## doesn't compile. It becomes `bool_field`, as CGlue would name it.
+patch_bool_member = |text|
+	text
+		.replace_each("    bool bool;\n", "    bool bool_field; /* PATCHED by roc-qt glue: `bool` is a keyword */\n")
+		.replace_each("payload.bool ", "payload.bool_field ")
+		.replace_each("payload.bool;", "payload.bool_field;")
+
+expect patch_bool_member("    bool bool;\n    out.payload.bool = payload;\n    return value->payload.bool;\n") == "    bool bool_field; /* PATCHED by roc-qt glue: `bool` is a keyword */\n    out.payload.bool_field = payload;\n    return value->payload.bool_field;\n"
+expect patch_bool_member("    bool many;\n") == "    bool many;\n"
 
 ## A new app next to the platform: main.roc, qml/Main.qml.
 new_app! = |dir| {

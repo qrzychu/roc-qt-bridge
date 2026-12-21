@@ -9,8 +9,8 @@ import QtValue
 ## text, so Roc has no reason to copy it. Two tokens are equal when their ids
 ## are.
 ##
-## In `QtValue` nodes a token is an `Int` node with the id, whose `text` is the
-## block: a message that is queued holds the token itself. Where the host
+## In `QtValue` nodes a token is a `Token` node: the id, and the block. QML
+## sees the id. A message that is queued holds the token itself. Where the host
 ## copies nodes out of Roc's memory (hot reload), it sees the block's text and
 ## makes a new block for the id when it makes Roc nodes again.
 Token := { id : U64, block : Str }.{
@@ -34,25 +34,28 @@ Token := { id : U64, block : Str }.{
 
 	## The node a token is: see `encoder_for`. For types that wrap a token.
 	to_node : Token -> QtValue.Node
-	to_node = |token| QtValue.node(QtValue.kind_int, token.block, token.id.to_i64_wrap())
+	to_node = |token| Token(token.id, token.block)
 
-	from_node : QtValue.Node -> Token
-	from_node = |n| { id: n.int.to_u64_wrap(), block: n.text }
+	## A `Token` node, or an `Int` (a token from QML, without a block).
+	from_node : QtValue.Node -> Try(Token, [NotAToken])
+	from_node = |n|
+		match n {
+			Token(number, block) => Ok({ id: number, block })
+			Int(number) => Ok({ id: number.to_u64_wrap(), block: "" })
+			_ => Err(NotAToken)
+		}
 
 	encoder_for : QtValue.Format -> (Token, List(QtValue.Node) -> Try(List(QtValue.Node), err))
 	encoder_for = |_|
-		|token, nodes| Ok(nodes.append(QtValue.node(QtValue.kind_int, token.block, token.id.to_i64_wrap())))
+		|token, nodes| Ok(nodes.append(Token(token.id, token.block)))
 
 	parser_for : QtValue.Format -> (QtValue.Cursor -> Try({ value : Token, rest : QtValue.Cursor }, [InvalidQtValue]))
 	parser_for = |_|
-		|cursor| {
-			n = QtValue.current(cursor)?
-			if n.kind == QtValue.kind_int {
-				Ok({ value: { id: n.int.to_u64_wrap(), block: n.text }, rest: QtValue.advance(cursor) })
-			} else {
-				Err(InvalidQtValue)
+		|cursor|
+			match Token.from_node(QtValue.current(cursor)?) {
+				Ok(token) => Ok({ value: token, rest: QtValue.advance(cursor) })
+				Err(NotAToken) => Err(InvalidQtValue)
 			}
-		}
 }
 
 # A token without a block, as one that came from QML: enough to compare with.
@@ -83,5 +86,5 @@ expect {
 	nodes = QtValue.encode({ token: b })
 	parsed : Try({ token : Token }, _)
 	parsed = QtValue.parse(nodes)
-	nodes.get(2) == Ok(QtValue.node(QtValue.kind_int, "roc-qt:token:00000001:0000000000000003", 3)) and parsed.map_ok(|value| value.token.is_held()) == Ok(Bool.True)
+	nodes.get(2) == Ok(Token(3, "roc-qt:token:00000001:0000000000000003")) and parsed.map_ok(|value| value.token.is_held()) == Ok(Bool.True)
 }

@@ -1,0 +1,8 @@
+# The app's Roc objects for the QML tools, and the row types of its lists
+# (see roc-qt types).
+typeinfo ../build/roc.qmltypes
+import Roc
+# `Drawing` is an Item.
+depends QtQuick
+# The app's texts (roc-qt translations).
+singleton Tr Tr.qml

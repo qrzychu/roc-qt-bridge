@@ -34,6 +34,7 @@
 #include "RowType.h"
 #include "Service.h"
 #include "Sqlite.h"
+#include "Translations.h"
 #include "roc_rt.h"
 
 #ifdef Q_OS_WIN
@@ -596,6 +597,8 @@ bool Host::loadQml()
         engine->clearComponentCache();
     }
     ++m_qmlLoads;
+    // A fresh engine starts in the system's language, with a translator of its own.
+    translations::prepare(*engine);
     for (const Exposed &exposed : m_objects) {
         QObject *object = exposed.group ? static_cast<QObject *>(exposed.group.get()) : exposed.object.get();
         const QString name = exposed.group ? exposed.group->modelName() : exposed.object->name();
@@ -922,6 +925,12 @@ void Host::reloadQml()
     if (!m_dev)
         destroyRoot();
     loadQml();
+}
+
+void Host::retranslate(const QString &language)
+{
+    qml().setUiLanguage(language);
+    qml().retranslate();
 }
 
 // Takes ownership of `message`. Resolved by name when it runs, so a post

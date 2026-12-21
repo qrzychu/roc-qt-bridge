@@ -36,14 +36,15 @@ rows that changed, and of a group of objects only the one that changed. See
 
 | Path | What |
 | --- | --- |
-| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, `Text`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
+| `platform/` | The Roc platform: `QtObject` (builder), `QApp`, `Entity`, `QtValue` (the value format), `QtList`, `QtCache` and `QtView` (long lists and tables), `Slots`, `Host`, `Logger`, `SQLite`, `Drawing`, `Text`, and the host features `Files`, `Clipboard`, `Http`, `Tcp`, `Telemetry`, `Motion`, `Taskbar`, `Translations`, `WindowFrame`, `Pty`, `Devices`, `Service`. `main.roc` is the platform, `dev.roc` the same for hot reload |
 | `host/` | The C++/Qt host (`host.lib`, and `roc_qt_dev.exe` for `dev` and `ui-test`): `RocObject` (dynamic QObject), `RocGroup`, `RocListModel`, `Host` (objects, invoke, hot reload), and one file for each host feature. `host/audio` is `RocQt.Audio`, a QML module of its own |
-| `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli) |
+| `cli/roc-qt.roc` | The CLI, written in Roc (basic-cli). `cli/I18n.roc` makes an app's translations |
 | `examples/todos` | A todo list in which every todo is an object of its own (`create_many`), and a writable `draft` validated as you type |
 | `examples/todos-elm` | The same todo list as one object, Elm style: one state, a pure `update`, rows as plain records |
 | `examples/todos-modules` | The same todo list with each object in a file of its own, and the annotations that takes. [The three styles compared](examples/todos-styles.md) |
 | `examples/pin-lock` | A state with an opaque type (`::`) in it: the PIN and the rules for it live in `Lock.roc`, out of reach of the rest of the app and of QML |
 | `examples/prop-mistakes` | Two mistakes in the props that stop an app at start, and the UI test that expects their messages |
+| `examples/translations` | Texts in English, Polish and Spanish, switched at once: texts Roc chooses (with arguments), texts QML shows, numbers, and Qt's own. A wrong name is a compile error on both sides. See [Translations](#translations) |
 | `examples/long-list` | 10,000 rows as a `QtList`: a change to one row costs the same as in a list of five |
 | `examples/data-grid` | A table of 10,000 people from a `QtCache`: search, sort by column, scrolling through all rows, edits in place, live updates; with a grid component in QML |
 | `examples/roc-and-cpp` | Roc working out a savings calculator, Qt Graphs (a C++ library) drawing it |
@@ -140,6 +141,7 @@ roc cli/roc-qt.roc -- build examples/todos     check the QML, build examples/tod
 roc cli/roc-qt.roc -- package examples/todos   a folder that runs on a computer without Qt (see below)
 roc cli/roc-qt.roc -- new examples/mine        scaffold an app
 roc cli/roc-qt.roc -- types examples/todos     describe the Roc objects to QML editors
+roc cli/roc-qt.roc -- translations examples/translations   make Tr.roc, Tr.qml and the .qm files from i18n/
 roc cli/roc-qt.roc -- test examples/todos      roc test
 roc cli/roc-qt.roc -- ui-test examples/todos   run the app's UI tests without a window (see below)
 roc cli/roc-qt.roc -- host [--clean]           rebuild host.lib after C++ changes
@@ -215,6 +217,7 @@ What is in the folder:
 | `qt\plugins\` | Qt's plugins |
 | `qt\qml-plugins\` | the DLLs of the QML modules, all in one folder |
 | `qt.conf` | where the plugins are, relative to the exe |
+| `translations\` | Qt's own texts (`qtbase_pl.qm`, `qtdeclarative_pl.qm`) in each language of an app with [translations](#translations); the app's own are in `qml.rcc` |
 | `THIRD-PARTY-LICENSES.txt` | the licence of every DLL, see below |
 
 Not in it: the source, tests, `roc.qmltypes`, the hot-reload build, and the
@@ -1033,6 +1036,93 @@ however they are written:
 
 Not built: a step that fetches something for each row in the background. Numbers are in
 [docs/performance.md](docs/performance.md#tables).
+
+### Translations
+
+An app's texts are in its folder `i18n`, one file per language: `en.txt`, `pl.txt`, `es.txt`.
+English is the source: its keys and arguments are the ones the other files must have.
+
+```
+# i18n/en.txt                          # i18n/pl.txt
+Add = Add one                          Add = Dodaj jeden
+Greeting = Hello, %1! Clicks: %2.      Greeting = Cześć, %1! Kliknięcia: %2.
+```
+
+The format of a line:
+
+- **The key** starts with a letter, then letters, digits and `_`.
+- **The text** is UTF-8. Spaces around it go, `\n` is a new line and `\\` a backslash.
+- **Arguments** are `%1` to `%9`, in any order in a translation.
+- **Other lines** are empty, or comments starting with `#`.
+
+`build`, `run`, `dev`, `test`, `ui-test` and `package` make three things from these files first (`translations` does
+only that):
+
+- **`Tr.roc`**, next to `main.roc`: a nominal tag union with one tag per text, `Greeting(Str, Str)` for the
+  one above. It also has `Tr.languages` (`["en", "es", "pl"]`, English first) and `Tr.english(text)`, the
+  English text with its arguments filled in, for `expect`s.
+- **`qml/Tr.qml`**: a QML singleton with a property per text (`Tr.add`) and a function per text with
+  arguments (`Tr.greeting(name, count)`), plus `Tr.of(value)` for a `Tr` that comes from Roc. The line
+  `singleton Tr Tr.qml` is added to the qmldir.
+- **`qml/i18n/app_<language>.qm`**: what Qt loads, through id-based `.ts` files in `build\i18n` and Qt's
+  `lrelease`. These are build output; `.gitignore` has `*.qm`.
+
+Each output is written only when it changes. Commit `Tr.roc` and `Tr.qml`, so editors and `roc check`
+see them.
+
+**Which side picks a text.** Roc picks the texts that depend on the state, and QML only shows them.
+Texts that never change are written in QML directly.
+
+```roc
+status = |model| if model.name.is_empty() { Tr.NameMissing } else { Tr.Greeting(model.name, model.count.to_str()) }
+.with_public_props(|model| { status: status(model) })
+```
+
+```qml
+Label { text: Tr.of(Greeter.status) }   // a text Roc picked
+Button { text: Tr.add }                 // a text QML shows
+```
+
+Roc never makes the final text. A prop holds which text it is and its arguments, and QML
+translates it. So a language switch doesn't go through Roc at all, and no prop is sent again.
+
+**What fails the build:**
+
+- **A text missing from a language,** a key that isn't in `en.txt`, or arguments that differ from
+  English. `roc-qt` lists each problem with its file and line, and stops.
+- **A misspelled or wrong tag in Roc** (`Tr.NameMising`), or one with the wrong number of arguments:
+  that is a type error.
+- **A misspelled `Tr.` member in QML** (`Tr.addd`): `qmllint` reports it, with "Did you mean add?".
+
+QML is not checked as strictly as Roc: a function in `Tr.qml` called with the wrong number of arguments
+isn't reported.
+
+**Choosing the language** is `Translations.set_language!(language)`, in a slot's effects or at the
+start. It also translates Qt's own texts (dialog buttons) and sets the locale, so
+`Qt.locale(Qt.uiLanguage)` formats numbers and dates the language's way. Every binding that shows a
+text updates at once, through Qt's `QQmlEngine::retranslate()`.
+
+Before the app picks a language, the host uses the system's language if the app has it, else
+English. `Translations.system_language!({})` says what the system's is. `ROC_QT_LANGUAGE` replaces
+it, and UI tests set it to `en`, so they read the same on every computer.
+
+Hot reload keeps the language:
+
+- A Roc reload keeps the state.
+- A QML reload makes a fresh engine, and the host gives it the language again.
+- After editing a file in `i18n`, restart `dev` with Ctrl+Shift+R; `dev` doesn't watch that folder.
+
+**Under the hood:**
+
+- **The app's translator.** The host installs a Qt `QTranslator` for `app_<language>.qm`.
+- **Qt's own texts.** A second translator loads Qt's `qtbase` and `qtdeclarative` catalogs. It answers
+  a text they lack with the English source text. Without that, a Polish computer would show "Anuluj"
+  in an English app, because every Qt engine installs a translator for the system's language.
+- **Why the host does this itself.** `QQmlApplicationEngine` loads `i18n/*.qm` only in `load()`, and
+  the host creates the window through `QQmlComponent`.
+
+See `host/src/Translations.cpp`, `platform/Translations.roc` and `cli/I18n.roc`, and
+[examples/translations](examples/translations).
 
 ## Licence
 

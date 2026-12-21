@@ -64,6 +64,10 @@ public:
     // Reload the QML only (QML files changed); Roc state is untouched.
     void reloadQml();
 
+    // The translators changed (Translations.cpp): QML's texts are worked out
+    // again, in `language`.
+    void retranslate(const QString &language);
+
     // Dev host: a QML error shows an error window (the next reload recovers)
     // instead of ending the session.
     void setDevMode(bool dev) { m_dev = dev; }

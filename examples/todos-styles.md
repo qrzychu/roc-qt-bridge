@@ -88,8 +88,7 @@ pane binds `Todos.details_shown` and `Todos.description` in place of `Todos.deta
 ## The tests
 
 The five UI tests that don't reload have the same steps in all three. The test of a duplicate
-expects "Already on the list" in `todos-elm` and `todos-modules`, and "Already on the" in `todos`,
-whose text is an experiment of its own. Each app also has hot reload tests of its own: the object
+expects "Already on the list" in all three. Each app also has hot reload tests of its own: the object
 versions check which objects are kept and made (by their ids); the Elm version checks that a new
 field in the state takes its value from `initial` while the rest is kept, and that a new field in
 every todo starts the state again.

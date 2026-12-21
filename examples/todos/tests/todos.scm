@@ -15,7 +15,7 @@
 (test "a duplicate can't be added, and a long title is cut off"
   (steps
     (fill (text-field "new todo") "Hot reload")
-    (expect-visible (text "draft error: Already on the"))
+    (expect-visible (text "draft error: Already on the list"))
     (expect-disabled (button "Add"))
     (fill (text-field "new todo") "12345678901234567890123456789012345678901234567890")
     (expect-text (text-field "new todo") "1234567890123456789012345678901234567890")))

@@ -40,7 +40,7 @@ draft_error = |model| {
 	if title.is_empty() {
 		""
 	} else if model.entries.find_first_index(|entry| entry.title == title).is_ok() {
-		"Already on the"
+		"Already on the list"
 	} else {
 		""
 	}

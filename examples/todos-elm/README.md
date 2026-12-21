@@ -73,9 +73,7 @@ The rest of the QML, the accessible names included, is the same.
 ## The tests
 
 `tests/todos.scm` has the five tests of `examples/todos` that don't reload, with the same steps.
-Two are renamed, as there are no objects here. One line differs: the error for a duplicate is
-"Already on the list", as in `examples/todos-modules`; `examples/todos` has "Already on the" (an
-experiment of its own, kept as it is). Three more tests reload the code: one adds a field to the
+Two are renamed, as there are no objects here. The error for a duplicate is "Already on the list", as in the other two. Three more tests reload the code: one adds a field to the
 state, which takes its value from `initial` while the rest is kept; one changes the code only; one
 adds a field to every todo, after which the state starts again from `initial`.
 

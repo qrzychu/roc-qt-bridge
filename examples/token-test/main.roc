@@ -27,6 +27,7 @@ Model : {
 	holding : Bool,
 	version : U64,
 	measured : Str,
+	checked : Str,
 }
 
 initial : Model
@@ -40,6 +41,7 @@ initial = {
 	holding: Bool.False,
 	version: 1,
 	measured: "",
+	checked: "",
 }
 
 ## `count` new items, numbered from `first`.
@@ -72,6 +74,7 @@ qt_lab = QtObject.create(lab, "/lab")
 			holding: model.holding,
 			version: model.version,
 			measured: model.measured,
+			checked: model.checked,
 			# Tokens as a prop: QML gets their ids.
 			handles: model.items.map(|item| item.token),
 		},
@@ -178,12 +181,14 @@ qt_lab = QtObject.create(lab, "/lab")
 				CacheClear => Ok(({ ..state, cache: state.cache.clear() }, []))
 				# What the host's check costs: see `roc::tokens::measureMisses`. In tenths
 				# of a nanosecond, as the test of the slab is less than one. And whether a
-				# `roc_realloc` of a block is handled (`roc::tokens::checkRealloc`).
+				# `roc_realloc` of a block is handled (`roc::tokens::checkRealloc`), and blocks
+				# freed on other threads (`roc::tokens::checkThreads`).
 				Measure => {
 					misses = Host.token_stat!(10) // 100000
 					tokens = Host.token_stat!(11) // 100000
 					realloc = if Host.token_stat!(12) == 1 { "handled" } else { "NOT handled" }
-					Ok(({ ..state, measured: "${(misses // 10).to_str()}.${(misses % 10).to_str()} ns a free that is no token, ${tokens.to_str()} ns a token made and freed, realloc ${realloc}" }, []))
+					threads = if Host.token_stat!(13) == 1 { "right" } else { "WRONG" }
+					Ok(({ ..state, measured: "${(misses // 10).to_str()}.${(misses % 10).to_str()} ns a free that is no token, ${tokens.to_str()} ns a token made and freed", checked: "realloc ${realloc}, threads ${threads}" }, []))
 				}
 				# Made and dropped in one call.
 				Churn(count) => {

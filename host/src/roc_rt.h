@@ -60,6 +60,9 @@ uint64_t measureTokens(uint64_t times);
 // Whether `roc_realloc` of a block moves it out of the slab, keeps its bytes and
 // counts as its free (it says so loudly as well).
 bool checkRealloc();
+// Whether blocks made and freed on other threads, some freed on another than made
+// them, leave the counts and the free list right and are all gone after a flush.
+bool checkThreads();
 // EXPERIMENT (owning-research): ids the host picks for objects made with a
 // handle start here, so they are told apart from ids the app picked.
 constexpr uint64_t FirstObjectId = 1000000;

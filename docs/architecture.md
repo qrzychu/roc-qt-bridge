@@ -259,6 +259,14 @@ the last copy the host removes the object. In nodes it is `Token(id, block)`.
   back and counts the id down, under a lock. Any other free goes to `_aligned_free`
   with no lock and no lookup. A `roc_realloc` of a block (nothing in `Token` makes Roc
   do it) moves it to the heap, logs a critical message, and counts as the block's free.
+- A block may be freed on any thread: a worker of `Files`, `Devices` or the clipboard
+  that drops a message does it on its own. The lock covers the free list and the
+  counts; the flush is queued to the GUI thread. The host's refcounts are not atomic,
+  so, as with any Roc value, one block must not be dropped on two threads at once.
+- The Measure button of `examples/token-test` runs the host's checks:
+  `roc::tokens::checkRealloc` and `roc::tokens::checkThreads` (four threads make and
+  free 80 000 blocks, half of them on a thread other than the one that made them),
+  and shows what a free costs.
 - An id is gone when its last block and its last pin are; the host finds out after the
   call that freed them (`roc::tokens::flush`, queued, and at the end of `Host::invoke`),
   and calls the group with `Remove(id)` (`onGone`).

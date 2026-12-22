@@ -62,6 +62,7 @@ ApplicationWindow {
         Label { text: "version: " + Lab.version; Accessible.name: text }
         Label { text: "handles: " + Lab.handles.count; Accessible.name: text }
         Label { text: "measured: " + Lab.measured; Accessible.name: text }
+        Label { text: "checked: " + Lab.checked; Accessible.name: text }
         Label { text: "kept: " + Shelf.kept; Accessible.name: text }
         Label { text: "looks: " + Shelf.looks; Accessible.name: text }
         Item { Layout.fillHeight: true }

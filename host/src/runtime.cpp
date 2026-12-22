@@ -17,6 +17,7 @@
 #include <malloc.h>
 #include <map>
 #include <mutex>
+#include <thread>
 #ifdef _WIN32
 #ifndef NOMINMAX
 #define NOMINMAX
@@ -378,6 +379,60 @@ bool roc::tokens::checkRealloc()
     return ok;
 }
 
+bool roc::tokens::checkThreads()
+{
+    // Blocks made and freed on threads other than the GUI's, as a worker that lets
+    // go of a message does: first each thread makes blocks and frees half of them
+    // as it goes, then each frees the rest of another thread's.
+    constexpr uint64_t Kind = 97, Threads = 4, PerThread = 20000;
+    TokenTable &table = tokenTable();
+    const size_t before = blocks();
+    size_t usedBefore;
+    {
+        std::lock_guard lock(table.mutex);
+        usedBefore = table.used;
+    }
+    std::vector<std::vector<RocList>> kept(Threads);
+    std::vector<std::thread> threads;
+    for (uint64_t t = 0; t < Threads; ++t)
+        threads.emplace_back([t, &kept] {
+            std::vector<RocList> held;
+            for (uint64_t i = 0; i < PerThread; ++i) {
+                held.push_back(mint(Kind, t * PerThread + i));
+                if (i % 2) { // the one before it, so the free list is not just last in, first out
+                    std::swap(held[held.size() - 1], held[held.size() - 2]);
+                    roc::listDecrefPlain<uint8_t>(held.back());
+                    held.pop_back();
+                }
+            }
+            kept[t] = std::move(held);
+        });
+    for (std::thread &thread : threads)
+        thread.join();
+    const bool halfLive = blocks() == before + Threads * PerThread / 2;
+    threads.clear();
+    for (uint64_t t = 0; t < Threads; ++t)
+        threads.emplace_back([&kept, other = (t + 1) % Threads] {
+            for (const RocList &block : kept[other])
+                roc::listDecrefPlain<uint8_t>(block);
+        });
+    for (std::thread &thread : threads)
+        thread.join();
+    flush();
+    std::lock_guard lock(table.mutex);
+    size_t freeSlots = 0;
+    for (size_t at = table.firstFree; at && freeSlots <= table.used; at = static_cast<size_t>(slabSlot(at - 1)->id))
+        ++freeSlots;
+    const bool none = std::none_of(table.live.begin(), table.live.end(), [](const auto &entry) { return entry.first.kind == Kind; });
+    const size_t gone = std::erase_if(table.gone, [](const TokenKey &key) { return key.kind == Kind; });
+    if (!halfLive || table.blocks != before || !none || gone != Threads * PerThread
+        || freeSlots != table.used - table.blocks || table.used > usedBefore + Threads * PerThread)
+        qWarning("roc-qt: tokens on threads: halfLive %d, blocks %zu (before %zu), none live %d, gone %zu, free %zu of %zu",
+                 halfLive, table.blocks, before, none, gone, freeSlots, table.used);
+    return halfLive && table.blocks == before && none && gone == Threads * PerThread
+           && freeSlots == table.used - table.blocks && table.used <= usedBefore + Threads * PerThread;
+}
+
 void roc::tokens::flush()
 {
     TokenTable &table = tokenTable();
@@ -487,6 +542,7 @@ extern "C" uint64_t roc_qt_host_token_stat(uint64_t which)
     case 10: return roc::tokens::measureMisses(1000000);
     case 11: return roc::tokens::measureTokens(100000);
     case 12: return roc::tokens::checkRealloc() ? 1 : 0;
+    case 13: return roc::tokens::checkThreads() ? 1 : 0;
     // EXPERIMENT (owning-research): an id for a new object, and a clock for measurements in Roc.
     case 20: return roc::tokens::freshId();
     case 21: {

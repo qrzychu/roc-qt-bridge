@@ -85,7 +85,6 @@ QtNode make(Kind kind, RocStr str, int64_t value)
     case Move: node.payload.move = static_cast<uint64_t>(value); break;
     case Log: node.payload.log = static_cast<uint64_t>(value); break;
     case Object: node.payload.object._0 = str; node.payload.object._1 = value; break;
-    case Token: node.payload.token._0 = static_cast<uint64_t>(value); node.payload.token._1 = str; break;
     case Member: node.payload.member._0 = static_cast<uint64_t>(value); node.payload.member._1 = str; break;
     default: break;
     }
@@ -100,6 +99,15 @@ QtNode makeList(Kind kind, RocList list)
         node.payload.words = list;
     else
         node.payload.bytes = list;
+    return node;
+}
+
+QtNode makeToken(uint64_t id, RocList block)
+{
+    QtNode node{};
+    node.tag = Token;
+    node.payload.token._0 = id;
+    node.payload.token._1 = block;
     return node;
 }
 
@@ -386,9 +394,12 @@ std::vector<OwnedNode> copy(const Nodes &nodes)
         const Kind k = kind(node);
         if (k == Bytes || k == Words)
             out.push_back({k, 0, rawBytes(node).toByteArray()});
-        else if (k == Token)
-            out.push_back({k, number(node), roc::strToBytes(text(node)), roc::tokens::pinOf(text(node))});
-        else
+        else if (k == Token) {
+            // EXPERIMENT (tokens-research): a block of the host's becomes a pin. A list
+            // the app made itself is no token's block: its bytes are kept as they are.
+            auto pin = roc::tokens::pinOf(list(node));
+            out.push_back({k, number(node), pin ? QByteArray() : rawBytes(node).toByteArray(), std::move(pin)});
+        } else
             out.push_back({k, number(node), roc::strToBytes(text(node))});
     }
     return out;
@@ -406,11 +417,15 @@ RocList toRoc(const std::vector<OwnedNode> &nodes)
             out[i] = makeList(k, plainList(owned.text.constData(), static_cast<size_t>(owned.text.size()) / size, size));
             continue;
         }
-        RocStr str{};
         // EXPERIMENT (tokens-research): what was a token's block becomes a block again.
-        if (owned.pin)
-            str = roc::tokens::mint(owned.pin->kind, owned.pin->id);
-        else if (!owned.text.isEmpty())
+        if (k == Token) {
+            out[i] = makeToken(static_cast<uint64_t>(owned.value),
+                               owned.pin ? roc::tokens::mint(owned.pin->kind, owned.pin->id)
+                                         : plainList(owned.text.constData(), static_cast<size_t>(owned.text.size()), 1));
+            continue;
+        }
+        RocStr str{};
+        if (!owned.text.isEmpty())
             str = roc::strFromBytes(owned.text);
         out[i] = make(k, str, owned.value);
     }
@@ -426,6 +441,9 @@ void release(const RocList &nodes)
             return;
         case Words:
             roc::listDecrefPlain<uint32_t>(node.payload.words);
+            return;
+        case Token: // without this a block would never go, and nothing would say so
+            roc::listDecrefPlain<uint8_t>(node.payload.token._1);
             return;
         default: {
             // Most nodes have no text or a short one, which is in the node itself.

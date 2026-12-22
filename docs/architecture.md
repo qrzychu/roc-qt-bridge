@@ -231,8 +231,8 @@ either; it works the view out from all rows.
 ## Ownership
 
 - Roc and the host share one allocator: the host's `roc_alloc` uses
-  `_aligned_malloc`. This matters for hot reload, where values outlive the
-  code that made them.
+  `_aligned_malloc` (token blocks come from a range of its own: see Tokens). This
+  matters for hot reload, where values outlive the code that made them.
 - Provided functions consume their arguments. The host increfs the app box
   before `describe` and `snapshot`, and takes the new box from `invoke` and
   `restore`.
@@ -242,6 +242,34 @@ either; it works the view out from all rows.
   in place. It copies only into Qt values, into the bytes a list model keeps of each
   row, and into `OwnedNode` snapshots across a reload (`qtvalue::copy` and `toRoc`,
   which own the strings and lists they copy).
+
+### Tokens
+
+A `Token` (`platform/Token.roc`, EXPERIMENT) is a value the host hears the end of: a
+strong handle (`Slots.Owned`, from `Objects.create!`) holds one, and when Roc frees
+the last copy the host removes the object. In nodes it is `Token(id, block)`.
+
+- The block is a `List(U8)` of one element that the host makes (`roc::tokens::mint`,
+  behind `Host.token!`). `[]` is no block: a token that came from QML as a number,
+  which holds nothing. `Token`'s `is_eq` and `to_hash` look at the id only.
+- The host makes the blocks in an address range of its own, the slab (`runtime.cpp`):
+  one range reserved at start (4M slots of 32 bytes, committed 64 KB at a time), each
+  slot Roc's refcount word, the element, and the kind and id it stands for.
+  `roc_dealloc` asks `ptr - begin < size` before anything else; a hit gives the slot
+  back and counts the id down, under a lock. Any other free goes to `_aligned_free`
+  with no lock and no lookup. A `roc_realloc` of a block (nothing in `Token` makes Roc
+  do it) moves it to the heap, logs a critical message, and counts as the block's free.
+- An id is gone when its last block and its last pin are; the host finds out after the
+  call that freed them (`roc::tokens::flush`, queued, and at the end of `Host::invoke`),
+  and calls the group with `Remove(id)` (`onGone`).
+- Where the host copies nodes out of Roc's memory (`qtvalue::copy`: hot reload,
+  waiting messages, a message to one of a group), a block becomes a `Pin`, which counts
+  like a block; `toRoc` mints a new block for it. A list in a `Token` node that is not
+  in the slab is no token's block and is copied as bytes.
+- `qtvalue::release` must drop a `Token` node's list like any other: a missing case
+  leaks the block, and the object then never goes, without an error. The UI steps
+  `expect-token-counts`, `expect-tokens` and `expect-tokens-gone` (in
+  `examples/token-test/tests` and `examples/owning-test/tests`) catch that.
 
 ## Regenerating the ABI
 

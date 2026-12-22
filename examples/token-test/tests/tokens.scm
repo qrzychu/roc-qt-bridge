@@ -174,5 +174,7 @@
   (steps
     (click (button "Add 1000"))
     (click (button "Measure"))
+    ;; The slab: a `roc_realloc` of a block moves it out and says so (`roc::tokens::checkRealloc`).
+    (expect-log "so it no longer holds it")
     (show)
     (expect-token-counts 1000 0 1000)))

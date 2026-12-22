@@ -5,15 +5,20 @@ import QtValue
 ## hears the end of: it holds a block the host made, and when Roc frees the
 ## last copy of it, `roc_dealloc` gets a pointer the host knows.
 ##
-## Copies share the block. Nothing here changes it, slices it or reads it as
-## text, so Roc has no reason to copy it. Two tokens are equal when their ids
+## The block is a `List(U8)` of one element that the host made in an address
+## range of its own (`roc::tokens::mint`), so `roc_dealloc` tells it from any
+## other free with a compare. `[]` is no block: a token that came from QML as a
+## number.
+##
+## Copies share the block. Nothing here changes it, appends to it or slices
+## it, so Roc has no reason to copy it. Two tokens are equal when their ids
 ## are.
 ##
 ## In `QtValue` nodes a token is a `Token` node: the id, and the block. QML
 ## sees the id. A message that is queued holds the token itself. Where the host
-## copies nodes out of Roc's memory (hot reload), it sees the block's text and
-## makes a new block for the id when it makes Roc nodes again.
-Token := { id : U64, block : Str }.{
+## copies nodes out of Roc's memory (hot reload), it knows the block by its
+## address and makes a new block for the id when it makes Roc nodes again.
+Token := { id : U64, block : List(U8) }.{
 
 	## A new token for `id` of `kind` (1 is the only kind in the experiment).
 	new! : U64, U64 => Token
@@ -41,7 +46,7 @@ Token := { id : U64, block : Str }.{
 	from_node = |n|
 		match n {
 			Token(number, block) => Ok({ id: number, block })
-			Int(number) => Ok({ id: number.to_u64_wrap(), block: "" })
+			Int(number) => Ok({ id: number.to_u64_wrap(), block: [] })
 			_ => Err(NotAToken)
 		}
 
@@ -61,30 +66,30 @@ Token := { id : U64, block : Str }.{
 # A token without a block, as one that came from QML: enough to compare with.
 expect {
 	a : Token
-	a = { id: 3, block: "" }
+	a = { id: 3, block: [] }
 	b : Token
-	b = { id: 3, block: "roc-qt:token:00000001:0000000000000003" }
+	b = { id: 3, block: [84] }
 	c : Token
-	c = { id: 4, block: "" }
+	c = { id: 4, block: [] }
 	a == b and a != c and !a.is_held() and b.is_held()
 }
 
 # In a record, and as the key of a dictionary.
 expect {
 	a : Token
-	a = { id: 3, block: "" }
+	a = { id: 3, block: [] }
 	b : Token
-	b = { id: 3, block: "roc-qt:token:00000001:0000000000000003" }
+	b = { id: 3, block: [84] }
 	held = Dict.empty().insert(b, "three")
 	{ title: "x", token: a } == { title: "x", token: b } and held.get(a) == Ok("three")
 }
 
-# As nodes: the id for QML, with the block as the node's text.
+# As nodes: the id for QML, and the block.
 expect {
 	b : Token
-	b = { id: 3, block: "roc-qt:token:00000001:0000000000000003" }
+	b = { id: 3, block: [84] }
 	nodes = QtValue.encode({ token: b })
 	parsed : Try({ token : Token }, _)
 	parsed = QtValue.parse(nodes)
-	nodes.get(2) == Ok(Token(3, "roc-qt:token:00000001:0000000000000003")) and parsed.map_ok(|value| value.token.is_held()) == Ok(Bool.True)
+	nodes.get(2) == Ok(Token(3, [84])) and parsed.map_ok(|value| value.token.is_held()) == Ok(Bool.True)
 }

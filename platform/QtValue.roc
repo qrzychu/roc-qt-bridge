@@ -29,7 +29,7 @@
 ## | `Move(row)`       | a row of a list prop moves; an `Int` follows, the row it becomes |
 ## | `Log(version)`    | a `QtList` in short, never leaves Roc; an `Int` follows, its stamp; see `Format` |
 ## | `Object(name, id)`| an address (`Slots.Address`): the object's name or its kind's, and its id, -1 for an object of its own. QML gets the QObject |
-## | `Token(id, block)`| a `Token`: QML gets the id; the host knows the block          |
+## | `Token(id, block)`| a `Token`: QML gets the id; the block is a `List(U8)` the host made, `[]` for none |
 ## | `Member(id, by)`  | one object of a kind in `Create` and in a snapshot: its id, and the address of the object that made it |
 ##
 ## In C a node is 40 bytes: a 32-byte payload (the largest is a `Str` and a
@@ -68,7 +68,7 @@ QtValue := [].{
 		Move(U64),
 		Log(U64),
 		Object(Str, I64),
-		Token(U64, Str),
+		Token(U64, List(U8)),
 		Member(U64, Str),
 	]
 

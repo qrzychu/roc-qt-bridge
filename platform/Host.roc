@@ -10,7 +10,7 @@ Host := [].{
 	wait! : U64 => {}
 
 	## EXPERIMENT: a block for `Token` (kind, id); the host hears when Roc frees it.
-	token! : U64, U64 => Str
+	token! : U64, U64 => List(U8)
 
 	## EXPERIMENT: 0 the ids that have a block, 1 the blocks, 2 the ids whose last block went.
 	token_stat! : U64 => U64

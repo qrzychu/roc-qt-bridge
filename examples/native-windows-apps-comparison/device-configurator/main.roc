@@ -35,7 +35,13 @@ Connection : [Offline, Simulated(Simulation.State), Real]
 
 Busy : [Idle, Opening, Running(Devices.Command)]
 
-Traffic : { number : U64, side : [Tx, Rx], count : U64, hex : Str, ascii : Str }
+# A nominal type, not an alias: Code.ty_of keeps only the names of those, and
+# QML knows the rows as `traffic`.
+Traffic := { number : U64, side : [Tx, Rx], count : U64, hex : Str, ascii : Str }.{
+	encoder_for : _
+	parser_for : _
+	is_eq : _
+}
 
 ## The connection settings and the command, as the user enters them.
 Settings : {

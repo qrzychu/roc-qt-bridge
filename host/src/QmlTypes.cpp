@@ -82,6 +82,9 @@ QByteArray members(const QMetaObject &meta, const RocObject *object = nullptr)
             out += "; isReadonly: true";
         if (property.hasNotifySignal())
             out += "; notify: " + quoted(property.notifySignal().name());
+        // QML must set it: qmllint and qmlls say so where it doesn't.
+        if (object && object->keyed() && QByteArray(property.name()) == "key")
+            out += "; isRequired: true";
         out += "; index: " + QByteArray::number(i - meta.propertyOffset()) + " }\n";
     }
     for (int i = meta.methodOffset(); i < meta.methodCount(); ++i) {
@@ -140,7 +143,7 @@ QByteArray describe(const QList<const RocObject *> &objects, const QList<const R
                      "        exportMetaObjectRevisions: [256]\n"
                      + members(Drawing::staticMetaObject) + "    }\n";
     QSet<QByteArray> described;
-    const auto describeObject = [&](const RocObject &object, bool single) {
+    const auto describeObject = [&](const RocObject &object, bool single, bool creatable) {
         for (const QString &prop : object.propNames())
             if (const RocListModel *model = object.model(prop))
                 if (const RowType *row = rowTypeOf(*model); row && !described.contains(row->name())) {
@@ -153,15 +156,15 @@ QByteArray describe(const QList<const RocObject *> &objects, const QList<const R
                "        prototype: \"QObject\"\n"
                "        exports: [" + quoted("Roc/" + object.name().toUtf8() + " 1.0") + "]\n"
                "        exportMetaObjectRevisions: [256]\n"
-               "        isCreatable: false\n"
+             + QByteArray(creatable ? "" : "        isCreatable: false\n")
              + (single ? "        isSingleton: true\n" : "") + members(*object.metaObject(), &object) + "    }\n";
     };
     for (const RocObject *object : objects)
-        describeObject(*object, true);
+        describeObject(*object, true, false);
     for (const RocGroup *group : groups) {
         if (!group->shape())
             continue;
-        describeObject(*group->shape(), false);
+        describeObject(*group->shape(), false, group->creatable());
         out += "    Component {\n"
                "        name: " + quoted("Roc" + group->modelName().toUtf8()) + "\n"
                "        accessSemantics: \"reference\"\n"

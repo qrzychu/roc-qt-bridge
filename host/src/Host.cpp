@@ -447,7 +447,8 @@ void Host::buildObjects(const Described &described)
         if (info.many) {
             exposed.group = std::make_unique<RocGroup>(
                 info.name, qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
-                info.types, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); });
+                info.types, info.creatable, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); },
+                [this, index](RocList message) { invoke(index, message); });
             object = exposed.group->shape();
             if (!object)
                 qCritical("roc-qt: the group %s has no objects and its types have no props, so QML can't use the type",
@@ -912,8 +913,13 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
             else
                 m_objects[i].object->resetProps(qtvalue::Nodes(described.objects[i].props));
     } else {
+        // The objects QML made keep their ids while the old QML goes: the new
+        // QML's objects with their keys take them (RocGroup).
+        std::vector<std::shared_ptr<const roc::tokens::Pin>> kept;
+        RocGroup::keepPins(&kept);
         buildObjects(described);
         loadQml();
+        RocGroup::keepPins(nullptr);
         result.qmlReloaded = true;
     }
     // What every object listens to, from the restored states: nothing about it
@@ -927,9 +933,13 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
 void Host::reloadQml()
 {
     finishSwap();
+    // See reload.
+    std::vector<std::shared_ptr<const roc::tokens::Pin>> kept;
+    RocGroup::keepPins(&kept);
     if (!m_dev)
         destroyRoot();
     loadQml();
+    RocGroup::keepPins(nullptr);
 }
 
 void Host::retranslate(const QString &language)

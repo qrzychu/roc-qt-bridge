@@ -52,6 +52,9 @@ struct Pin
 };
 // A pin for the id whose block `block` is; null for any other list.
 std::shared_ptr<const Pin> pinOf(const RocList &block);
+// A pin for the id without a block: an object QML made holds its id with one, as
+// Roc holds one it made with a block (RocGroup).
+std::shared_ptr<const Pin> hold(uint64_t kind, uint64_t id);
 // For the measurements: nanoseconds for `times` of the test `roc_dealloc` makes
 // of a block that is no token's (whether it is in the slab), and for `times`
 // tokens made and freed.

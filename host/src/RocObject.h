@@ -17,6 +17,9 @@
 //   `SetDraft(x)` synchronously, and the prop becomes whatever
 //   Roc made of it
 //
+// - of a kind QML may make objects of (`creatable_in_qml`), a prop `key`: QML sets
+//   it once, in the declaration (RocGroup)
+//
 // Roc diffs the props itself and sends only changed fields, by index, so
 // updating needs no name lookup or comparison here.
 #pragma once
@@ -27,6 +30,7 @@
 #include <QList>
 #include <QObject>
 #include <QPair>
+#include <QQmlParserStatus>
 #include <QString>
 #include <QVariant>
 
@@ -38,7 +42,7 @@
 
 class RocListModel;
 
-class RocObject final : public QObject
+class RocObject : public QObject, public QQmlParserStatus
 {
 public:
     // Hands a message (Roc nodes, owned by the callee) to the object's slots.
@@ -53,7 +57,9 @@ public:
     RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
               const QList<SignalSpec> &signalSpecs,
               const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent = nullptr,
-              const RocObject *like = nullptr);
+              const RocObject *like = nullptr, bool keyed = false);
+    // One more object like `like`, with these props.
+    RocObject(const RocObject &like, const qtvalue::Nodes &props, SendFn send, QObject *parent = nullptr);
     ~RocObject() override;
 
     const QMetaObject *metaObject() const override { return m_meta.get(); }
@@ -65,6 +71,23 @@ public:
     // Its id in its group (`slots.create!` picked it), -1 for an object of its own.
     qint64 id() const { return m_id; }
     void setId(qint64 id) { m_id = id; }
+    // Of a kind QML may make objects of: the prop `key`, set once (`lockKey`).
+    bool keyed() const { return m_keyed; }
+    const QString &key() const { return m_key; }
+    bool keyLocked() const { return m_keyLocked; }
+    void lockKey() { m_keyLocked = true; }
+    void setSend(SendFn send) { m_send = std::move(send); }
+    // While its messages wait (an object QML made, before Roc has it), a write
+    // from QML is kept here too, so QML reads what it wrote.
+    void setHeld(bool held) { m_held = held; }
+    // Runs when QML has made the object and set its declared props.
+    void setOnComplete(std::function<void()> complete) { m_complete = std::move(complete); }
+    void classBegin() override {}
+    void componentComplete() override
+    {
+        if (m_complete)
+            m_complete();
+    }
     // The QML type of an object prop (`TodoItem`), if it is known; else empty.
     QByteArray objectKind(const QString &prop) const { return m_propKinds.value(m_propNames.indexOf(prop)); }
     // The object named `name` (an object's, or its kind's) with `id` came or
@@ -115,6 +138,7 @@ private:
     void notify(int localSignal, void **args);
     void notifyProps(QList<int> changed);
     void write(int index, void *value);
+    void writeKey(const QString &key);
 
     QString m_name;
     SendFn m_send;
@@ -131,6 +155,12 @@ private:
     QList<QByteArray> m_propPacked;
     qint64 m_id = -1;
     QStringList m_writeSlots;           // slot per prop, empty if read-only
+    bool m_keyed = false;
+    QString m_key;
+    bool m_keyLocked = false;
+    bool m_held = false;
+    int m_keySignal = -1;
+    std::function<void()> m_complete;
 
     // The prop QML is assigning while Roc handles it, and the value written.
     int m_writing = -1;

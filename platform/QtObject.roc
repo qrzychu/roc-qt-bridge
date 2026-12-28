@@ -515,7 +515,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## type): before one, the app stops at start and says so.
 	creates : QtObject(state, props, msg, signal, err, left), QtObject(made, made_props, made_msg, [Changed(made_props), ..made_signal], made_err, left) -> QtObject(state, props, msg, signal, err, left)
 		where [made_props.QtValue.Encodable([]), made.QtValue.Encodable([StrongHandle]), made.QtValue.Parseable]
-	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made.with_types(), [])) }
+	creates = |builder, made| { ..builder, kinds: builder.kinds.append(QtObject.registration_many(made.with_types_of_kind(), [])) }
 
 	## What one object hears from others, worked out from its state, like its
 	## props (Elm's `subscriptions`):
@@ -1219,6 +1219,22 @@ QtObject(state, props, msg, signal, err, left) := {
 	## The object's types as JSON for the host (`QtTypes`). The compiler
 	## describes them where the app calls `init` or `creates`, which fixes them:
 	## no value of any of them is needed.
+	## The same for a kind (`creates`), without the state. The states of kinds
+	## often hold the addresses of other objects, whose types the fork can't
+	## describe: `type not fixed`, or the compiler crashes (todos, owner-test).
+	## So handles in a plain `List` of a kind's state are not found.
+	with_types_of_kind : QtObject(state, props, msg, signal, err, left) -> QtObject(state, props, msg, signal, err, left)
+	with_types_of_kind = |builder| {
+		slots_proxy : Code.Proxy(msg)
+		slots_proxy = Code.proxy()
+		signals_proxy : Code.Proxy(signal)
+		signals_proxy = Code.proxy()
+		props_proxy : Code.Proxy(props)
+		props_proxy = Code.proxy()
+		types = QtTypes.describe(builder.object, { slots: Code.ty_of(slots_proxy), signals: Code.ty_of(signals_proxy), props: Code.ty_of(props_proxy) }, [])
+		{ ..builder, types }
+	}
+
 	with_types : QtObject(state, props, msg, signal, err, left) -> QtObject(state, props, msg, signal, err, left)
 	with_types = |builder| {
 		slots_proxy : Code.Proxy(msg)

@@ -50,6 +50,7 @@ Keys, in the app's window:
    the `QtValue` codecs, and copies it out of Roc's memory. A strong handle (`Slots.Owned`) in a state goes along: the
    host keeps the object while its token is only in the copy, and the new build gets a new token for the same id.
    Of an object of a kind, the snapshot has the address of the object that made it (as the text of its id).
+   Of one QML made (`creatable_in_qml`), it has its key instead.
    Subscriptions (`with_subscriptions`) are not in it: they are functions of the builder, and what each object
    listens to is worked out from its state (step 7).
 4. The messages that wait in the host's queue (`Host::keep`) are copied too, because their texts can be literals inside
@@ -110,6 +111,15 @@ A save of a `.qml` or `.js` file (after 100 ms; editors save by replacing the fi
 each event adds back whatever isn't watched) or F5 reloads the QML. The Roc objects belong to the host, so they and
 their state stay. The window geometry stays too.
 
+Objects that QML makes itself (`Counter { key: "apples" }`, a kind with `creatable_in_qml`) are
+made again by the new QML. Each new one takes the id and the state of the old one with the same
+kind and key, in Roc, as a Roc reload keeps objects by their ids: an address kept of it still
+reaches it, `start!` doesn't run again, and the props the new QML declares go through their
+setters again. The old ones go with the old window, and that removes nothing. Two objects with one
+key in the new QML are an error (a QML warning), and the second to complete is no Roc object. The
+same goes for a Roc reload whose objects changed shape, which loads the QML again too; one that
+keeps them keeps the QML objects as they are.
+
 A QML reload doesn't blink. The dev host keeps the old window on screen and builds the new one in a fresh engine. The new
 window is shown directly under the old one, without taking focus. On its first `frameSwapped` the old window goes away
 and focus moves to the new one if the old window had it. If no frame arrives within 1 s, the swap happens anyway.
@@ -130,6 +140,7 @@ same check to fail the build.
 ## Limits
 
 - QML-local state (text typed into a field, scroll positions, `property var` values, focus) is lost on a QML reload.
+- An object QML made that the new QML no longer makes, or makes with another key, goes with its state when the old window does.
 - C++ host changes need Ctrl+Shift+R, which starts with fresh state. Handing the state over through a file is not built.
 - The whole app starts fresh if one object can't restore. Renamed fields with a default "survive" with their default.
 - Effects are not replayed or undone: a reload doesn't run `init` effects for the restored objects.

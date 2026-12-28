@@ -5,7 +5,8 @@
                                                                            │
  C++ host (host.lib, Qt)                                                   │
    RocObject      QObject whose props and signals are made at run time, one per Roc object
-   RocGroup       the objects of a kind (`create_many`), as a list model
+   RocGroup       the objects of a kind (`create_many`), as a list model; the QML type of a
+                  kind QML makes objects of too (`creatable_in_qml`)
    TypeInfo,      the app's Roc types (build/roc.types.json): slot methods, signals, row
    RowType        types, the shape of an empty group; DocsProbe reads them with `roc docs`
    RocListModel   QAbstractListModel per List prop; takes the rows that changed or moved,
@@ -299,6 +300,41 @@ the last copy the host removes the object. In nodes it is `Token(id, block)`.
   so an object's own `recover` and `handle_errors` never see it.
 - owning-test's tests check all three; without the fix the first two fail.
 
+### Objects QML makes
+
+A kind with `creatable_in_qml` (`examples/qml-made`) is a QML type QML can make objects of,
+`Counter { key: "apples"; step: 2 }`. `ObjectInfo.creatable` tells the host.
+
+- **The type.** `RocGroup::registerType` gives the kind's QML type a factory (`create`,
+  `objectSize`, `userdata`): QML makes a `QmlMadeObject` (`host/src/RocGroup.cpp`), a RocObject
+  with the group's shape, in the memory it allocates, and deletes it as one of its own types
+  (`qdeclarativeelement_destructor`, as `QQmlElement` does). The `userdata` holds the shape and
+  the group weakly, as a type outlives its group (a hot reload). The metaobject has a prop `key`
+  (`RocObject` with `keyed`); the objects Roc makes of the kind have it too, empty, and can't set
+  it. `roc.qmltypes` marks it `isRequired`, which is what qmllint checks; Qt 6.8's
+  `QMetaPropertyBuilder` can't mark a runtime prop required, so the engine itself doesn't.
+- **Making it.** RocObject is a `QQmlParserStatus`. At `componentComplete` the key is set (a
+  later write is a QML warning), and the group checks it: none, or one an object of the same QML
+  engine has, is a `qmlWarning` with the file and line, and the object stays no Roc object. Else
+  the group picks an id (`roc::tokens::freshId`) and sends the group `Made`, `Member(id, key)`.
+  Roc makes the state (`creatable_in_qml_with!`'s `start!` runs here) and answers `Created`;
+  for a key a member has already, `Kept` with that member's id instead (see Hot reload). The
+  QObject takes the id it is given. What QML wrote or called before that waited in the object
+  (the declared props, as `SetStep` messages): it goes now, as normal messages, and until then
+  QML reads what it wrote.
+- **Keys in Roc.** A member is `{ id, by, key, live }`; `key` is empty for one Roc made. The
+  handlers' context has it. In the props and in a snapshot the id of a QML-made member is a
+  `Member(id, "~key")` node, so the group knows not to make a QObject for it, and a snapshot
+  keeps the key.
+- **Lifetime.** The QML object owns it. It holds its id with a pin (`roc::tokens::hold`), as
+  Roc holds a member it made with a token. When QML destroys it, it leaves the group's model at
+  once, and the pin goes: after that call, `objectGone` sends `Remove`, as when an `Owned` goes,
+  and `Removed` stops its work (`Host::forget`). The group never deletes it; a `Removed` that
+  Roc sends on its own (`objects.remove!`) only takes it out of the model, and what it sends
+  then is `Undelivered`. Before asking for a new object, the group flushes the ids that went,
+  so that one made again with a key in the same turn (a Loader switched off and on) starts
+  afresh.
+
 ## Regenerating the ABI
 
 `host/src/generated/roc_platform_abi.h` comes from `roc glue` with Roc's
@@ -347,3 +383,15 @@ See [hot-reload.md](hot-reload.md). The host's side is `Host::reload`:
 4. Keep the QObjects (and the loaded QML) when every object kept its shape:
    same props, same types, same signals. Otherwise rebuild them and reload
    the QML.
+
+Objects QML made are paired by kind and key. Their members are in the snapshot with their keys,
+and a group keeps the QObjects of those it still has. When the QML is made again (a QML reload,
+or a rebuilt group), each new object's `Made` finds the member with its key, and Roc answers
+`Kept`: the new QObject takes that id and state, and holds the id with a pin of its own. The
+old QML goes later (the dev host keeps the old window until the new one has drawn), and its
+objects' pins with it, but the id stays held, so nothing is removed, an address kept of the
+object still reaches it, and its work goes on. Two objects of the new QML with one key: the
+second to complete is an error (QML completes the objects of a file last first). Where the old
+QML is destroyed before the new one is made (`!m_dev`, which the dev host never is), the pins
+it drops are kept until the new QML has loaded (`RocGroup::keepPins`). After a fresh state the
+group asks again for the QML objects Roc no longer has.

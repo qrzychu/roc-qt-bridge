@@ -2,12 +2,17 @@ app [main] { pf: platform "../../platform/main.roc" }
 
 import pf.QApp
 import pf.QtObject
+import pf.Slots
 
 # Two mistakes the compiler can't see, which stop the app at start. Its test
 # (tests/start.scm) expects the messages; the app never shows a window.
 
+# Neither has slots. With the fork the slot type has to be fixed anyway, as
+# the platform describes it (`Code.ty_of`): stock Roc leaves it open.
+contacts : Slots.Address([NoSlots], _)
 contacts = QtObject.address(Contacts)
 
+form : Slots.Address([NoSlots], _)
 form = QtObject.address(Form)
 
 # `items` comes from two builders.

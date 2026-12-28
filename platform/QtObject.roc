@@ -453,7 +453,7 @@ QtObject(state, props, msg, signal, err, left) := {
 	## asked of its type, and then messages to `todos` are not checked against
 	## its slots.
 	address : tag -> Slots.Address(msg, signal)
-		where [tag.QtValue.Encodable([]), msg.QtValue.Encodable([])]
+		where [tag.QtValue.Encodable([]), msg.QtValue.Encodable([]), signal.QtValue.Encodable([])]
 	address = |tag| { object: Slots.tag_name(tag), path: [], never: [] }
 
 	## Objects of one kind, any number of them, which come and go, are made

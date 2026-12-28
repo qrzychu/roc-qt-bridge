@@ -7,6 +7,12 @@ of reading the HTML of `roc docs`. It is the demo of how much simpler that code 
 `docs/compile-time-types.md` is the write-up for the Roc maintainers, and says what works. It also has
 `with_tracked`: computed props whose dependencies the compiler finds.
 
+`reify-on-main` is the same on `main` as of `4b325a4` (tokens and owned objects). There the check for
+strong handles in a plain `List` reads the state's type too; it skips the states of kinds, which the
+fork can't describe in four of the apps. Left: hot reload that starts the state fresh keeps it instead
+in todos, todos-modules and todos-elm (the fork's compiler; `main` fails the same with it), and the
+dev builds of shaders, media-player, fluent and device-configurator crash.
+
 The compiler is `..\..\spike-reify\toolchain\roc-reify\bin\roc.exe`. Keep `spike-reify` until the branch is
 decided on.
 

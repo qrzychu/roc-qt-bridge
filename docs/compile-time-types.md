@@ -18,10 +18,17 @@ The app's author writes a calculation, and it is done again when something it
 reads changed. Stock Roc can do this too, and with a slightly stricter API than
 ours just as safely. But the author has to say what the calculation depends on.
 
-**Status:** `main` is the stock version, the branch `types-from-reify` the fork
-version (from `main` as of `79190ab`). Both have the same 19 example apps on Windows.
-With the fork, all 19 compile and pass their UI tests, but 5 of them only in an
-optimized build;
+There is a third, from the platform's newer work on objects that values own:
+[a rule about strong handles](#third-use-strong-handles-in-a-plain-list),
+checked from the state's type instead of from `roc docs`. It shows how far
+this goes and where the fork stops it.
+
+**Status:** `main` is the stock version, the branch `reify-on-main` the fork
+version: `main` as of `4b325a4` merged into `types-from-reify` (which was on
+`main` as of `79190ab`; see [On a newer main](#on-a-newer-main-branch-reify-on-main)).
+Both have the same 35 example apps on Windows. With the fork, all 35 compile and
+pass `roc test`; of the 238 UI tests in 41 suites, 234 pass (`main` with stock
+Roc: 237), 45 of them only in an optimized build;
 [How the fork did](#how-the-fork-did) has the rest.
 
 ## The feature
@@ -146,6 +153,7 @@ versions and isn't counted.
 | --- | --- | --- |
 | Code that gets the types | 372 lines of C++, plus 63 in the host, the CLI and the platform | 46 lines of Roc, plus 41 to pass them to the host |
 | Whole difference | | 348 fewer lines |
+| The same on `main` at `4b325a4` (more types, handles) | 511 lines of C++ | 114 lines of Roc, plus 37 of C++ for the kinds of addresses |
 | Where it runs | a separate tool | the platform |
 | Works with plain `roc build` | no | yes |
 | Objects in other modules | not found | found |
@@ -155,7 +163,8 @@ versions and isn't counted.
 | Depends on | HTML meant for people | a language API |
 | Needed by app authors | stock Roc | the fork |
 
-The counts leave out blank lines, comments, tests and the generated header.
+The counts leave out blank lines, comments, tests and the generated header. The
+first two rows are for `main` as of `79190ab`.
 
 Compile times for the todos example, uncached, five runs each, with each
 version's own compiler:
@@ -334,10 +343,207 @@ app that wants to can still write the third argument itself. The branch
    works in small tests. In the platform it crashes the compiler, in some apps in
    `roc check`, in others only with `--opt=speed`.
 
+## Third use: strong handles in a plain `List`
+
+`main` added objects that live as long as a value holds them: `objects.create!`
+gives a strong handle (`Slots.Owned`), which holds a `Token`, a block the host
+made. When Roc frees the last copy of the block, the host removes the object
+(`docs/architecture.md`, "Tokens"). One rule comes with it: keep handles in a
+`QtList` or `QtCache`, not in a plain `List`. A row dropped from the start or
+the end of a `List` can stay in the list's block of memory ("seamless slice"),
+and its object with it. `QtList` and `QtCache` free a removed row at once.
+
+Roc's types can't say this, so on `main` `roc-qt` checks it, and stops
+`build`, `run` and `dev` with:
+
+```
+roc-qt: Board.items is a List(Owned(...)): keep handles in a QtList or QtCache, where removing frees them at once
+```
+
+This is the place in the token and owning work where the platform has to
+guess at a type it can't see, so it is the one we moved to `Code.ty_of`. We
+looked at three others and left them:
+
+- **The host learning which fields hold tokens.** It doesn't guess: tokens are
+  `Token` nodes in the flat list of nodes it copies and frees anyway
+  (`qtvalue::copy`, `qtvalue::release`). Knowing the fields would save nothing.
+- **QML types for owned objects.** A prop that is an address is already typed
+  as its object (`RocTodoItem`) from the types, in both versions; that part was
+  only ported (`resolveObjectKinds`).
+- **The annotations in `examples/owning-test`** (`ItemSignal`, `Row`) are there
+  for Roc's type checker. Describing types doesn't remove them.
+
+### Before and after
+
+On `main` (`host/src/DocsProbe.cpp`, `findHandles`): 46 lines of C++ over the
+types the probe cut out of the HTML of `roc docs`, for the objects its regexes
+found in `main.roc` and the modules beside it. An app that keeps handles in a
+`List` on purpose has a comment in `main.roc`, for the whole app:
+
+```roc
+	# Shows why handles belong in a QtList (tests/owning.scm), so roc-qt lets it be:
+	# roc-qt: handles in a List on purpose
+	plain : List(Row),
+```
+
+On this branch (`platform/QtTypes.roc`, `handles_in_lists`): 26 lines of Roc
+over `Code.ty_of` of the state, done where `init` describes the object's other
+types. The problems join the other mistakes of an object's builders, which stop
+the app when it starts (so `roc-qt build`, `run` and `dev` stop as before, and
+`bash cli/checks/run.sh` passes unchanged). The exception is said on the object:
+
+```roc
+qt_board = QtObject.create(board, "/board")
+	.creates(qt_item)
+	.allows_handles_in_lists()
+```
+
+```roc
+match ty {
+	Named("Slots.Owned", _, _) => if holder == "" { [] } else { [message] }
+	# Their rows are freed when removed: what is in them, as if it were not.
+	Named("QtList", args, _) | Named("QtCache", args, _) => args.join_map(...)
+	ListOf(item) => inside(item, if holder == "" { "List" } else { holder }, ...)
+	Opaque(name, _, args) if name == "Dict" or name == "Set" or name == "Box" => ...
+	Record(fields) => ...
+	...
+}
+```
+
+What is better:
+
+- It is the platform's own Roc, next to `QtList` and `Slots`, not a second
+  parser of Roc's types in C++.
+- It checks every object `init` describes, wherever it is defined: in a
+  function, a module, a package. The probe only finds `name = QtObject.create(...)`
+  at the top of a file.
+- The type is exact. The probe takes any type whose last name part is `Owned` for
+  a handle, and stops at a depth of 12 for recursive types; `Code.Ty` has the
+  full name and `Recursive` for that.
+- The exception is per object and checked by the compiler; a misspelt comment
+  is silently not one.
+- A plain `roc build` of the app checks it too, and no `roc docs` runs.
+
+### It can be a compile error, but isn't
+
+The fork evaluates top-level constants at compile time, and a `crash` there is
+an error of `roc check`. We tried it: with a `crash` in `with_types` and the
+registration as a top-level constant,
+
+```roc
+board_registration = qt_board.init(QtSingleton(initial))
+```
+
+`roc check` on `cli/checks/handles-in-list` says:
+
+```
+── ✗ compile time crash ───────────────────────────── main.roc:44:22
+
+This definition crashed during compile-time evaluation.
+
+board_registration = qt_board.init(QtSingleton(initial))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+The crash happened in the module QtObject (line 1234, column 4), with this
+message:
+
+    Board.items is a List(Owned(...)): keep handles in a QtList or QtCache,
+    where removing frees them at once; Board.pairs is a List(... Owned(...)
+    ...): keep handles in a QtList or QtCache, where removing frees them at once
+```
+
+That is what stock Roc can't do at all: a library's rule about the app's types,
+reported by the compiler. We didn't keep it, because every app calls `init`
+inside `main`, a function. There the same `crash` happens when the app
+starts, and a crash ends the dev host, where a problem lets the last good build
+run on. A platform that wanted this would ask apps to register their objects at
+the top level.
+
+### The weaker points
+
+- **Kinds are not checked.** On `main` the states of kinds (`create_many`)
+  are checked too. Here only single objects: describing a kind's state broke
+  four apps on the fork. In `subscribe-test` and `owner-test` the state holds
+  addresses of other objects, and their signal unions are open until something
+  closes them: `type not fixed`. In `todos` and `todos-modules` the compiler
+  crashed (`boxy_lowering`, an access violation). None of the examples has
+  handles in a kind's state, but an app could.
+- **It isn't earlier.** Both versions find the mistake before the window opens;
+  neither when the code is written.
+- **Names are guessed again elsewhere.** `Code.Ty` gives a type of the
+  platform's `Token` and a type `Todo` of `main.roc` the same way, without a
+  module, so `QtTypes` has a list of the platform's module names to tell them
+  apart (for rows, not for this check).
+- **It is the same message.** For an app that follows the rule, nothing changes.
+
+## On a newer `main` (branch `reify-on-main`)
+
+`types-from-reify` was 6 commits on `main` as of `79190ab`. `main` then got 164
+more: `QtValue.Node` as a tag union, groups made with `creates`, `Whole` and
+`Writable` props, subscriptions, translations, a new package layout, and
+tokens with the objects they own. `reify-on-main` is `main` at `4b325a4`
+merged into the fork branch: one merge commit, not a rebase, because the 6
+commits each touch `QtObject.roc`, which `main` rewrote; a rebase would have
+resolved the same files six times against code that no longer exists.
+
+Of the 15 files in conflict, the work was in two places:
+
+- **`main`'s probe had grown.** `DocsProbe.cpp` went from 372 to 511 lines: a
+  `QtList` and `QtObject.shown` are lists to QML, an address is an object of
+  the kind whose slots it takes, `Whole` and `Writable` props, the parts of the
+  props, objects in the app's other modules, and the check for handles below.
+  All of it moved to `QtTypes.roc`, which is now 114 lines. The kind of an
+  address is matched to an object by its slots in the host
+  (`resolveObjectKinds`, 37 lines), as the probe did, because a type doesn't
+  say which object an address is for. `DocsProbe` stays deleted: the host gets
+  the types with each object from `describe`, so `roc.types.json`, its search
+  and its error messages went too.
+- **The fork can't describe types inside a lambda** (`cannot reify in a local
+  generic function`). `main`'s registrations call themselves from lambdas
+  (`invoke!`, `start!`, `restore`), so the types are described once, in `init`,
+  `init_with!`, `init!` and `creates`, and the builder carries them.
+
+Three things needed changes because of the fork, not the merge:
+
+- The fork's top-level constants are polymorphic while their type is open
+  (see [below](#how-the-fork-did)). `address` now asks for the signal type too,
+  or `signals-test`'s subscriptions don't see the object's props.
+- `prop-mistakes` has no slots, so nothing fixes their type, and `Code.ty_of`
+  says `type not fixed`. The app now writes `Slots.Address([NoSlots], _)`.
+- `Code.Ty` names nominal types only. `roc docs` also gave the names of
+  aliases, and `device-configurator`'s QML uses one (`traffic`). Its
+  `Traffic` is now a nominal type.
+
 ## How the fork did
 
-The fork is one commit on the Roc nightly of 2026-11-30, a week after 0.1.0. Of
-the 19 examples, with the dev builds that `roc-qt ui-test` uses:
+The fork is one commit on the Roc nightly of 2026-11-30, a week after 0.1.0.
+
+On `reify-on-main`, with the dev builds that `roc-qt ui-test` uses, against
+`main` with stock Roc 0.1.0, both run here the same day:
+
+| | `main`, stock Roc | `reify-on-main`, fork |
+| --- | --- | --- |
+| apps that compile | 35 of 35 | 35 of 35 |
+| apps that pass `roc test` | 35 | 35 |
+| UI tests that pass, dev builds | 237 of 238 | 189 of 238 |
+| the same, the 4 apps that crash in dev builds built with `--opt=speed` | | 234 of 238 |
+| `roc-qt build` | 34 (prop-mistakes fails by design) | 30 (also the 4 below) |
+
+- The UI test that fails in both is `data-grid`'s `tests-in-place`: a call
+  that changes rows asks Roc for a block of 320 KB, so something is copied.
+- **Dev builds of four examples crash**: shaders, media-player, fluent and
+  device-configurator, as before (contactlist passes now). All four pass all
+  their tests with `--opt=speed`. `roc-qt build` checks the QML with a dev
+  build, so it fails for these four.
+- **Hot reload that starts the state fresh** fails in `todos`, `todos-modules`
+  and `todos-elm`: a new field in a todo's state should make the old snapshot
+  not fit, and the state is kept instead. `main`'s own platform with the fork's
+  compiler fails the same tests (and one more in `todos-elm`), so it is the
+  compiler, not the merge.
+- Token and owning tests: token-test 11, tests-reload 2, tests-reload-speed 2,
+  tests-slices 2; owning-test 6, 1, 1; the same as `main`.
+
+On `types-from-reify`, of the 19 examples then:
 
 | | |
 | --- | --- |
@@ -418,8 +624,9 @@ would be only part of the answer there.
 
 - Stock version: `main`. `roc cli/roc-qt.roc -- dev examples/todos` runs it; the
   reader is `host/src/DocsProbe.cpp`.
-- Fork version: branch `types-from-reify`, `platform/QtTypes.roc` and
-  `platform/Reads.roc`. Compiler: `Karakatiza666/roc`, branch `reify`, commit
+- Fork version: branch `reify-on-main` (the older platform: `types-from-reify`),
+  `platform/QtTypes.roc` and `platform/Reads.roc`. The glue header is made with
+  the fork's `src\glue\src\CGlue.roc` (`ROC_QT_GLUE_SPEC`). Compiler: `Karakatiza666/roc`, branch `reify`, commit
   `f472cc13f0`, built from source with Zig 0.17.1 (`zig build build-release`, 40
   minutes here). On Windows without Developer Mode, Zig can't unpack the zstd
   dependency because of two symlinks in its tests; we fetched the same commit

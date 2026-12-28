@@ -119,6 +119,7 @@ private:
     {
         QString name, uri;
         bool many = false; // a group of objects (RocGroup)
+        bool creatable = false; // a group QML may make objects of too (`creatable_in_qml`)
         RocList props; // owned, released after the objects are built
         RocList example; // owned: the props of a group without objects, from the types
         QList<SignalSpec> signalSpecs;

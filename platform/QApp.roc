@@ -107,6 +107,7 @@ QApp(err) := {
 			parts: registration.parts,
 			problems: registration.problems,
 			many: registration.many,
+			creatable: registration.creatable,
 			snapshot: registration.snapshot,
 			listens: registration.listens,
 			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!, on_undelivered!)),
@@ -193,4 +194,21 @@ expect {
 		.handle_errors(|_, _| {})
 		.run()
 	both.entities.map(|entity| entity.object) == ["TestTree", "TestBranch", "TestLeaf", "TestGarden"]
+}
+
+# A kind QML may make objects of: registered by itself (`init_kind`), once
+# even when an object `creates` it too, and the host hears that it is one.
+test_sprout = QtObject.create_many(TestSprout, "/sprout")
+	.creatable_in_qml({ size: 1.U64 })
+	.with_slots(|{ state, .. }, slot| match slot { Grow => Ok(({ size: state.size + 1 }, [])) })
+
+test_bed = QtObject.create(QtObject.address(TestBed), "/bed")
+	.creates(test_sprout)
+	.with_slots(|{ state, .. }, slot| match slot { Dig => Ok((state, [])) })
+
+expect {
+	alone = QApp.new({}).register(test_sprout.init_kind()).handle_errors(|_, _| {}).run()
+	both = QApp.new({}).register(test_sprout.init_kind()).register(test_bed.init(QtSingleton({ deep: Bool.False }))).handle_errors(|_, _| {}).run()
+	alone.entities.map(|entity| (entity.object, entity.many, entity.creatable)) == [("TestSprout", Bool.True, Bool.True)]
+	and both.entities.map(|entity| (entity.object, entity.creatable)) == [("TestSprout", Bool.True), ("TestBed", Bool.False)]
 }

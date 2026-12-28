@@ -69,13 +69,18 @@ QtObject(state, props, msg, signal, err, left) := {
 	listening : List({ me : Slots.Address(msg, signal), state : state } -> Listening(state)),
 	on_error! : Context(state, msg, signal), err => Try(state, left),
 	on_bad_message! : Context(state, msg, signal), Str => {},
+
+	# `creatable_in_qml`: the first state of an object QML makes, and what runs
+	# when it is made. Empty for a kind only Roc makes.
+	qml_first : List(state),
+	qml_start! : Context(state, msg, signal) => state,
 }.{
 
 	## What the handlers get.
-	Context(state, msg, signal) : { state : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64 }
+	Context(state, msg, signal) : { state : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64, key : Str }
 
 	## What `with_effects` gets: the state before and after the slot.
-	Effects(state, msg, signal) : { before : state, after : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64 }
+	Effects(state, msg, signal) : { before : state, after : state, me : Slots.Address(msg, signal), objects : Slots.Objects, outbox : Slots.Outbox, logger : Logger, id : U64, key : Str }
 
 	## A write from QML into the state: the prop's name and the value QML wrote.
 	## The state comes back unchanged for a prop of another setter, or a value
@@ -363,6 +368,9 @@ QtObject(state, props, msg, signal, err, left) := {
 		## Whether this is a kind of objects; see `registration_many`.
 		many : Bool,
 
+		## Whether QML may make objects of the kind too (`creatable_in_qml`).
+		creatable : Bool,
+
 		## The kinds of objects this one makes (`creates`), without objects.
 		## `QApp.run` registers them, and the kinds they make, once each.
 		kinds : List(Registration(err)),
@@ -460,6 +468,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: [],
 		on_error!: |_, e| Err(e),
 		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
+		qml_first: [],
+		qml_start!: |{ state, .. }| state,
 	}
 
 	## One object of this kind to make, with its first state: give it to
@@ -644,6 +654,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## `with_public_props` after another builder that
@@ -686,6 +698,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## A list prop of which only the rows that changed are encoded and sent:
@@ -719,6 +733,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## A table that QML shows filtered and sorted, from a `QtCache` in the state,
@@ -760,6 +776,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## Props for fields that are only stored, which QML may assign, without a
@@ -829,6 +847,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## What QML writes to an object prop, as the `[None, Some(address)]` it is
@@ -878,7 +898,7 @@ QtObject(state, props, msg, signal, err, left) := {
 						before = ctx.state
 						match handler(ctx, message) {
 							Ok((state, signals)) => {
-								effects!({ before, after: state, me: ctx.me, objects: ctx.objects, outbox: ctx.outbox, logger: ctx.logger, id: ctx.id }, message)
+								effects!({ before, after: state, me: ctx.me, objects: ctx.objects, outbox: ctx.outbox, logger: ctx.logger, id: ctx.id, key: ctx.key }, message)
 								Done(state, signals)
 							}
 							Err(e) => Failed(before, e)
@@ -964,6 +984,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: |ctx, e| handler(ctx, e).map_ok(|{}| ctx.state),
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## Like `handle_errors`, for an error that only changes the state: it gets
@@ -992,6 +1014,8 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening,
 		on_error!: |{ state, .. }, e| handler(state, e),
 		on_bad_message!: builder.on_bad_message!,
+		qml_first: builder.qml_first,
+		qml_start!: builder.qml_start!,
 	}
 
 	## `handle_errors` and `recover` set the errors that are left, and the kinds
@@ -1053,8 +1077,9 @@ QtObject(state, props, msg, signal, err, left) := {
 		properties: |{}| [],
 		writes: [],
 		parts: builder.labels,
-		problems: builder.problems,
+		problems: builder.problems.concat(QtObject.creatable_alone(builder)),
 		many: Bool.False,
+		creatable: Bool.False,
 		kinds: builder.kinds,
 		snapshot: |{}| [],
 		restore: |nodes| QtObject.from_snapshot(builder, nodes),
@@ -1089,7 +1114,7 @@ QtObject(state, props, msg, signal, err, left) := {
 				match starting {
 					Everything => {
 						me = { object: builder.object, path: [], never: [] }
-						started = start!({ state: initial, me, objects: Slots.objects_of(me), outbox: Slots.outbox, logger: Logger.for_object(builder.object), id: 0 })
+						started = start!({ state: initial, me, objects: Slots.objects_of(me), outbox: Slots.outbox, logger: Logger.for_object(builder.object), id: 0, key: "" })
 						QtObject.registration(builder, started)
 					}
 					ObjectsOnly => QtObject.init!(builder, QtSingleton(initial), start!)
@@ -1127,8 +1152,9 @@ QtObject(state, props, msg, signal, err, left) := {
 		properties: |{}| Part.merge(parts, state),
 		writes: [],
 		parts: builder.labels,
-		problems: builder.problems,
+		problems: builder.problems.concat(QtObject.creatable_alone(builder)),
 		many: Bool.False,
+		creatable: Bool.False,
 		kinds: builder.kinds,
 		snapshot: |{}| QtValue.encode_state(QtValue.Format.Snapshot, state),
 		restore: |nodes| QtObject.from_snapshot(builder, nodes),
@@ -1142,7 +1168,7 @@ QtObject(state, props, msg, signal, err, left) := {
 					{ registration: QtObject.registered(builder, state, parts, now), changes: [], signals: [], changed: [], listens: [], unhandled: [], undelivered: [] }
 				}
 				Slot => {
-					result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
+					result = builder.call!({ object: builder.object, path: [], never: [] }, 0, "", state, message)
 					next = Part.advance(parts, result.state)
 					heard = Listening.advance(listened, result.state)
 					{
@@ -1159,8 +1185,8 @@ QtObject(state, props, msg, signal, err, left) := {
 	}
 
 	## Run the handlers of one object for one message.
-	call! : QtObject(state, props, msg, signal, err, left), Slots.Address(msg, signal), U64, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(left) }
-	call! = |builder, target, id, state, message| {
+	call! : QtObject(state, props, msg, signal, err, left), Slots.Address(msg, signal), U64, Str, state, List(QtValue.Node) => { state : state, signals : List(QtValue.Node), unhandled : List(left) }
+	call! = |builder, target, id, key, state, message| {
 		# The state goes to the handler and is not named here again: what the
 		# handler returns is the state from then on, also after an error.
 		logger = Logger.for_object(builder.object)
@@ -1169,7 +1195,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		ran =
 			match QtObject.written_prop(message) {
 				Ok(prop) => QtObject.write(builder.setters, state, prop, message.drop_first(1), message)
-				Err(NotAWrite) => (builder.run!)({ state, me: target, objects, outbox, logger, id }, message, builder.has_effects, builder.effects!)
+				Err(NotAWrite) => (builder.run!)({ state, me: target, objects, outbox, logger, id, key }, message, builder.has_effects, builder.effects!)
 			}
 		match ran {
 			Done(new_state, signals) => {
@@ -1178,11 +1204,11 @@ QtObject(state, props, msg, signal, err, left) := {
 				unhandled: [],
 			}
 			Bad(kept, text) => {
-				(builder.on_bad_message!)({ state: kept, me: target, objects, outbox, logger, id }, text)
+				(builder.on_bad_message!)({ state: kept, me: target, objects, outbox, logger, id, key }, text)
 				{ state: kept, signals: [], unhandled: [] }
 			}
 			Failed(kept, e) =>
-				match (builder.on_error!)({ state: kept, me: target, objects, outbox, logger, id }, e) {
+				match (builder.on_error!)({ state: kept, me: target, objects, outbox, logger, id, key }, e) {
 					Ok(recovered) => { state: recovered, signals: [], unhandled: [] }
 					Err(rest) => { state: kept, signals: [], unhandled: [rest] }
 				}
@@ -1214,23 +1240,28 @@ QtObject(state, props, msg, signal, err, left) := {
 
 	## A group: one registration that holds the states of all its objects.
 	##
-	## - `properties` is `List (Int id, Record props)... End`
-	## - messages are `At id message`, `Create id state` or `Remove id`; the id
-	##   of `Create` has the address of the object that made it as its text
+	## - `properties` is `List (Int id, Record props)... End`; the id of an object
+	##   QML made is a `Member` node with its key (see `key_text`)
+	## - messages are `At id message`, `Create id state`, `Made id` or `Remove id`;
+	##   the id of `Create` has the address of the object that made it as its
+	##   text, the id of `Made` (an object QML made, `creatable_in_qml`) its key
 	## - `changes` are about one object: `Changed`, its id and its changed props
-	##   as for a single object; `Created`, its id and its props; or `Removed`
-	##   and its id
+	##   as for a single object; `Created`, its id and its props; `Removed` and
+	##   its id; or, for a `Made` whose key an object has already, `Kept`, the id
+	##   the host picked, the id of that object and its props
 	## - the signals of a call come after the id of the object that sent them
-	registration_many : QtObject(state, props, msg, signal, err, left), List({ id : U64, by : Str, state : state }) -> Registration(left)
+	registration_many : QtObject(state, props, msg, signal, err, left), List({ id : U64, by : Str, key : Str, state : state }) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registration_many = |builder, members|
-		QtObject.registered_many(builder, members.map(|{ id, by, state }| { id, by, live: Live(QtObject.alive(builder, id, state)) }))
+		QtObject.registered_many(builder, members.map(|{ id, by, key, state }| { id, by, key, live: Live(QtObject.alive(builder, id, state)) }))
 
 	## One object of a group. `by`: the address of the object that made it, as
-	## text (`Slots.text_of`). `parts`: the props of its state. `listening`: what it
-	## listens to (`with_subscriptions`). `Away` while its handler runs: the group must not hold the state then, or the handler
-	## could only change a copy of it.
-	Member(state) : { id : U64, by : Str, live : [Live(Live(state)), Away] }
+	## text (`Slots.text_of`); empty for one QML made. `key`: the key QML gave an
+	## object it made (`creatable_in_qml`); empty for one Roc made. `parts`: the
+	## props of its state. `listening`: what it listens to
+	## (`with_subscriptions`). `Away` while its handler runs: the group must not
+	## hold the state then, or the handler could only change a copy of it.
+	Member(state) : { id : U64, by : Str, key : Str, live : [Live(Live(state)), Away] }
 
 	Live(state) : { state : state, parts : List(Part(state)), listening : List(Listening(state)) }
 
@@ -1242,6 +1273,58 @@ QtObject(state, props, msg, signal, err, left) := {
 		listening: builder.listening.map(|make| make({ me: { object: builder.object, path: Slots.path_to(id), never: [] }, state })),
 	}
 
+	## The key of an object QML made, as the text of its `Member` node: `~` and
+	## the key. No object's name starts with `~`, so it can't be a maker's address.
+	key_text : Str -> Str
+	key_text = |key| "~${key}"
+
+	## The maker or the key in the text of a `Member` node.
+	of_text : Str -> { by : Str, key : Str }
+	of_text = |text| if text.starts_with("~") { { by: "", key: text.drop_prefix("~") } } else { { by: text, key: "" } }
+
+	## A kind that QML may make objects of (`creatable_in_qml`), but nothing
+	## `creates`: the app registers it itself.
+	##
+	##     main = |{}| QApp.new({}).register(qt_counter.init_kind()).load_qml("qml/Main.qml").run()
+	##
+	## A kind that an object `creates` needs no `init_kind`; both together are
+	## fine too: each kind is there once.
+	init_kind : QtObject(state, props, msg, [Changed(props), ..signal], err, left) -> Registration(left)
+		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
+	init_kind = |builder| QtObject.registration_many(builder, [])
+
+	## QML may make objects of this kind itself, each with `key`, which is
+	## mandatory, and the props it declares:
+	##
+	##     qt_counter = QtObject.create_many(Counter, "/counter").creatable_in_qml({ count: 0, step: 1 })
+	##
+	##     Counter { key: "apples"; step: 2 }      // in QML
+	##
+	## `first` is the first state of each. Its props that QML declares go
+	## through their setters (`SetStep`, `with_setters_for`) after the object
+	## is made, as later writes do. The handlers get the key (`key` in their
+	## context, `""` for objects Roc made), and the platform keeps it: the state
+	## needs no field for it.
+	##
+	## The QML object owns it: when QML destroys it, the platform removes it,
+	## and a message to it after that is `Undelivered`. A hot reload, of the QML
+	## or of Roc, gives the new QML object with the same key the state of the
+	## old one, and the same id: an address kept of it still reaches it.
+	creatable_in_qml : QtObject(state, props, msg, signal, err, left), state -> QtObject(state, props, msg, signal, err, left)
+	creatable_in_qml = |builder, first| { ..builder, qml_first: [first], qml_start!: |{ state, .. }| state }
+
+	## `creatable_in_qml`, and `start!` runs when QML has made an object, with
+	## what a handler gets and `first` as the state; it returns the state to
+	## start with. It may send: an object can introduce itself to another
+	## (`outbox.send!(app, Joined(me))`). Not when a hot reload gives the object
+	## the state of the old one.
+	creatable_in_qml_with! : QtObject(state, props, msg, signal, err, left), state, (Context(state, msg, signal) => state) -> QtObject(state, props, msg, signal, err, left)
+	creatable_in_qml_with! = |builder, first, start!| { ..builder, qml_first: [first], qml_start!: start! }
+
+	## `creatable_in_qml` on an object of its own: QML can't make one.
+	creatable_alone : QtObject(state, props, msg, signal, err, left) -> List(Str)
+	creatable_alone = |builder| if builder.qml_first.is_empty() { [] } else { ["creatable_in_qml is for kinds (create_many): QML can't make an object of its own"] }
+
 	registered_many : QtObject(state, props, msg, signal, err, left), List(Member(state)) -> Registration(left)
 		where [props.QtValue.Encodable([]), state.QtValue.Encodable([StrongHandle]), state.QtValue.Parseable]
 	registered_many = |builder, members| {
@@ -1252,6 +1335,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		parts: builder.labels,
 		problems: builder.problems,
 		many: Bool.True,
+		creatable: !builder.qml_first.is_empty(),
 		kinds: builder.kinds,
 		snapshot: |{}| QtObject.by_id(members, Bool.True, |live| QtValue.encode_state(QtValue.Format.Snapshot, live.state)),
 		restore: |nodes| QtObject.parse_members(nodes, 1, []).map_ok(|restored| QtObject.registration_many(builder, restored)),
@@ -1282,30 +1366,41 @@ QtObject(state, props, msg, signal, err, left) := {
 			# Made where it is needed, not up here: it would hold `members`, and the
 			# list could then not be changed where it is.
 			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], changed: [], listens: [], unhandled: [], undelivered: [] }
+			# The changes and what it listens to for a new object.
+			made = |all, member, first|
+				{
+					registration: QtObject.registered_many(builder, all.append(member)),
+					changes: about("Created").concat(Part.merge(first.parts, first.state)),
+					signals: [],
+					changed: [],
+					listens: if builder.listening.is_empty() { [] } else { [Int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) },
+					unhandled: [],
+					undelivered: [],
+				}
 			match members.find_first_index(|member| member.id == id) {
 				Ok(row) =>
 					if head == "At" and QtObject.host_message(body) != Slot {
 						match members.get(row) {
-							Ok({ live: Live(live), by, .. }) =>
+							Ok({ live: Live(live), by, key, .. }) =>
 								if QtObject.host_message(body) == Ask {
 									{ ..same(members), changed: QtObject.changed_of((builder.public)(live.state)) }
 								} else {
 									now = Listening.hear!(live.listening, builder.object, Slots.path_to(id), body)
-									same(QtObject.put_member(members, row, { id, by, live: Live({ ..live, listening: now }) }))
+									same(QtObject.put_member(members, row, { id, by, key, live: Live({ ..live, listening: now }) }))
 								}
 							_ => same(members)
 						}
 					} else if head == "At" {
-						match members.replace(row, { id, by: "", live: Away }) {
+						match members.replace(row, { id, by: "", key: "", live: Away }) {
 							Ok({ list, prev }) =>
 								match prev.live {
 									Live({ state, parts, listening: listened }) => {
 										sender = { object: builder.object, path: Slots.path_to(id), never: [] }
-										result = builder.call!(sender, id, state, body)
+										result = builder.call!(sender, id, prev.key, state, body)
 										next = Part.advance(parts, result.state)
 										heard = Listening.advance(listened, result.state)
 										{
-											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, by: prev.by, live: Live({ state: result.state, parts: next.parts, listening: heard.listening }) })),
+											registration: QtObject.registered_many(builder, QtObject.put_member(list, row, { id, by: prev.by, key: prev.key, live: Live({ state: result.state, parts: next.parts, listening: heard.listening }) })),
 											changes: if next.changes.is_empty() { [] } else { about("Changed").concat(next.changes) },
 											signals: [Int(id.to_i64_wrap())].concat(result.signals),
 											changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
@@ -1330,10 +1425,26 @@ QtObject(state, props, msg, signal, err, left) := {
 						match parsed {
 							Ok(state) => {
 								first = QtObject.alive(builder, id, state)
-								changes = about("Created").concat(Part.merge(first.parts, state))
-								{ registration: QtObject.registered_many(builder, members.append({ id, by: maker, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [Int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [], undelivered: [] }
+								made(members, { id, by: maker, key: "", live: Live(first) }, first)
 							}
 							Err(_) => same(members)
+						}
+					} else if head == "Made" {
+						match (builder.qml_first.first(), members.find_first_index(|member| maker != "" and member.key == maker)) {
+							(_, Ok(row)) =>
+								# The QML is new (a hot reload) and an object has the key: the new
+								# QML object is that one, with its id and state.
+								match members.get(row) {
+									Ok({ id: kept, live: Live(live), .. }) => { ..same(members), changes: [Tag("Kept", 0), Int(id.to_i64_wrap()), Int(kept.to_i64_wrap())].concat(Part.merge(live.parts, live.state)) }
+									_ => same(members)
+								}
+							(Ok(initial), Err(_)) if maker != "" => {
+								me = { object: builder.object, path: Slots.path_to(id), never: [] }
+								state = (builder.qml_start!)({ state: initial, me, objects: Slots.objects_of(me), outbox: Slots.outbox, logger: Logger.for_object(builder.object), id, key: maker })
+								first = QtObject.alive(builder, id, state)
+								made(members, { id, by: "", key: maker, live: Live(first) }, first)
+							}
+							_ => same(members)
 						}
 					} else if head == "At" and QtObject.host_message(body) == Slot {
 						dropped = same(members)
@@ -1353,33 +1464,44 @@ QtObject(state, props, msg, signal, err, left) := {
 		}
 
 	## `with_makers`: each id is a `Member` node with the address of its maker,
-	## as in a snapshot.
+	## as in a snapshot. The id of an object QML made is always a `Member` node,
+	## with its key (`key_text`).
 	by_id : List(Member(state)), Bool, (Live(state) -> List(QtValue.Node)) -> List(QtValue.Node)
 	by_id = |members, with_makers, encode|
 		members.fold(
 			[ListStart],
 			|nodes, member|
 				match member.live {
-					Live(live) => nodes.append(if with_makers { Member(member.id, member.by) } else { Int(member.id.to_i64_wrap()) }).concat(encode(live))
+					Live(live) => {
+						id_node =
+							if member.key != "" {
+								Member(member.id, QtObject.key_text(member.key))
+							} else if with_makers {
+								Member(member.id, member.by)
+							} else {
+								Int(member.id.to_i64_wrap())
+							}
+						nodes.append(id_node).concat(encode(live))
+					}
 					Away => nodes
 				},
 		).append(End)
 
 	## The states in a group's snapshot, from `pos` on.
-	parse_members : List(QtValue.Node), U64, List({ id : U64, by : Str, state : state }) -> Try(List({ id : U64, by : Str, state : state }), [InvalidQtValue])
+	parse_members : List(QtValue.Node), U64, List({ id : U64, by : Str, key : Str, state : state }) -> Try(List({ id : U64, by : Str, key : Str, state : state }), [InvalidQtValue])
 		where [state.QtValue.Parseable]
 	parse_members = |nodes, pos, members| {
 		member =
 			match nodes.get(pos) ?? Null {
 				End => return Ok(members)
-				Member(id, by) => { id, by }
-				Int(id) => { id: id.to_u64_wrap(), by: "" }
+				Member(id, text) => { id, of: QtObject.of_text(text) }
+				Int(id) => { id: id.to_u64_wrap(), of: { by: "", key: "" } }
 				_ => return Err(InvalidQtValue)
 			}
 		after = QtValue.skip_value(nodes, pos + 1)
 		parsed : Try(state, [InvalidQtValue])
 		parsed = QtValue.parse(nodes.sublist({ start: pos + 1, len: after - pos - 1 }))
-		QtObject.parse_members(nodes, after, members.append({ id: member.id, by: member.by, state: parsed? }))
+		QtObject.parse_members(nodes, after, members.append({ id: member.id, by: member.of.by, key: member.of.key, state: parsed? }))
 	}
 }
 
@@ -1770,3 +1892,33 @@ expect {
 		_ => Bool.False
 	}
 }
+
+# `creatable_in_qml`: the kind says so to the host, and an object of its own
+# can't be one.
+test_counter = QtObject.create_many(TestCounter, "/counter")
+	.creatable_in_qml({ count: 0.I64, step: 1.I64 })
+	.with_slots(|{ state, .. }, slot| match slot { Increment => Ok(({ ..state, count: state.count + state.step }, [])) })
+
+expect {
+	kind = test_counter.init_kind()
+	plain = test_made_kind.init_kind()
+	alone = QtObject.create(QtObject.address(Alone), "/alone").creatable_in_qml({ n: 1.U64 }).init(QtSingleton({ n: 1 }))
+	kind.creatable and kind.many and !plain.creatable and !alone.creatable and alone.problems == ["creatable_in_qml is for kinds (create_many): QML can't make an object of its own"]
+}
+
+# The key of an object QML made is in its `Member` node, in the props and in a
+# snapshot; one Roc made has its maker there, and in the props a plain id.
+expect {
+	members : List({ id : U64, by : Str, key : Str, state : { count : I64, step : I64 } })
+	members = [{ id: 1000000, by: "Board", key: "", state: { count: 1, step: 1 } }, { id: 1000001, by: "", key: "apples", state: { count: 5, step: 2 } }]
+	kind = QtObject.registration_many(test_counter, members)
+	props = (kind.properties)({})
+	snapshot = (kind.snapshot)({})
+	restored = QtObject.parse_members(snapshot, 1, [])
+	props.get(1) == Ok(Int(1000000))
+	and props.get(8) == Ok(Member(1000001, "~apples"))
+	and snapshot.get(1) == Ok(Member(1000000, "Board"))
+	and restored == Ok(members)
+}
+
+expect QtObject.of_text(QtObject.key_text("a:b")) == { by: "", key: "a:b" } and QtObject.of_text("Item#5") == { by: "Item#5", key: "" }

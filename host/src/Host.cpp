@@ -400,7 +400,7 @@ Host::Described Host::describe()
     };
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, {}, {}, {}};
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.creatable, o.properties, {}, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
         const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
         for (size_t w = 0; w < o.writes.length; ++w)

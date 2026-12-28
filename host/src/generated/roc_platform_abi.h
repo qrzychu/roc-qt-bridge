@@ -287,7 +287,7 @@ ROC_STATIC_ASSERT(offsetof(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrL
 #if UINTPTR_MAX == UINT64_MAX
 typedef struct {
     uint64_t _0;
-    RocStr _1;
+    RocList _1;
 } BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload;
 ROC_STATIC_ASSERT(sizeof(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload) == 32, "BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload) == 8, "BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload alignment mismatch");
@@ -296,7 +296,7 @@ ROC_STATIC_ASSERT(offsetof(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrL
 #else
 typedef struct {
     uint64_t _0;
-    RocStr _1;
+    RocList _1;
 } BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload;
 ROC_STATIC_ASSERT(sizeof(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload) == 24, "BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload size mismatch");
 ROC_STATIC_ASSERT(ROC_ALIGNOF(BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload) == 8, "BoolOrBytesOrDateTimeOrDecOrEndOrFieldOrFloatOrIntOrListStartOrLogOrMemberOrMoveOrNullOrObjectOrPropOrPropAtOrRecordStartOrSpliceOrStrOrTagOrTokenOrWholeListStartOrWordsTokenPayload alignment mismatch");
@@ -1322,7 +1322,7 @@ typedef void (*HostedFn)(void);
 
 /**
  * Arguments for Host.post!
- * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {}
+ * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {}
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1360,7 +1360,7 @@ typedef struct {
 
 /**
  * Arguments for SQLite.query_host!
- * Roc signature: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, U64 => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))])
+ * Roc signature: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, U64 => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))])
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1373,7 +1373,7 @@ typedef struct {
 
 /**
  * Arguments for SQLite.start_host!
- * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, U64 => {}
+ * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, U64 => {}
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1408,7 +1408,7 @@ typedef struct {
 
 /**
  * Arguments for Service.call!
- * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))])
+ * Roc signature: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))])
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1418,7 +1418,7 @@ typedef struct {
 
 /**
  * Arguments for Service.start_host!
- * Roc signature: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {}
+ * Roc signature: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {}
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1432,7 +1432,7 @@ typedef struct {
 
 /**
  * Arguments for Service.tell!
- * Roc signature: Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {}
+ * Roc signature: Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {}
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1453,7 +1453,7 @@ typedef struct {
 
 /**
  * Arguments for Host.token!
- * Roc signature: U64, U64 => Str
+ * Roc signature: U64, U64 => List(U8)
  * Refcounted fields are owned by the hosted function.
  */
 typedef struct {
@@ -1494,7 +1494,7 @@ void roc_crashed(const uint8_t* bytes, size_t len);
 
 // Hosted Symbols
 
-/* Host.post!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {} */
+/* Host.post!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {} */
 extern void roc_qt_host_post(RocStr arg0, RocList arg1);
 
 /* Host.wait!: U64 => {} */
@@ -1506,10 +1506,10 @@ extern void roc_qt_log_error(Logger arg0, RocStr arg1);
 /* SQLite.execute_host!: Str => Try(List(List(Str)), [Busy, WriteError(Str)]) */
 extern SQLiteExecuteHostResult roc_qt_sqlite_execute(RocStr arg0);
 
-/* SQLite.query_host!: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, U64 => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) */
+/* SQLite.query_host!: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, U64 => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) */
 extern RocList roc_qt_sqlite_query(RocStr arg0, RocStr arg1, RocList arg2, uint64_t arg3, uint64_t arg4);
 
-/* SQLite.start_host!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), U64, U64 => {} */
+/* SQLite.start_host!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), U64, U64 => {} */
 extern void roc_qt_sqlite_start(RocStr arg0, RocList arg1, uint64_t arg2, RocStr arg3, RocStr arg4, RocList arg5, uint64_t arg6, uint64_t arg7);
 
 /* SQLite.cancel!: U64 => {} */
@@ -1518,20 +1518,20 @@ extern void roc_qt_sqlite_cancel(uint64_t arg0);
 /* Files.write_host!: Str, Str => Str */
 extern RocStr roc_qt_file_write(RocStr arg0, RocStr arg1);
 
-/* Service.call!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) */
+/* Service.call!: Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) */
 extern RocList roc_qt_service_call(RocStr arg0, RocList arg1);
 
-/* Service.start_host!: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]), Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {} */
+/* Service.start_host!: Str, Str, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]), Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {} */
 extern void roc_qt_service_start(RocStr arg0, RocStr arg1, RocList arg2, RocStr arg3, uint64_t arg4, RocList arg5);
 
-/* Service.tell!: Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, Str), WholeListStart, Words(List(U32))]) => {} */
+/* Service.tell!: Str, U64, List([Bool(Bool), Bytes(List(U8)), DateTime(I64), Dec(U64, Str), End, Field(Str), Float(U64), Int(I64), ListStart, Log(U64), Member(U64, Str), Move(U64), Null, Object(Str, I64), Prop(Str), PropAt(U64), RecordStart, Splice(U64), Str(Str), Tag(Str, U64), Token(U64, List(U8)), WholeListStart, Words(List(U32))]) => {} */
 extern void roc_qt_service_tell(RocStr arg0, uint64_t arg1, RocList arg2);
 
 /* Service.stop!: Str, U64 => {} */
 extern void roc_qt_service_stop(RocStr arg0, uint64_t arg1);
 
-/* Host.token!: U64, U64 => Str */
-extern RocStr roc_qt_host_token(uint64_t arg0, uint64_t arg1);
+/* Host.token!: U64, U64 => List(U8) */
+extern RocList roc_qt_host_token(uint64_t arg0, uint64_t arg1);
 
 /* Host.token_stat!: U64 => U64 */
 extern uint64_t roc_qt_host_token_stat(uint64_t arg0);

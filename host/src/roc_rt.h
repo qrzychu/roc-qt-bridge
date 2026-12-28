@@ -25,7 +25,7 @@
 #include "generated/roc_platform_abi.h"
 
 // EXPERIMENT (tokens-research): not in the generated header.
-extern "C" RocStr roc_qt_host_token(uint64_t kind, uint64_t id);
+extern "C" RocList roc_qt_host_token(uint64_t kind, uint64_t id);
 extern "C" uint64_t roc_qt_host_token_stat(uint64_t which);
 
 namespace roc {
@@ -38,8 +38,9 @@ namespace roc {
 // are gone, the id is "gone", which is found out after the call that freed it
 // (queued), not inside Roc's free.
 namespace tokens {
-// A new block (a Str with one reference) for the id.
-RocStr mint(uint64_t kind, uint64_t id);
+// A new block for the id: a `List(U8)` of one element with one reference, in
+// the host's slab (runtime.cpp), so `roc_dealloc` knows it by its address.
+RocList mint(uint64_t kind, uint64_t id);
 // What the host holds of a token while it has no block of it: the id counts as
 // held until the last copy of the pin is gone. Made and dropped on any thread.
 struct Pin
@@ -49,12 +50,19 @@ struct Pin
     ~Pin();
     Pin(const Pin &) = delete;
 };
-// A pin for the id whose block `text` is; null for any other text.
-std::shared_ptr<const Pin> pinOf(const RocStr &text);
-// For the measurements: nanoseconds for `times` frees of blocks that are no
-// tokens, and for `times` tokens made and freed.
+// A pin for the id whose block `block` is; null for any other list.
+std::shared_ptr<const Pin> pinOf(const RocList &block);
+// For the measurements: nanoseconds for `times` of the test `roc_dealloc` makes
+// of a block that is no token's (whether it is in the slab), and for `times`
+// tokens made and freed.
 uint64_t measureMisses(uint64_t times);
 uint64_t measureTokens(uint64_t times);
+// Whether `roc_realloc` of a block moves it out of the slab, keeps its bytes and
+// counts as its free (it says so loudly as well).
+bool checkRealloc();
+// Whether blocks made and freed on other threads, some freed on another than made
+// them, leave the counts and the free list right and are all gone after a flush.
+bool checkThreads();
 // EXPERIMENT (owning-research): ids the host picks for objects made with a
 // handle start here, so they are told apart from ids the app picked.
 constexpr uint64_t FirstObjectId = 1000000;

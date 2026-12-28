@@ -337,9 +337,9 @@ expect {
 # a state's encoding (snapshots, `create!`) and back.
 expect {
 	owned : Slots.Owned([Poke], [NoSignals])
-	owned = { token: { id: 5, block: "roc-qt:token:1:5" }, object: "Item", never: [] }
+	owned = { token: { id: 5, block: [84] }, object: "Item", never: [] }
 	same : Slots.Owned([Poke], [NoSignals])
-	same = { token: { id: 5, block: "" }, object: "Item", never: [] }
+	same = { token: { id: 5, block: [] }, object: "Item", never: [] }
 	nodes = QtValue.encode_state(QtValue.Format.Snapshot, { title: "x", item: owned })
 	parsed : Try({ title : Str, item : Slots.Owned([Poke], [NoSignals]) }, _)
 	parsed = QtValue.parse(nodes)

@@ -13,7 +13,7 @@
 //   List  item... End                    (also WholeList: all rows of a QtList that isn't a prop)
 //   Record (Field text | Prop text, value)... End
 //   Tag text number=payload count, payload...
-//   Object text=name number=id | Token number=id text=block | Member number=id text=maker
+//   Object text=name number=id | Token number=id list=block (List(U8), [] for none) | Member number=id text=maker
 //   PropAt number=index, value          (in prop changes only)
 //   Splice number=first row, Int rows that go, List new rows End   (in prop changes only)
 //   Move   number=row, Int the row it becomes                      (in prop changes only)
@@ -109,19 +109,20 @@ inline const RocStr &text(const QtNode &node)
     case Tag: return node.payload.tag._0;
     case Object: return node.payload.object._0;
     case Dec: return node.payload.dec._1;
-    case Token: return node.payload.token._1;
     case Member: return node.payload.member._1;
     default: return none;
     }
 }
 
-// The list of `Bytes` (U8) or `Words` (U32); an empty one for other nodes.
+// The list of `Bytes` (U8) or `Words` (U32), or a `Token`'s block (U8); an empty
+// one for other nodes.
 inline const RocList &list(const QtNode &node)
 {
     static const RocList none{};
     switch (kind(node)) {
     case Bytes: return node.payload.bytes;
     case Words: return node.payload.words;
+    case Token: return node.payload.token._1;
     default: return none;
     }
 }
@@ -142,10 +143,13 @@ inline bool isListStart(const QtNode &node) { return kind(node) == List || kind(
 inline double floatOf(const QtNode &node) { return std::bit_cast<double>(number(node)); }
 
 // A node of `kind` with `text` and `value` where it has them (see the top of
-// this file). It owns `text`. Not for `Bytes` and `Words`: see `makeList`.
+// this file). It owns `text`. Not for `Bytes`, `Words` and `Token`: see
+// `makeList` and `makeToken`.
 QtNode make(Kind kind, RocStr text = {}, int64_t value = 0);
 // A `Bytes` or `Words` node; it owns `list`.
 QtNode makeList(Kind kind, RocList list);
+// A `Token` node; it owns `block`.
+QtNode makeToken(uint64_t id, RocList block);
 
 // What finds the QObject for an `Object` node (Host::objectFor); null when it is gone.
 using ObjectResolver = QObject *(*)(const QString &name, int64_t id);
@@ -217,7 +221,7 @@ struct OwnedNode
     int64_t value;
     // The node's text; for `Bytes` and `Words`, their bytes.
     QByteArray text;
-    // EXPERIMENT (tokens-research): set if `text` was a token's block; `toRoc`
+    // EXPERIMENT (tokens-research): set for a `Token` node that had a block; `toRoc`
     // then makes a block for the same id.
     std::shared_ptr<const roc::tokens::Pin> pin = {};
 };

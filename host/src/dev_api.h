@@ -16,7 +16,7 @@
 
 // Bump when either table or the platform's host-facing types change; the exe
 // refuses a DLL built against another version.
-#define ROC_QT_DEV_API_VERSION 9u
+#define ROC_QT_DEV_API_VERSION 10u
 
 struct RocQtHostApi
 {
@@ -40,7 +40,7 @@ struct RocQtHostApi
     void (*service_start)(RocStr service, RocStr object, RocList path, RocStr tag, uint64_t id, RocList request);
     void (*service_tell)(RocStr service, uint64_t id, RocList input);
     void (*service_stop)(RocStr service, uint64_t id);
-    RocStr (*host_token)(uint64_t kind, uint64_t id);
+    RocList (*host_token)(uint64_t kind, uint64_t id);
     uint64_t (*host_token_stat)(uint64_t which);
 };
 

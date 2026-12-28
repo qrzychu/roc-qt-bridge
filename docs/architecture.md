@@ -279,6 +279,26 @@ the last copy the host removes the object. In nodes it is `Token(id, block)`.
   `expect-token-counts`, `expect-tokens` and `expect-tokens-gone` (in
   `examples/token-test/tests` and `examples/owning-test/tests`) catch that.
 
+### Background work, and messages to objects that are gone
+
+- A service's work (`Service.start!`: `Http.start!`, `Telemetry.watch!`, ...) and
+  a background SQLite query belong to the object whose handler starts them, and
+  so do their ids: two objects of a kind can both start `1`. The host knows that
+  object while Roc runs (`Host::caller`, `name#id` for an object of a kind) and
+  keys the work by it and the id (`Services`, `sqlite::start`). `tell!` and
+  `stop!` reach the calling object's work. At the start of the app no handler
+  runs, and the work is the object's that the answers go to.
+- When an object of a kind goes, `Host::forget` stops the work it started and
+  the work that answers it. Answers already on their way are dropped by the
+  `wanted` check of `Host::post`.
+- A message that still reaches an object of a kind that is gone (an
+  `outbox.send!` to an address kept after its object went) is `Undelivered` in
+  the app's global error handler (`QApp.handle_errors`, which must match it);
+  without a handler `QApp.run` logs it (`QApp.log_undelivered!`). It travels
+  beside the object's errors (`undelivered` in a call's result), not among them,
+  so an object's own `recover` and `handle_errors` never see it.
+- owning-test's tests check all three; without the fix the first two fail.
+
 ## Regenerating the ABI
 
 `host/src/generated/roc_platform_abi.h` comes from `roc glue` with Roc's

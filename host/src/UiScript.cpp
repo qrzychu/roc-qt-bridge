@@ -874,6 +874,12 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
                    ? QString()
                    : "no warning has \"" + argument(1).text + "\"; there are: " + (all.isEmpty() ? "none" : all.join(" | "));
     }
+    // Not retried: put a `wait` before it, for what could still come.
+    if (verb == "expect-no-log") {
+        const QStringList &all = loggedWarnings();
+        const auto found = std::find_if(all.begin(), all.end(), [&](const QString &line) { return line.contains(argument(1).text); });
+        return found == all.end() ? QString() : "a warning has \"" + argument(1).text + "\": " + *found;
+    }
 
     // How many times an object (or kind) gave its `Changed` for subscribers: an
     // object nobody listens to gives none. `(expect-changed-count "Board" 0)`.

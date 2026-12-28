@@ -170,3 +170,31 @@
     (click (button "Plain drop first"))
     (expect-visible (text "objects: 1"))
     (expect-tokens "1000002")))
+
+; Background work belongs to the object that starts it (host/src/Service.h).
+(test "each object has its own ids for background work"
+  (steps
+    (click (button "Add left"))
+    (click (button "Add left"))
+    ; Both items watch with the id 1; the second doesn't replace the first's watch.
+    (click (button "Watch left"))
+    (expect-visible (text "measured: 0 1"))))
+
+(test "an object's background work stops when the object goes"
+  (steps
+    (click (button "Add left"))
+    (click (button "Watch left"))
+    (expect-visible (text "measured: 0"))
+    (click (button "Remove left first"))
+    (expect-visible (text "objects: 0"))
+    ; A watch that went on would answer every 250 ms, to nothing.
+    (wait 1000)
+    (expect-no-log "which is gone")))
+
+(test "a message to an object that is gone reaches the app's error handler"
+  (steps
+    (click (button "Add left"))
+    (click (button "Keep and remove left first"))
+    (expect-visible (text "objects: 0"))
+    (click (button "Poke kept"))
+    (expect-log "a message to Item#1000000, which is gone, was dropped: \"Poke\"")))

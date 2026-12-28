@@ -36,28 +36,37 @@ QApp(err) := {
 	## Last stop for errors no object's `handle_errors` or `recover` handled, of the objects
 	## registered before it and the kinds they make (`QtObject.creates`). `err`
 	## is the union of all of them, so a `match` without a wildcard must cover
-	## every error any slot can return.
-	handle_errors : QApp(err), (ErrorContext, err => {}) -> QApp(_none)
+	## every error any slot can return, and the platform's own: `Undelivered`, a
+	## message to an object of a kind that was gone (`QtObject.Undelivered`).
+	handle_errors : QApp([Undelivered(QtObject.Undelivered), ..others]), (ErrorContext, [Undelivered(QtObject.Undelivered), ..others] => {}) -> QApp(after)
 	handle_errors = |qapp, handler| {
 		qml: qapp.qml,
-		entities: QApp.erased(qapp, handler),
+		entities: QApp.erased(qapp, handler, |ctx, lost| handler(ctx, Undelivered(lost))),
 		registrations: [],
 	}
 
-	## Erase the types; this is what the platform hands to the host.
+	## Erase the types; this is what the platform hands to the host. With no
+	## `handle_errors`, a message to an object of a kind that is gone
+	## (`QtObject.Undelivered`) is logged (`log_undelivered!`).
 	run : QApp([]) -> { qml : Str, entities : List(Entity) }
 	run = |qapp| {
 		qml: qapp.qml,
-		entities: QApp.erased(qapp, |_, _| {}),
+		entities: QApp.erased(qapp, |_, _| {}, QApp.log_undelivered!),
 	}
+
+	## What `run` does with an `Undelivered`, for the objects no `handle_errors`
+	## covers. A `handle_errors` can do the same: `Undelivered(lost) => QApp.log_undelivered!(ctx, lost)`.
+	log_undelivered! : ErrorContext, QtObject.Undelivered => {}
+	log_undelivered! = |{ logger, .. }, { to, message }|
+		logger.log_error!("a message to ${to}, which is gone, was dropped: ${message}")
 
 	## The entities so far, then the objects registered since, erased with
 	## `on_error!`, and the kinds they make. A kind that is there already (made
 	## by an object registered before an earlier `handle_errors`) stays as it is.
-	erased : QApp(err), (ErrorContext, err => {}) -> List(Entity)
-	erased = |qapp, on_error!| {
+	erased : QApp(err), (ErrorContext, err => {}), (ErrorContext, QtObject.Undelivered => {}) -> List(Entity)
+	erased = |qapp, on_error!, on_undelivered!| {
 		known = qapp.entities.map(|entity| entity.object)
-		qapp.entities.concat(QApp.with_kinds(qapp.registrations).drop_if(|registration| known.contains(registration.object)).map(|registration| QApp.erase(registration, on_error!)))
+		qapp.entities.concat(QApp.with_kinds(qapp.registrations).drop_if(|registration| known.contains(registration.object)).map(|registration| QApp.erase(registration, on_error!, on_undelivered!)))
 	}
 
 	## The registrations, then the kinds they make (`QtObject.creates`), and the
@@ -81,8 +90,8 @@ QApp(err) := {
 		$all
 	}
 
-	erase : QtObject.Registration(err), (ErrorContext, err => {}) -> Entity
-	erase = |registration, on_error!| {
+	erase : QtObject.Registration(err), (ErrorContext, err => {}), (ErrorContext, QtObject.Undelivered => {}) -> Entity
+	erase = |registration, on_error!, on_undelivered!| {
 		# The entity's `invoke!` has only the registration's `invoke!`, not the whole
 		# registration: its other functions hold the state too, and what holds the
 		# state during a call makes the handler change a copy of it.
@@ -100,11 +109,11 @@ QApp(err) := {
 			many: registration.many,
 			snapshot: registration.snapshot,
 			listens: registration.listens,
-			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!)),
-			start!: |services| QApp.erase(start!(if services { Everything } else { ObjectsOnly }), on_error!),
+			restore: |nodes| restore(nodes).map_ok(|restored| QApp.erase(restored, on_error!, on_undelivered!)),
+			start!: |services| QApp.erase(start!(if services { Everything } else { ObjectsOnly }), on_error!, on_undelivered!),
 			invoke!: |message, told| {
 				result = run!(message, told)
-				if !result.unhandled.is_empty() {
+				if !result.unhandled.is_empty() or !result.undelivered.is_empty() {
 					ctx = {
 						object,
 						message: QtValue.render(message),
@@ -112,8 +121,9 @@ QApp(err) := {
 						outbox: Slots.outbox,
 					}
 					result.unhandled.for_each!(|error| on_error!(ctx, error))
+					result.undelivered.for_each!(|lost| on_undelivered!(ctx, lost))
 				}
-				{ entity: QApp.erase(result.registration, on_error!), changes: result.changes, signals: result.signals, changed: result.changed, listens: result.listens }
+				{ entity: QApp.erase(result.registration, on_error!, on_undelivered!), changes: result.changes, signals: result.signals, changed: result.changed, listens: result.listens }
 			},
 		}
 	}
@@ -180,6 +190,7 @@ expect {
 		.register(test_tree.init(QtSingleton({ count: 0.U64 })))
 		.handle_errors(|_, _| {})
 		.register(test_garden.init(QtSingleton({ wet: Bool.False })))
+		.handle_errors(|_, _| {})
 		.run()
 	both.entities.map(|entity| entity.object) == ["TestTree", "TestBranch", "TestLeaf", "TestGarden"]
 }

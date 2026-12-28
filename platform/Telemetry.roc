@@ -34,7 +34,7 @@ Telemetry := [].{
 
 	## Send the object at `address` a message `Measured({ id, answer })` now, and
 	## then every `every_ms` (250 or more) until `stop!`. 0 is only once.
-	## Watching again with the same `id` replaces the watch before.
+	## Watching again with the same `id` replaces this object's watch before.
 	watch! : Slots.Address([Measured({ id : U64, answer : Telemetry.Sample }), ..others], _), U64, { every_ms : U64, processes : Bool } => {}
 	watch! = |address, id, { every_ms, processes }|
 		Service.start!({

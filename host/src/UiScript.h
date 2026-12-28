@@ -58,7 +58,8 @@
 // The app's objects: send "Counter" "Tag" "payload" ... calls `Counter.send("Tag", "payload", ...)`
 //   as QML would (each argument a string), to send what the QML doesn't, such as a message that
 //   isn't one of the slots. expect-log "text": a warning the app logged since the start (a
-//   `logger.log_error!`, or the platform's `bad message ...`) contains the text.
+//   `logger.log_error!`, or the platform's `bad message ...`) contains the text; expect-no-log
+//   "text": none does (not retried, so `wait` first for what could still come).
 //   expect-changed-count "Lamp" 3: how many times an object (or kind) worked out its `Changed` for
 //   subscribers; one nobody listens to, none.
 // The network: there is none; see TestServer.h for what there is instead.

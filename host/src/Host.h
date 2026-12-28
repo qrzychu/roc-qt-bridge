@@ -40,6 +40,12 @@ class Host
 {
 public:
     static Host *instance();
+    // The object whose handler runs now, as `Item#1000005` or `Board`; empty
+    // when no handler runs (the start of the app). What services key their work by.
+    const QString &caller() const { return m_caller; }
+    // An address as text, as Roc's `Slots.text_of` makes it: `name` for an object
+    // of its own, `name#id` for one of a kind (a path `At(id)`).
+    static QString ownerKey(const QString &object, const std::vector<qtvalue::OwnedNode> &path);
 
     explicit Host(QQmlApplicationEngine &engine);
     ~Host();
@@ -201,6 +207,7 @@ private:
     // `Create` messages, for `makeObjects`: the kind and the message.
     std::vector<std::pair<QString, Waiting>> m_creates;
     bool m_inRoc = false;
+    QString m_caller; // the object whose handler runs now, as `ownerKey` gives it; empty outside a call
     QString m_qmlFile;
     QDir m_projectDir;
     QSqlDatabase m_db;

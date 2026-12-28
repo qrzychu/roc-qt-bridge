@@ -220,9 +220,10 @@ main = |{}|
 		.register(qt_shelf.init(QtSingleton(shelf_initial)))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
-			|{ logger, .. }, err|
+			|ctx, err|
 				match err {
-					Refused => logger.log_error!("a slot failed, as it was asked to")
+					Refused => ctx.logger.log_error!("a slot failed, as it was asked to")
+					Undelivered(lost) => QApp.log_undelivered!(ctx, lost)
 				},
 		)
 		.run()

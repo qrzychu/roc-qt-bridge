@@ -338,6 +338,15 @@ QtObject(state, props, msg, signal, err, left) := {
 			}
 	}
 
+	## A message to an object of a kind that is gone: removed, or let go of
+	## (`Slots.Owned`), before the message came. `to` is its address as text
+	## (`Item#1000005`), `message` the message as `QtValue.render` shows it. It
+	## comes from `outbox.send!` to an address kept after the object went. The
+	## platform's background work (`Http.start!`, ...) stops when its object
+	## goes, so its answers don't come. Every app whose objects make kinds gets
+	## it in `QApp.handle_errors`; without a handler, `QApp.run` logs it.
+	Undelivered : { to : Str, message : Str }
+
 	## A registered object with its state captured in closures. `err` is shared
 	## by every object in the app, so it accumulates all their unhandled errors
 	## for `QApp.handle_errors`. `QApp.run` erases it into an `Entity`.
@@ -362,7 +371,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		## gives its `Changed` (in `changed`) when its props changed. `listens`:
 		## nothing, or what that object listens to now: its id (-1 for an object
 		## of its own) and a list of `Object` nodes.
-		invoke! : List(QtValue.Node), Bool => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), changed : List(QtValue.Node), listens : List(QtValue.Node), unhandled : List(err) },
+		invoke! : List(QtValue.Node), Bool => { registration : Registration(err), changes : List(QtValue.Node), signals : List(QtValue.Node), changed : List(QtValue.Node), listens : List(QtValue.Node), unhandled : List(err), undelivered : List(QtObject.Undelivered) },
 
 		## What each object listens to now, as in `invoke!`, in a list; for the
 		## start and a hot reload.
@@ -1054,7 +1063,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			QtObject.registration(builder, first!({ me, objects: Slots.objects_of(me) }))
 		},
 		listens: |{}| [],
-		invoke!: |_, _| { registration: QtObject.init_with!(builder, first!), changes: [], signals: [], changed: [], listens: [], unhandled: [] },
+		invoke!: |_, _| { registration: QtObject.init_with!(builder, first!), changes: [], signals: [], changed: [], listens: [], unhandled: [], undelivered: [] },
 	}
 
 	## For services, until they are subscriptions: a first state, and `start!`
@@ -1127,10 +1136,10 @@ QtObject(state, props, msg, signal, err, left) := {
 		listens: |{}| if listened.is_empty() { [] } else { [ListStart, Int(-1)].concat(Listening.watched(listened)).append(End) },
 		invoke!: |message, told|
 			match QtObject.host_message(message) {
-				Ask => { registration: QtObject.registered(builder, state, parts, listened), changes: [], signals: [], changed: QtObject.changed_of((builder.public)(state)), listens: [], unhandled: [] }
+				Ask => { registration: QtObject.registered(builder, state, parts, listened), changes: [], signals: [], changed: QtObject.changed_of((builder.public)(state)), listens: [], unhandled: [], undelivered: [] }
 				Heard => {
 					now = Listening.hear!(listened, builder.object, [], message)
-					{ registration: QtObject.registered(builder, state, parts, now), changes: [], signals: [], changed: [], listens: [], unhandled: [] }
+					{ registration: QtObject.registered(builder, state, parts, now), changes: [], signals: [], changed: [], listens: [], unhandled: [], undelivered: [] }
 				}
 				Slot => {
 					result = builder.call!({ object: builder.object, path: [], never: [] }, 0, state, message)
@@ -1143,6 +1152,7 @@ QtObject(state, props, msg, signal, err, left) := {
 						changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
 						listens: if heard.changed { [Int(-1)].concat(Listening.watched(heard.listening)) } else { [] },
 						unhandled: result.unhandled,
+						undelivered: [],
 					}
 				}
 			},
@@ -1271,7 +1281,7 @@ QtObject(state, props, msg, signal, err, left) := {
 
 			# Made where it is needed, not up here: it would hold `members`, and the
 			# list could then not be changed where it is.
-			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], changed: [], listens: [], unhandled: [] }
+			same = |all| { registration: QtObject.registered_many(builder, all), changes: [], signals: [], changed: [], listens: [], unhandled: [], undelivered: [] }
 			match members.find_first_index(|member| member.id == id) {
 				Ok(row) =>
 					if head == "At" and QtObject.host_message(body) != Slot {
@@ -1301,6 +1311,7 @@ QtObject(state, props, msg, signal, err, left) := {
 											changed: if told and !next.changes.is_empty() { QtObject.changed_of((builder.public)(result.state)) } else { [] },
 											listens: if heard.changed { [Int(id.to_i64_wrap())].concat(Listening.watched(heard.listening)) } else { [] },
 											unhandled: result.unhandled,
+											undelivered: [],
 										}
 									}
 									Away => same(list)
@@ -1308,7 +1319,7 @@ QtObject(state, props, msg, signal, err, left) := {
 							Err(OutOfBounds) => same(members)
 						}
 					} else if head == "Remove" {
-						{ registration: QtObject.registered_many(builder, members.drop_at(row)), changes: about("Removed"), signals: [], changed: [], listens: [], unhandled: [] }
+						{ registration: QtObject.registered_many(builder, members.drop_at(row)), changes: about("Removed"), signals: [], changed: [], listens: [], unhandled: [], undelivered: [] }
 					} else {
 						same(members)
 					}
@@ -1320,10 +1331,13 @@ QtObject(state, props, msg, signal, err, left) := {
 							Ok(state) => {
 								first = QtObject.alive(builder, id, state)
 								changes = about("Created").concat(Part.merge(first.parts, state))
-								{ registration: QtObject.registered_many(builder, members.append({ id, by: maker, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [Int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [] }
+								{ registration: QtObject.registered_many(builder, members.append({ id, by: maker, live: Live(first) })), changes, signals: [], changed: [], listens: if builder.listening.is_empty() { [] } else { [Int(id.to_i64_wrap())].concat(Listening.watched(first.listening)) }, unhandled: [], undelivered: [] }
 							}
 							Err(_) => same(members)
 						}
+					} else if head == "At" and QtObject.host_message(body) == Slot {
+						dropped = same(members)
+						{ ..dropped, undelivered: [{ to: Slots.text_of(builder.object, Slots.path_to(id)), message: QtValue.render(body) }] }
 					} else {
 						same(members)
 					}

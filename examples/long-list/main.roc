@@ -113,10 +113,11 @@ main = |{}|
 		.register(qt_long.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
 		.handle_errors(
-			|{ logger, .. }, err|
+			|ctx, err|
 				match err {
-					Failed => logger.log_error!("a slot failed, as it was asked to")
-					OutOfBounds => logger.log_error!("no such row")
+					Failed => ctx.logger.log_error!("a slot failed, as it was asked to")
+					OutOfBounds => ctx.logger.log_error!("no such row")
+					Undelivered(lost) => QApp.log_undelivered!(ctx, lost)
 				},
 		)
 		.run()

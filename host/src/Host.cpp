@@ -1014,8 +1014,10 @@ void Host::invoke(quint64 index, RocList message)
     const std::optional<Address> replyTo = std::exchange(m_replyTo, std::nullopt);
     const QList<Address> listeners = m_listeners.isEmpty() ? QList<Address>() : m_listeners.value(target);
     m_inRoc = true;
+    const QString outerCaller = std::exchange(m_caller, target.second >= 0 ? target.first + u'#' + QString::number(target.second) : target.first);
     const InvokeForHost result = m_api->invoke(m_app, index, message, !listeners.isEmpty());
     m_inRoc = false;
+    m_caller = outerCaller;
     m_app = result.qapp;
     makeObjects();
 
@@ -1114,8 +1116,17 @@ void Host::listenAll(const Described &described)
 
 // An object that went neither listens nor is listened to. Those that listened
 // to it hear `~gone` (`QtObject.on_gone`).
+QString Host::ownerKey(const QString &object, const std::vector<qtvalue::OwnedNode> &path)
+{
+    return path.size() >= 2 && path[1].kind == qtvalue::Int ? object + u'#' + QString::number(path[1].value) : object;
+}
+
 void Host::forget(const Address &object)
 {
+    // Its background work stops: no answer of it can come any more.
+    const QString key = object.second >= 0 ? object.first + u'#' + QString::number(object.second) : object.first;
+    Services::instance().forget(key);
+    sqlite::forget(key);
     listen(object, {});
     tell(object, {{qtvalue::Tag, 0, "~gone"}}, m_listeners.take(object));
 }

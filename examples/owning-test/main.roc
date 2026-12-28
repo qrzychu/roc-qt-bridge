@@ -23,8 +23,8 @@ Model : {
 	left : QtList(Row),
 	right : QtList(Row),
 	cache : QtCache(U64, Row),
-	# Shows why handles belong in a QtList (tests/owning.scm), so roc-qt lets it be:
-	# roc-qt: handles in a List on purpose
+	# Shows why handles belong in a QtList (tests/owning.scm), so the board
+	# allows it (`allows_handles_in_lists` below).
 	plain : List(Row),
 	poked : List(U64),
 	made : U64,
@@ -63,6 +63,7 @@ qt_item = QtObject.create_many(Item, "/item")
 
 qt_board = QtObject.create(board, "/board")
 	.creates(qt_item)
+	.allows_handles_in_lists()
 	.with_public_props(
 		|model| {
 			left: ids(model.left.items()),

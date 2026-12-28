@@ -75,6 +75,10 @@ QtObject(state, props, msg, signal, err, left) := {
 	# The slot, signal and prop types as JSON (`QtTypes`, reify fork); "" until
 	# `init`, `init_with!`, `init!` or `creates` describes them (`with_types`).
 	types : Str,
+
+	# `allows_handles_in_lists`: strong handles in a plain `List` are only a
+	# warning.
+	handles_allowed : Bool,
 }.{
 
 	## What the handlers get.
@@ -489,6 +493,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: |_, e| Err(e),
 		on_bad_message!: |{ logger, .. }, text| logger.log_error!("bad message ${text}"),
 		types: "",
+		handles_allowed: Bool.False,
 	}
 
 	## One object of this kind to make, with its first state: give it to
@@ -674,6 +679,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## `with_public_props` after another builder that
@@ -717,6 +723,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## Like `with_computed`, but the compiler finds what it depends on (reify
@@ -756,6 +763,7 @@ QtObject(state, props, msg, signal, err, left) := {
 			on_error!: builder.on_error!,
 			on_bad_message!: builder.on_bad_message!,
 			types: builder.types,
+			handles_allowed: builder.handles_allowed,
 		}
 	}
 
@@ -791,6 +799,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## A table that QML shows filtered and sorted, from a `QtCache` in the state,
@@ -833,6 +842,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## Props for fields that are only stored, which QML may assign, without a
@@ -903,6 +913,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: builder.on_error!,
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## What QML writes to an object prop, as the `[None, Some(address)]` it is
@@ -1039,6 +1050,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: |ctx, e| handler(ctx, e).map_ok(|{}| ctx.state),
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## Like `handle_errors`, for an error that only changes the state: it gets
@@ -1068,6 +1080,7 @@ QtObject(state, props, msg, signal, err, left) := {
 		on_error!: |{ state, .. }, e| handler(state, e),
 		on_bad_message!: builder.on_bad_message!,
 		types: builder.types,
+		handles_allowed: builder.handles_allowed,
 	}
 
 	## `handle_errors` and `recover` set the errors that are left, and the kinds
@@ -1085,6 +1098,14 @@ QtObject(state, props, msg, signal, err, left) := {
 	##         logger.log_error!("bad message ${text}")
 	##         outbox.send!(me, ShowProblem("Something went wrong"))
 	##     })
+	## Strong handles (`Slots.Owned`) in a plain `List`, `Dict`, `Set` or `Box` of
+	## this object's state stop the app when it starts: a row dropped from a
+	## `List` can stay in its block, and its object with it. Keep them in a
+	## `QtList` or `QtCache`. With this they are only a warning, for an app that
+	## shows why the rule is there (`examples/owning-test`).
+	allows_handles_in_lists : QtObject(state, props, msg, signal, err, left) -> QtObject(state, props, msg, signal, err, left)
+	allows_handles_in_lists = |builder| { ..builder, handles_allowed: Bool.True }
+
 	on_bad_message : QtObject(state, props, msg, signal, err, left), (Context(state, msg, signal), Str => {}) -> QtObject(state, props, msg, signal, err, left)
 	on_bad_message = |builder, handler| { ..builder, on_bad_message!: handler }
 
@@ -1206,8 +1227,15 @@ QtObject(state, props, msg, signal, err, left) := {
 		signals_proxy = Code.proxy()
 		props_proxy : Code.Proxy(props)
 		props_proxy = Code.proxy()
-		types = QtTypes.describe(builder.object, { slots: Code.ty_of(slots_proxy), signals: Code.ty_of(signals_proxy), props: Code.ty_of(props_proxy) })
-		{ ..builder, types }
+		state_proxy : Code.Proxy(state)
+		state_proxy = Code.proxy()
+		handles = QtTypes.handles_in_lists(builder.object, Code.ty_of(state_proxy))
+		types = QtTypes.describe(
+			builder.object,
+			{ slots: Code.ty_of(slots_proxy), signals: Code.ty_of(signals_proxy), props: Code.ty_of(props_proxy) },
+			if builder.handles_allowed { handles } else { [] },
+		)
+		{ ..builder, types, problems: if builder.handles_allowed { builder.problems } else { builder.problems.concat(handles) } }
 	}
 
 	makers : QtObject(state, props, msg, signal, err, left) -> List(state -> Part(state))

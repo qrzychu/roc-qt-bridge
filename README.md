@@ -726,10 +726,11 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   state of the object that made it, in a `QtList` or `QtCache` row: those free a row
   they remove at once. Not in a plain `List` (nor a `Set`, a `Dict` value or a `Box`,
   at any depth): a row dropped from the start or the end of a `List` stays in its
-  block of memory, and its object with it. `roc-qt build`, `run` and `dev` stop on
-  that with `Todos.todos is a List(Owned(...)): keep handles in a QtList or QtCache`
-  (from the types `roc docs` gives; `bash cli/checks/run.sh` checks the check; an app that
-  shows the problem on purpose has the line `# roc-qt: handles in a List on purpose`). It can't go
+  block of memory, and its object with it. The app stops at start on that (so
+  `roc-qt build`, `run` and `dev` do) with `Todos.todos is a List(Owned(...)): keep
+  handles in a QtList or QtCache` (the platform reads the state's type with
+  `Code.ty_of`, `QtTypes.handles_in_lists`; `bash cli/checks/run.sh` checks the check;
+  an object that shows the problem on purpose has `.allows_handles_in_lists()`). It can't go
   into a message, a signal or a prop: that does not compile (the type error names
   `StrongHandle`). So only the maker holds it, ownership is a tree, and two objects
   can't keep each other alive. Everything else uses a `Slots.Address(msg, signal)`, the weak

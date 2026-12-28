@@ -1,3 +1,6 @@
+import QtList
+import Slots
+
 ## An object's slot, signal and prop types as JSON, made at compile time from
 ## the compiler's own description of the app's types (`Code.ty_of`, reify fork).
 ## No example value is involved, so a list that starts empty still has its
@@ -18,9 +21,46 @@
 ## (a `Slots.Address`; the host makes it the object's kind) or `{"k":"other"}`.
 ## `name` is the nominal type's name without its module, or `""`.
 QtTypes := [].{
-	describe : Str, { slots : Code.Ty, signals : Code.Ty, props : Code.Ty } -> Str
-	describe = |object, { slots, signals, props }|
-		Str.join_with(["{\"object\":", quote(object), ",\"slots\":", variants(slots), ",\"signals\":", variants(signals), ",\"props\":", array(props_of(props)), "}"], "")
+	## `warnings`: what the host logs when the object starts (`allows_handles_in_lists`).
+	describe : Str, { slots : Code.Ty, signals : Code.Ty, props : Code.Ty }, List(Str) -> Str
+	describe = |object, { slots, signals, props }, warnings|
+		Str.join_with(["{\"object\":", quote(object), ",\"slots\":", variants(slots), ",\"signals\":", variants(signals), ",\"props\":", array(props_of(props)), ",\"warnings\":", array(warnings.map(quote)), "}"], "")
+
+	## Where a strong handle (`Slots.Owned`) is in a `List`, `Dict`, `Set` or
+	## `Box`, at any depth, in the state of `object`. Dropping a row of a plain
+	## list can leave it in the list's block (a "seamless slice"), so its object
+	## lives on; `QtList` and `QtCache` free a row at once. One message for
+	## each field of the state, as `roc-qt` on `main` gives them.
+	handles_in_lists : Str, Code.Ty -> List(Str)
+	handles_in_lists = |object, state|
+		QtTypes.find_handles(state, object, "", Bool.False).fold([], |found, problem| if found.contains(problem) { found } else { found.append(problem) })
+
+	## `path`: the field of the state; `holder`: the outermost of those types
+	## around it, "" while there is none; `direct`: the handle is its only item.
+	find_handles : Code.Ty, Str, Str, Bool -> List(Str)
+	find_handles = |ty, path, holder, direct| {
+		inside = |each, in_holder, in_direct| QtTypes.find_handles(each, path, in_holder, in_direct)
+		match ty {
+			Named("Slots.Owned", _, _) =>
+				if holder == "" {
+					[]
+				} else {
+					what = if direct { "Owned(...)" } else { "... Owned(...) ..." }
+					["${path} is a ${holder}(${what}): keep handles in a QtList or QtCache, where removing frees them at once"]
+				}
+			# Their rows are freed when removed: what is in them, as if it were not.
+			Named("QtList", args, _) | Named("QtCache", args, _) => args.join_map(|arg| inside(arg, holder, Bool.False))
+			Named(_, _, backing) => inside(backing, holder, direct)
+			ListOf(item) => inside(item, if holder == "" { "List" } else { holder }, holder == "")
+			Opaque(name, _, args) if name == "Dict" or name == "Set" or name == "Box" =>
+				args.join_map(|arg| inside(arg, if holder == "" { name } else { holder }, holder == "" and args.len() == 1))
+			Opaque(_, _, args) => args.join_map(|arg| inside(arg, holder, Bool.False))
+			Record(fields) => fields.join_map(|field| QtTypes.find_handles(field.ty, if holder == "" { "${path}.${field.name}" } else { path }, holder, Bool.False))
+			TagUnion(tags) => tags.join_map(|tag| tag.payloads.join_map(|payload| inside(payload, holder, Bool.False)))
+			Tuple(parts) => parts.join_map(|part| inside(part, holder, Bool.False))
+			_ => []
+		}
+	}
 
 	## The tags of a slot or signal union; `[]` for anything else.
 	variants : Code.Ty -> Str
@@ -157,3 +197,16 @@ props_proxy : Code.Proxy((({ draft : Str }, { total : I64 }), { rows : List(Row)
 props_proxy = Code.proxy()
 
 expect QtTypes.props_of(Code.ty_of(props_proxy)).len() == 3
+
+# Strong handles: in a plain List, a Dict, a record in a List; not in a QtList,
+# nor by themselves.
+TestState : { items : List(Slots.Owned([Poke], [NoSignals])), pairs : List({ item : Slots.Owned([Poke], [NoSignals]), name : Str }), by_name : Dict(Str, Slots.Owned([Poke], [NoSignals])), kept : QtList({ item : Slots.Owned([Poke], [NoSignals]) }), one : Slots.Owned([Poke], [NoSignals]), count : U64 }
+
+test_state_proxy : Code.Proxy(TestState)
+test_state_proxy = Code.proxy()
+
+expect QtTypes.handles_in_lists("Board", Code.ty_of(test_state_proxy)) == [
+	"Board.by_name is a Dict(... Owned(...) ...): keep handles in a QtList or QtCache, where removing frees them at once",
+	"Board.items is a List(Owned(...)): keep handles in a QtList or QtCache, where removing frees them at once",
+	"Board.pairs is a List(... Owned(...) ...): keep handles in a QtList or QtCache, where removing frees them at once",
+]

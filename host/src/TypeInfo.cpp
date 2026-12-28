@@ -178,6 +178,9 @@ std::vector<qtvalue::OwnedNode> shapeOf(const QJsonArray &props)
 ObjectTypes ObjectTypes::fromJson(const QJsonObject &json)
 {
     ObjectTypes types;
+    // What QtTypes found and the app allowed (`allows_handles_in_lists`).
+    for (const QJsonValue &warning : json["warnings"].toArray())
+        qWarning("roc-qt: %s (allowed with allows_handles_in_lists)", qPrintable(warning.toString()));
     for (const QJsonValue &value : json["slots"].toArray()) {
         const QByteArray tag = value["name"].toString().toUtf8();
         SlotSpec slot{tag, lowerFirst(tag), {}};

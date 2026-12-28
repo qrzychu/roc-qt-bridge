@@ -22,9 +22,10 @@ std::vector<MemberNodes> membersOf(const qtvalue::Nodes &nodes)
 {
     std::vector<MemberNodes> members;
     size_t pos = 1; // after List
-    while (pos + 1 < nodes.count && nodes[pos].kind == qtvalue::Int) {
+    // Each id is an `Int`, or in a snapshot a `Member`.
+    while (pos + 1 < nodes.count && (qtvalue::kind(nodes[pos]) == qtvalue::Int || qtvalue::kind(nodes[pos]) == qtvalue::Member)) {
         const size_t end = qtvalue::skip(nodes, pos + 1);
-        members.push_back({static_cast<quint64>(nodes[pos].int_field), nodes.slice(pos + 1, end)});
+        members.push_back({static_cast<quint64>(qtvalue::number(nodes[pos])), nodes.slice(pos + 1, end)});
         pos = end;
     }
     return members;
@@ -109,8 +110,10 @@ RocObject *RocGroup::make(quint64 id, const qtvalue::Nodes &props)
 {
     if (!m_shape)
         learnShape(props);
-    return new RocObject(m_name, props, qtvalue::Nodes(), m_signalSpecs, m_writeSpecs, m_types,
-                         [this, id](RocList message) { m_send(id, message); }, this, m_shape.get());
+    auto *object = new RocObject(m_name, props, qtvalue::Nodes(), m_signalSpecs, m_writeSpecs, m_types,
+                                 [this, id](RocList message) { m_send(id, message); }, this, m_shape.get());
+    object->setId(static_cast<qint64>(id));
+    return object;
 }
 
 int RocGroup::rowCount(const QModelIndex &parent) const { return parent.isValid() ? 0 : count(); }
@@ -136,44 +139,88 @@ bool RocGroup::sameShape(const qtvalue::Nodes &members, const qtvalue::Nodes &ex
     return m_shape && m_shape->sameShape(*props, qtvalue::Nodes(), signalSpecs, writeSpecs, types);
 }
 
+int RocGroup::rowOf(quint64 id) const
+{
+    for (int row = 0; row < count(); ++row)
+        if (m_members[row].id == id)
+            return row;
+    return -1;
+}
+
+void RocGroup::add(quint64 id, const qtvalue::Nodes &props)
+{
+    RocObject *object = make(id, props);
+    beginInsertRows(QModelIndex(), count(), count());
+    m_members.append({id, object});
+    m_byId.insert(id, object);
+    endInsertRows();
+    RocObject::objectChanged(m_name, static_cast<qint64>(id));
+}
+
+void RocGroup::removeRow(int row)
+{
+    beginRemoveRows(QModelIndex(), row, row);
+    RocObject *gone = m_members[row].object;
+    m_byId.remove(m_members[row].id);
+    const quint64 id = m_members[row].id;
+    m_members.removeAt(row);
+    endRemoveRows();
+    RocObject::objectChanged(m_name, static_cast<qint64>(id));
+    // The view drops the row's delegate a little later (after a remove
+    // transition, if it has one), and until then its bindings still read the
+    // object. Roc ignores messages from it.
+    QTimer::singleShot(RetireMs, gone, &QObject::deleteLater);
+}
+
 void RocGroup::update(const qtvalue::Nodes &nodes)
 {
     const std::vector<MemberNodes> next = membersOf(nodes);
     const int before = count();
     for (int row = count() - 1; row >= 0; --row) {
         const quint64 id = m_members[row].id;
-        if (std::any_of(next.begin(), next.end(), [id](const MemberNodes &m) { return m.id == id; }))
-            continue;
-        beginRemoveRows(QModelIndex(), row, row);
-        RocObject *gone = m_members[row].object;
-        m_members.removeAt(row);
-        endRemoveRows();
-        // The view drops the row's delegate a little later (after a remove
-        // transition, if it has one), and until then its bindings still read the
-        // object. Roc ignores messages from it.
-        QTimer::singleShot(RetireMs, gone, &QObject::deleteLater);
+        if (std::none_of(next.begin(), next.end(), [id](const MemberNodes &m) { return m.id == id; }))
+            removeRow(row);
     }
     // Roc only appends, so the objects that stay are in the same order.
     for (size_t i = 0; i < next.size(); ++i) {
-        const int row = static_cast<int>(i);
-        if (row < count()) {
-            m_members[row].object->takeProps(next[i].props);
-            continue;
-        }
-        RocObject *object = make(next[i].id, next[i].props);
-        beginInsertRows(QModelIndex(), row, row);
-        m_members.append({next[i].id, object});
-        endInsertRows();
+        if (static_cast<int>(i) < count())
+            m_members[static_cast<int>(i)].object->takeProps(next[i].props);
+        else
+            add(next[i].id, next[i].props);
     }
     if (before != count())
         Q_EMIT countChanged();
 }
 
+void RocGroup::apply(const qtvalue::Nodes &change)
+{
+    if (change.count < 2 || qtvalue::kind(change[0]) != qtvalue::Tag || qtvalue::kind(change[1]) != qtvalue::Int) {
+        qWarning("roc-qt: %s: malformed change to a group", qPrintable(m_name));
+        return;
+    }
+    const QByteArray what = roc::strToBytes(qtvalue::text(change[0]));
+    const quint64 id = static_cast<quint64>(qtvalue::number(change[1]));
+    const qtvalue::Nodes rest = change.slice(2, change.count);
+    const int row = rowOf(id);
+    if (what == "Changed" && row >= 0) {
+        m_members[row].object->applyChanges(rest);
+    } else if (what == "Created" && row < 0) {
+        add(id, rest);
+        Q_EMIT countChanged();
+    } else if (what == "Removed" && row >= 0) {
+        removeRow(row);
+        Q_EMIT countChanged();
+    } else {
+        qWarning("roc-qt: %s: %s for object %llu doesn't fit the group", qPrintable(m_name), what.constData(),
+                 static_cast<unsigned long long>(id));
+    }
+}
+
 void RocGroup::emitSignals(const qtvalue::Nodes &nodes)
 {
-    if (nodes.count < 2 || nodes[0].kind != qtvalue::Int)
+    if (nodes.count < 2 || qtvalue::kind(nodes[0]) != qtvalue::Int)
         return;
-    const quint64 id = static_cast<quint64>(nodes[0].int_field);
+    const quint64 id = static_cast<quint64>(qtvalue::number(nodes[0]));
     for (const Member &member : std::as_const(m_members)) {
         if (member.id == id) {
             member.object->emitRocSignals(nodes, 1);

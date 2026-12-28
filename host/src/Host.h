@@ -1,5 +1,5 @@
 // The Qt side of a running Roc app: one RocObject per Roc object, exposed to
-// QML as a context property under its name (`Counter`, `Snackbar`), and the
+// QML as a singleton type of the module `Roc` under its name (`Counter`, `Snackbar`), and the
 // app box Roc threads through every call.
 //
 // A call from QML (`Counter.send("Update", "Inc")`): the JS values are walked
@@ -22,13 +22,16 @@
 #include <QRect>
 #include <QSqlDatabase>
 #include <QString>
+#include <QUrl>
 
 #include <functional>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "RocApp.h"
 #include "RocGroup.h"
+#include "QtValue.h"
 #include "RocObject.h"
 
 class QQmlApplicationEngine;
@@ -50,7 +53,8 @@ public:
         bool newFields = false;   // ... with the initial values of fields the old state didn't have
         bool qmlReloaded = false; // objects changed shape (or reloadQml was asked)
     };
-    // Replace the running app with `api`'s, keeping the state if it parses.
+    // Replace the running app with `api`'s, keeping the state if it parses. Nothing
+    // uses the old code afterwards: its DLL can be unloaded.
     ReloadResult reload(const RocAppApi &api, bool reloadQml = false);
 
     // Only describe `api`'s objects to the QML tools (see QmlTypes.h), without
@@ -59,6 +63,10 @@ public:
 
     // Reload the QML only (QML files changed); Roc state is untouched.
     void reloadQml();
+
+    // The translators changed (Translations.cpp): QML's texts are worked out
+    // again, in `language`.
+    void retranslate(const QString &language);
 
     // Dev host: a QML error shows an error window (the next reload recovers)
     // instead of ending the session.
@@ -75,12 +83,16 @@ public:
             openDatabase();
         return m_db;
     }
+    // A package's QML and qmldirs, next to the exe (`roc-qt package`).
+    static constexpr const char *PackageResources = "qml.rcc";
+    // A QML file as the host keeps it (`:/qml/Main.qml` in a package) as a URL.
+    static QUrl qmlUrl(const QString &file);
     // A path as Roc gives it: relative to the project, absolute, or a file URL.
     QString filePath(const QString &path) const;
     QString qmlFile() const { return m_qmlFile; }
     QDir projectDir() const { return m_projectDir; }
 
-    // Made by `roc-qt package`: the app's files are next to the exe.
+    // Made by `roc-qt package`: qml.rcc and the app's files are next to the exe.
     bool packaged() const { return m_packaged; }
     // Where the app's own database is, or will be made.
     QString databaseFile() const;
@@ -88,6 +100,9 @@ public:
     void setDataDir(const QString &dir) { m_dataDir = dir; }
     // One line per Roc object, with the values of its props.
     QStringList objectSummaries() const;
+    // How many times Roc gave an object's `Changed` (its name, or its kind's): only an
+    // object with subscribers does. For the UI tests.
+    int changedCount(const QString &object) const { return m_changedCount.value(object); }
 
 private:
     struct ObjectInfo
@@ -95,10 +110,13 @@ private:
         QString name, uri;
         bool many = false; // a group of objects (RocGroup)
         RocList props; // owned, released after the objects are built
-        RocList example; // likewise
+        RocList example; // owned: the props of a group without objects, from the types
         QList<SignalSpec> signalSpecs;
         QList<WriteSpec> writeSpecs;
+        QStringList parts;    // the builder of each part of the props, see TypeInfo propProblems
+        QStringList problems; // mistakes in the order of the builders, from Roc
         ObjectTypes types;
+        std::vector<qtvalue::OwnedNode> listens; // what its objects listen to, see Entity.listens
     };
     // What QML sees of one Roc registration: an object or a group.
     struct Exposed
@@ -135,9 +153,36 @@ private:
     QString qmlCopiesRoot() const { return m_projectDir.filePath("build/dev/qml-reload"); }
     QString realQmlPaths(QString text) const;
     void invoke(quint64 index, RocList message);
+    // The QObject Roc names `name` (an object's, or its kind's, with `id`), or null.
+    QObject *objectFor(const QString &name, int64_t id) const;
+    void makeObjects();
+
+    // Subscriptions (`with_subscriptions`): an object is its name, or its kind's,
+    // and its id (-1 for an object of its own). Roc says what each object listens
+    // to; the host keeps who listens to whom, tells Roc which objects have
+    // listeners, and passes their `Changed` and signals on as `~heard` messages.
+    using Address = QPair<QString, int64_t>;
+    void listen(const Address &listener, QList<Address> objects);
+    void listenAll(const Described &described);
+    void forget(const Address &object);
+    // Ask `object` for its `Changed`, for `listener` only (a new subscription).
+    void askChanged(const Address &object, const Address &listener);
+    void tell(const Address &from, const std::vector<qtvalue::OwnedNode> &value, const QList<Address> &listeners);
+    QHash<Address, QList<Address>> m_listeners; // an object -> who listens to it
+    QHash<Address, QList<Address>> m_listening; // who listens -> to which objects
+    std::optional<Address> m_replyTo; // set for the call that answers askChanged
+    QHash<QString, int> m_changedCount;
+    // EXPERIMENT (owning-research): the last handle of an object of a group is gone.
+    void objectGone(uint64_t kind, uint64_t id);
+    // A message for later. A reload copies those that wait, as their texts can be
+    // part of the old code.
+    using Waiting = std::shared_ptr<RocList>;
+    Waiting keep(RocList message);
+    RocList take(const Waiting &message);
     QString resolveQml(const QString &path, QDir &baseDir);
+    void usePackage(const QDir &exe);
     bool findQml(const QString &path);
-    static void addTypes(Described &described);
+    static QString addTypes(Described &described);
     bool writeTypes() const;
     void openDatabase();
 
@@ -148,8 +193,10 @@ private:
     AppBox m_app = nullptr;
     std::vector<Exposed> m_objects;
     QHash<QString, quint64> m_indexByName;
+    std::vector<Waiting> m_waiting;
+    // `Create` messages, for `makeObjects`: the kind and the message.
+    std::vector<std::pair<QString, Waiting>> m_creates;
     bool m_inRoc = false;
-    quint64 m_generation = 0; // bumped on reload; stale queued posts are dropped
     QString m_qmlFile;
     QDir m_projectDir;
     QSqlDatabase m_db;

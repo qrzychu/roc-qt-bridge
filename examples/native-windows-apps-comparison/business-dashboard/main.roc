@@ -16,23 +16,24 @@ import Ledger
 
 quarter = QtObject.address(Quarter)
 
-# Model : {
-# 	game : Harbourline.Game,
-# 	plan : Harbourline.Plan,
-# 	report : Harbourline.Report,			what the plan would bring this week
-# 	outlook : List(Harbourline.Band),
-# 	section : Str,
-# 	week : I32,								clicked in a chart or the log, or 0
-# 	depot : Str,
-# 	settings : Investment.Settings,
-# 	lens : Str,
-# 	project : Str,
-# 	scenario : Ledger.Scenario,
-# 	driver : Str,
-# 	subset : Bool,
-# 	frozen : Accounts.Frozen,				the caption is empty if there is none
-# 	status : Str,
-# }
+Model : {
+	game : Harbourline.Game,
+	plan : Harbourline.Plan,
+	report : Harbourline.Report,			# what the plan would bring this week
+	outlook : List(Harbourline.Band),
+	section : Str,
+	week : I32,								# clicked in a chart or the log, or 0
+	depot : Str,
+	settings : Investment.Settings,
+	lens : Str,
+	project : Str,
+	scenario : Ledger.Scenario,
+	driver : Str,
+	subset : Bool,
+	frozen : Accounts.Frozen,				# the caption is empty if there is none
+	status : Str,
+}
+start : U64 -> Model
 start = |seed| {
 	game = Harbourline.start(seed)
 	{
@@ -239,34 +240,20 @@ qt_quarter = QtObject.create(quarter, "/quarter")
 				SetDriver(driver) => { ..state, driver }
 				SetSubset(subset) => { ..state, subset }
 				Freeze => freeze(state)
-				ExportCsv(path) => {
-					Files.write!(path, state.frozen.csv)?
-					{ ..state, status: "Saved ${file_name(path)}" }
-				}
-				ShowStatus(status) => { ..state, status }
+				ExportCsv(path) =>
+					match Files.write!(path, state.frozen.csv) {
+						Ok({}) => { ..state, status: "Saved ${file_name(path)}" }
+						Err(WriteFailed(message)) => { ..state, status: "Could not save: ${message}" }
+					}
 			}
 			Ok((next, []))
 		},
-	)
-	.handle_errors(
-		|{ slots, .. }, err|
-			match err {
-				WriteFailed(message) => Ok(slots.trigger!(ShowStatus("Could not save: ${message}")))
-				other => Err(other)
-			},
 	)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_quarter.init(QtSingleton(start(Harbourline.default_seed))))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-					_ => {}
-				},
-		)
 		.run()
 
 # Closing a week keeps the policy, drops the purchase, and picks the week that closed.

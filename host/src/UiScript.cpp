@@ -1,5 +1,7 @@
 #include "UiScript.h"
+#include "roc_rt.h"
 
+#include "Host.h"
 #include "Motion.h"
 #include "Taskbar.h"
 
@@ -12,6 +14,8 @@
 #include <QEventLoop>
 #include <QGuiApplication>
 #include <QImage>
+#include <QJsonArray>
+#include <QJsonDocument>
 #include <QKeyEvent>
 #include <QKeySequence>
 #include <QMimeData>
@@ -19,6 +23,9 @@
 #include <QNetworkProxy>
 #include <QProcess>
 #include <QPointingDevice>
+#include <QQmlContext>
+#include <QQmlEngine>
+#include <QQmlExpression>
 #include <QQuickItem>
 #include <QQuickWindow>
 #include <QSslCertificate>
@@ -267,6 +274,30 @@ void collect(QQuickItem *item, QList<Control> &out)
         collect(child, out);
 }
 
+// The warnings since the test started, for `expect-log`; they go on to the
+// handler there was before as well.
+QStringList &loggedWarnings()
+{
+    static QStringList all;
+    return all;
+}
+
+QtMessageHandler &earlierHandler()
+{
+    static QtMessageHandler handler = nullptr;
+    return handler;
+}
+
+void recordMessage(QtMsgType type, const QMessageLogContext &context, const QString &message)
+{
+    if (type == QtWarningMsg || type == QtCriticalMsg)
+        loggedWarnings().append(message);
+    if (earlierHandler())
+        earlierHandler()(type, context, message);
+    else
+        fprintf(stderr, "%s\n", qPrintable(message));
+}
+
 QQuickWindow *appWindow()
 {
     for (QWindow *window : QGuiApplication::topLevelWindows())
@@ -346,20 +377,31 @@ QString keysOf(const QList<QQuickItem *> &entries)
 
 QQuickItem *entryOf(QQuickItem *container, const QString &key)
 {
-    const QList<QQuickItem *> entries = entriesOf(container);
-    for (QQuickItem *entry : entries) {
-        if (entry->objectName() != key)
-            continue;
-        if (isA(container, "QQuickListView")) {
-            for (int i = 0; i < container->property("count").toInt(); ++i) {
-                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4));
-                QQuickItem *row = nullptr;
+    // A list: go through its rows until the one with that name, and leave the
+    // list there; without one, put it back where it was. Making all rows first
+    // would take long for a list of 10,000.
+    if (isA(container, "QQuickListView")) {
+        const QVariant position = container->property("contentY");
+        for (int i = 0; i < container->property("count").toInt(); ++i) {
+            QQuickItem *row = nullptr;
+            QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+            if (!row) {
+                // A screenful at a time: the rows after it are made too.
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 0)); // ListView.Beginning
                 QMetaObject::invokeMethod(container, "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
-                if (row && row->objectName() == key)
-                    return row;
+            }
+            if (row && row->objectName() == key) {
+                QMetaObject::invokeMethod(container, "positionViewAtIndex", Q_ARG(int, i), Q_ARG(int, 4));
+                return row;
             }
         }
-        return entry;
+        container->setProperty("contentY", position);
+        return nullptr;
+    }
+    const QList<QQuickItem *> entries = entriesOf(container);
+    for (QQuickItem *entry : entries) {
+        if (entry->objectName() == key)
+            return entry;
     }
     return nullptr;
 }
@@ -528,6 +570,28 @@ void clickAt(QQuickWindow *window, QPointF at)
 
 } // namespace
 
+// Whether a test has an `edit-file` step.
+static bool edits(const Spec &spec)
+{
+    return spec.head() == "edit-file" || std::any_of(spec.items.cbegin(), spec.items.cend(), [](const Spec &item) { return edits(item); });
+}
+
+// The dev host's `--build` command, run to the end.
+static void rebuild(const QStringList &arguments)
+{
+    const qsizetype at = arguments.indexOf("--build");
+    if (at < 0 || at + 1 >= arguments.size())
+        return;
+    QStringList command = QProcess::splitCommand(arguments[at + 1]);
+    if (command.isEmpty())
+        return;
+    QProcess build;
+    build.setProcessChannelMode(QProcess::MergedChannels);
+    build.start(command.takeFirst(), command);
+    if (!build.waitForFinished(-1) || (build.exitCode() != 0 && build.exitCode() != 2))
+        print("  couldn't build the app again after the test: " + QString::fromLocal8Bit(build.readAll()).trimmed());
+}
+
 int UiScript::runAll(const QString &path, const QStringList &arguments)
 {
     QStringList files;
@@ -572,13 +636,25 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
             child.start(QCoreApplication::applicationFilePath(),
                         arguments + QStringList{"--test", QString("%1#%2").arg(file).arg(i)});
             running.exec();
-            const bool ok = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0
+            // `(setup (expect-start-error "text"))`: the app must not start, and
+            // say why with this text (a mistake the platform reports at start).
+            QStringList startErrors;
+            for (const Spec &part : tests[i].items)
+                if (part.head() == "setup")
+                    for (const Spec &setting : part.items)
+                        if (setting.head() == "expect-start-error" && setting.items.size() == 2)
+                            startErrors.append(setting.items[1].text);
+            const QString output = QString::fromLocal8Bit(child.readAll());
+            const bool started = child.exitStatus() == QProcess::NormalExit && child.exitCode() == 0
                 && child.error() == QProcess::UnknownError && server.problems().isEmpty();
+            const bool ok = startErrors.isEmpty()
+                ? started
+                : child.exitStatus() == QProcess::NormalExit && child.exitCode() != 0
+                    && std::all_of(startErrors.cbegin(), startErrors.cend(), [&](const QString &text) { return output.contains(text); });
             print(QString("%1 %2").arg(ok ? "pass" : "FAIL", tests[i].items[1].text));
             ok ? ++passed : ++failed;
             for (const QString &problem : server.problems())
                 print("  " + problem);
-            const QString output = QString::fromLocal8Bit(child.readAll());
             for (const QString &line : output.split('\n', Qt::SkipEmptyParts)) {
                 // What `show` prints, and everything about a failure.
                 static const QStringList noise{"QFontDatabase:", "Note that Qt no longer ships fonts", "roc-qt dev: watching"};
@@ -586,6 +662,10 @@ int UiScript::runAll(const QString &path, const QStringList &arguments)
                 if (!skip && (!ok || line.startsWith("    (") || line.contains("Error")))
                     print("  " + line.trimmed());
             }
+            // The test edited the app and put it back: the next one must not start
+            // from the build of the edited files.
+            if (edits(tests[i]))
+                rebuild(arguments);
         }
     }
     print(QString("ui-test: %1 passed, %2 failed").arg(passed).arg(failed));
@@ -604,6 +684,9 @@ void UiScript::prepare()
     // The native Windows style can't draw without a window.
     if (!qEnvironmentVariableIsSet("QT_QUICK_CONTROLS_STYLE"))
         qputenv("QT_QUICK_CONTROLS_STYLE", "Fusion");
+    // The same texts on every computer (Translations.h).
+    if (!qEnvironmentVariableIsSet("ROC_QT_LANGUAGE"))
+        qputenv("ROC_QT_LANGUAGE", "en");
 }
 
 void UiScript::useTestServer()
@@ -647,6 +730,7 @@ bool UiScript::start()
         return false;
     }
     uidialogs::install();
+    earlierHandler() = qInstallMessageHandler(recordMessage);
     // Closing the last window would end the app and skip the steps after it.
     QGuiApplication::setQuitOnLastWindowClosed(false);
     connect(qApp, &QGuiApplication::lastWindowClosed, this, [this] { m_closed = true; });
@@ -771,6 +855,68 @@ QString UiScript::runOutside(const Spec &step, bool &retry, bool &known)
         return text == argument(2).text ? QString() : "the clipboard has \"" + text + '"';
     }
 
+    if (verb == "send") {
+        QQuickWindow *window = appWindow();
+        QQmlContext *context = window ? QQmlEngine::contextForObject(window) : nullptr;
+        if (!context)
+            return "no window to send from";
+        QStringList arguments;
+        for (const Spec &part : step.items.mid(2))
+            arguments.append(QString::fromUtf8(QJsonDocument(QJsonArray{part.text}).toJson(QJsonDocument::Compact)).mid(1).chopped(1));
+        QQmlExpression call(context, window, argument(1).text + ".send(" + arguments.join(", ") + ")");
+        call.evaluate();
+        return call.hasError() ? call.error().toString() : QString();
+    }
+    if (verb == "expect-log") {
+        retry = true;
+        const QStringList &all = loggedWarnings();
+        return std::any_of(all.begin(), all.end(), [&](const QString &line) { return line.contains(argument(1).text); })
+                   ? QString()
+                   : "no warning has \"" + argument(1).text + "\"; there are: " + (all.isEmpty() ? "none" : all.join(" | "));
+    }
+
+    // How many times an object (or kind) gave its `Changed` for subscribers: an
+    // object nobody listens to gives none. `(expect-changed-count "Board" 0)`.
+    if (verb == "expect-changed-count") {
+        retry = true;
+        const int count = Host::instance() ? Host::instance()->changedCount(argument(1).text) : -1;
+        return count == argument(2).text.toInt() ? QString() : QString("%1 gave its Changed %2 times").arg(argument(1).text).arg(count);
+    }
+    if (verb == "watch-allocations") {
+        roc::largestAllocation(true);
+        return {};
+    }
+    if (verb == "expect-allocations-below" || verb == "expect-allocations-from") {
+        const size_t largest = roc::largestAllocation(false);
+        return (largest < argument(1).text.toULongLong()) == (verb == "expect-allocations-below")
+                   ? QString()
+                   : QString("the largest block Roc asked for had %1 bytes").arg(largest);
+    }
+    // EXPERIMENT (tokens-research): what the host knows of the tokens. The ids that
+    // have a block, the ids that are gone (both in order of id), or only how many
+    // (live, gone, and blocks if given). They wait, as expectations do; with
+    // "-now" they don't.
+    if (verb.startsWith("expect-token")) {
+        const auto joined = [](std::vector<uint64_t> ids) {
+            std::sort(ids.begin(), ids.end());
+            QStringList texts;
+            for (uint64_t id : ids)
+                texts.append(QString::number(id));
+            return texts.join(' ');
+        };
+        roc::tokens::flush();
+        retry = !verb.endsWith("-now");
+        const QString live = joined(roc::tokens::liveIds()), gone = joined(roc::tokens::goneIds());
+        if (verb.startsWith("expect-token-counts")) {
+            const size_t lives = roc::tokens::liveIds().size(), gones = roc::tokens::goneIds().size(), blocks = roc::tokens::blocks();
+            const bool same = lives == argument(1).text.toULongLong() && gones == argument(2).text.toULongLong()
+                && (step.items.size() < 4 || blocks == argument(3).text.toULongLong());
+            return same ? QString() : QString("%1 ids have a block, %2 are gone, %3 blocks").arg(lives).arg(gones).arg(blocks);
+        }
+        if (verb.startsWith("expect-tokens-gone"))
+            return gone == argument(1).text ? QString() : "the tokens that are gone: " + gone;
+        return live == argument(1).text ? QString() : "the tokens that have a block: " + live + " (gone: " + gone + ")";
+    }
     if (verb == "set-animations") {
         setAnimationsForTest(argument(1).text != "false");
         return {};

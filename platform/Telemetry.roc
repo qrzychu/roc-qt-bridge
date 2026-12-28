@@ -35,7 +35,7 @@ Telemetry := [].{
 	## Send the object at `address` a message `Measured({ id, answer })` now, and
 	## then every `every_ms` (250 or more) until `stop!`. 0 is only once.
 	## Watching again with the same `id` replaces the watch before.
-	watch! : Slots.Address([Measured({ id : U64, answer : Telemetry.Sample }), ..others]), U64, { every_ms : U64, processes : Bool } => {}
+	watch! : Slots.Address([Measured({ id : U64, answer : Telemetry.Sample }), ..others], _), U64, { every_ms : U64, processes : Bool } => {}
 	watch! = |address, id, { every_ms, processes }|
 		Service.start!({
 			service: "telemetry",
@@ -43,7 +43,7 @@ Telemetry := [].{
 			path: address.path,
 			tag: "Measured",
 			id,
-			request: [QtValue.tag("Watch", 2), QtValue.int(every_ms.to_i64_wrap()), QtValue.bool(processes)],
+			request: [Tag("Watch", 2), Int(every_ms.to_i64_wrap()), Bool(processes)],
 		})
 
 	stop! : U64 => {}

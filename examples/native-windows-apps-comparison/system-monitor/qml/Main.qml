@@ -19,8 +19,6 @@ ApplicationWindow {
         dark: window.palette.windowText.hslLightness > 0.5
     }
 
-    Component.onCompleted: Computer.start()
-
     ColumnLayout {
         anchors { fill: parent; margins: 16 }
         spacing: 10

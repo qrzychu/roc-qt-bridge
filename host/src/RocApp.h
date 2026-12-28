@@ -11,9 +11,13 @@ struct RocAppApi
 {
     AppBox (*init)(void);
     DescribeForHost (*describe)(AppBox app);
-    InvokeForHost (*invoke)(AppBox app, uint64_t index, RocList message);
+    // `told`: the object the message is for has subscribers (see Entity.invoke!).
+    InvokeForHost (*invoke)(AppBox app, uint64_t index, RocList message, bool told);
+    // The `init_with!` functions, and with `services` those of `init!` (Bridge.start!).
+    AppBox (*start)(AppBox app, bool services);
     RocList (*snapshot)(AppBox app); // List(SnapshotForHost)
     RestoreForHost (*restore)(AppBox app, RocList snapshots);
+    void (*drop)(AppBox app); // frees it
 };
 
 // The app linked into this executable (static_app.cpp).

@@ -1,0 +1,10 @@
+# The texts in English. Every language has these keys, and the same arguments
+# (%1, %2) in each text. A key is a tag in Roc (Name_Missing is NameMissing)
+# and a name in QML (nameMissing).
+Window_Title = Greetings
+Language = Language
+Name_Placeholder = Your name
+Add = Add one
+Name_Missing = Type your name.
+Greeting = Hello, %1! Clicks: %2.
+Big_Number = A big number: %1

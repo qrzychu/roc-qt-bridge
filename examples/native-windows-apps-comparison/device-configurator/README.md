@@ -50,6 +50,10 @@ Devices.run!(connection_id, Exchange(bytes))               # DeviceAnswer(Receiv
 The simulation takes the same commands and its answers arrive as the same `DeviceAnswer` message. So
 the tests go through everything in Roc that a real device would use.
 
+The log keeps the newest 256 rows in a [`QtList`](../../../README.md#long-lists-qtlist): a new row
+goes in at the top and the oldest goes, and QML hears of those two rows. With a plain `List`, every
+row would have moved down one place, and all of them would have been sent again.
+
 Qt has a module for serial ports, `QtSerialPort`, but the Qt used here doesn't include it, and it has
 none for HID. So both use the Windows API.
 
@@ -73,3 +77,19 @@ that is closed.
 - Lines other than DTR and RTS, like CTS and DSR, and errors such as a wrong parity bit.
 - Ports that Windows lists without the usual device interface, as some old drivers do.
 - Resizable panes.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/device-configurator
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/device-configurator
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\device-configurator.exe`.
+
+Nothing more. Qt Serial Port is not used: `Devices` talks to serial ports and HID devices through the Windows API
+(`host/src/Devices.cpp`), and the app starts with simulated devices.

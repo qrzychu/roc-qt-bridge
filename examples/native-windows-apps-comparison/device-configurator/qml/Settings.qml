@@ -28,15 +28,15 @@ ColumnLayout {
         uniformCellSizes: true
         Choice { label: "Baud"; options: ["9600", "19200", "38400", "57600", "115200", "230400", "460800", "921600"]; value: Configurator.baud; onPicked: v => Configurator.baud = v }
         Choice { label: "Data bits"; options: ["5", "6", "7", "8"]; value: Configurator.bits; onPicked: v => Configurator.bits = v }
-        Choice { label: "Parity"; options: ["None", "Odd", "Even"]; value: Configurator.parity; onPicked: v => Configurator.parity = v }
-        Choice { label: "Stop bits"; options: ["1", "1.5", "2"]; value: Configurator.stops; onPicked: v => Configurator.stops = v }
-        Choice { label: "Flow control"; options: ["None", "RTS/CTS", "XON/XOFF"]; value: Configurator.flow; onPicked: v => Configurator.flow = v }
+        Choice { label: "Parity"; options: ["None", "Odd", "Even"]; tags: ["NoParity", "Odd", "Even"]; value: Configurator.parity; onPicked: v => Configurator.parity = v }
+        Choice { label: "Stop bits"; options: ["1", "1.5", "2"]; tags: ["One", "OnePointFive", "Two"]; value: Configurator.stops; onPicked: v => Configurator.stops = v }
+        Choice { label: "Flow control"; options: ["None", "RTS/CTS", "XON/XOFF"]; tags: ["NoFlow", "RtsCts", "XonXoff"]; value: Configurator.flow; onPicked: v => Configurator.flow = v }
     }
     RowLayout {
         visible: !page.hid
         spacing: 16
         Switch { text: "DTR"; checked: Configurator.dtr; onToggled: Configurator.dtr = checked }
-        Switch { text: "RTS"; checked: Configurator.rts; enabled: Configurator.flow !== "RTS/CTS"; onToggled: Configurator.rts = checked }
+        Switch { text: "RTS"; checked: Configurator.rts; enabled: Configurator.flow !== "RtsCts"; onToggled: Configurator.rts = checked }
         Item { Layout.fillWidth: true }
         Label { text: "Applying opens the port again."; font.pixelSize: 12; opacity: 0.7 }
         Button { visible: page.serial; text: "Flush output"; enabled: Configurator.online; onClicked: Configurator.flushOutput() }

@@ -185,8 +185,8 @@ public:
         QByteArray bytes;
         bytes.reserve(static_cast<qsizetype>(nodes.count));
         for (size_t i = 0; i < nodes.count; ++i)
-            if (nodes[i].kind == qtvalue::Int)
-                bytes.append(static_cast<char>(nodes[i].int_field));
+            if (qtvalue::kind(nodes[i]) == qtvalue::Int)
+                bytes.append(static_cast<char>(qtvalue::number(nodes[i])));
         connection->send(bytes);
     }
 

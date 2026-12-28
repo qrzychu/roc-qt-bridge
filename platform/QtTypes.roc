@@ -1,16 +1,22 @@
 ## An object's slot, signal and prop types as JSON, made at compile time from
 ## the compiler's own description of the app's types (`Code.ty_of`, reify fork).
 ## No example value is involved, so a list that starts empty still has its
-## row type and a signal that was never sent still has its payloads.
+## row type and a signal that was never sent still has its payloads. It is what
+## `host/src/DocsProbe.cpp` read from `roc docs` on `main`.
 ##
 ##     {"object":"Todos","slots":[{"name":"Toggle","payloads":[TYPE]}],
 ##      "signals":[{"name":"Saved","payloads":[TYPE]}],
-##      "props":[{"name":"items","type":TYPE}]}
+##      "props":[{"name":"items","part":0,"type":TYPE}]}
+##
+## A prop of `with_setters_for` has `"writable":true`; `part` counts the
+## records the props are made of (`with_computed` adds one).
 ##
 ## TYPE is `{"k":"int"}`, `"float"` (also `Dec`), `"bool"`, `"str"`,
-## `{"k":"list","of":TYPE}`, `{"k":"record","name":"Todo","fields":[...]}`,
-## `{"k":"tags","name":"","tags":[...]}` or `{"k":"other"}`. `name` is the
-## nominal type's name without its module, or `""`.
+## `{"k":"list","of":TYPE}` (also a `QtList`, and `QtObject.shown`),
+## `{"k":"record","name":"Todo","fields":[...]}`,
+## `{"k":"tags","name":"","tags":[...]}`, `{"k":"object","slots":"Poke,Rename"}`
+## (a `Slots.Address`; the host makes it the object's kind) or `{"k":"other"}`.
+## `name` is the nominal type's name without its module, or `""`.
 QtTypes := [].{
 	describe : Str, { slots : Code.Ty, signals : Code.Ty, props : Code.Ty } -> Str
 	describe = |object, { slots, signals, props }|
@@ -25,15 +31,36 @@ QtTypes := [].{
 			_ => "[]"
 		}
 
-	## The fields of the props record. `with_computed` adds to it as `(props, more)`.
+	## The props, one record or more. `with_computed` adds to them as
+	## `(props, more)`, `with_setters_for` as `(props, Writable(fields))`. An
+	## object made with `create` has `Whole(state)`, the state's fields, but
+	## only until something adds props: in a tuple it has none.
 	props_of : Code.Ty -> List(Str)
-	props_of = |ty|
+	props_of = |ty| QtTypes.parts_of(ty, { fields: [], part: 0 }, Bool.False).fields
+
+	parts_of : Code.Ty, { fields : List(Str), part : U64 }, Bool -> { fields : List(Str), part : U64 }
+	parts_of = |ty, so_far, writable|
 		match ty {
-			Named(_, _, backing) => props_of(backing)
-			Record(fields) => fields.map(field_json)
-			Tuple(parts) => parts.fold([], |fields, part| fields.concat(props_of(part)))
-			_ => []
+			Tuple(parts) => parts.fold(so_far, |done, part| if QtTypes.is_marker(part, "Whole") { done } else { QtTypes.parts_of(part, done, Bool.False) })
+			Named(name, [inner], _) if QtTypes.short_name(name) == "Whole" or QtTypes.short_name(name) == "Writable" =>
+				QtTypes.parts_of(inner, so_far, QtTypes.short_name(name) == "Writable")
+			Named(_, _, backing) => QtTypes.parts_of(backing, so_far, writable)
+			Record(fields) => {
+				fields: so_far.fields.concat(fields.map(|field| QtTypes.prop_json(field, so_far.part, writable))),
+				part: so_far.part + 1,
+			}
+			_ => so_far
 		}
+
+	is_marker : Code.Ty, Str -> Bool
+	is_marker = |ty, marker|
+		match ty {
+			Named(name, [_], _) => QtTypes.short_name(name) == marker
+			_ => Bool.False
+		}
+
+	prop_json = |field, part, writable|
+		Str.join_with(["{\"name\":", quote(field.name), ",\"part\":", part.to_str(), if writable { ",\"writable\":true" } else { "" }, ",\"type\":", type_json(field.ty), "}"], "")
 
 	type_json : Code.Ty -> Str
 	type_json = |ty| named_json("", ty)
@@ -45,20 +72,61 @@ QtTypes := [].{
 			F32 | F64 | Dec => "{\"k\":\"float\"}"
 			Bool => "{\"k\":\"bool\"}"
 			Str => "{\"k\":\"str\"}"
-			ListOf(item) => Str.join_with(["{\"k\":\"list\",\"of\":", type_json(item), "}"], "")
+			ListOf(item) => list_json(item)
 			Record(fields) => Str.join_with(["{\"k\":\"record\",\"name\":", quote(name), ",\"fields\":", fields_json(fields), "}"], "")
 			TagUnion(tags) => Str.join_with(["{\"k\":\"tags\",\"name\":", quote(name), ",\"tags\":", tags_json(tags), "}"], "")
-			Named(nominal, _, backing) => named_json(short_name(nominal), backing)
+			Named(nominal, args, backing) => QtTypes.nominal_json(nominal, args, backing)
 			_ => "{\"k\":\"other\"}"
 		}
+
+	## The platform's own types are what they are to QML; the app's types by
+	## their contents, with their name.
+	nominal_json : Str, List(Code.Ty), Code.Ty -> Str
+	nominal_json = |nominal, args, backing|
+		match (nominal, args) {
+			("QtList", [row]) => list_json(row)
+			("QtObject.Shown", [_, shown]) => list_json(shown)
+			("Slots.Address", [msg, _]) => Str.join_with(["{\"k\":\"object\",\"slots\":", quote(QtTypes.signature(msg)), "}"], "")
+			_ if QtTypes.is_platform(nominal) or !args.is_empty() => "{\"k\":\"other\"}"
+			_ => named_json(QtTypes.row_name(nominal), backing)
+		}
+
+	list_json = |item| Str.join_with(["{\"k\":\"list\",\"of\":", type_json(item), "}"], "")
+
+	## The tag names of a union, in name order as `Code.Ty` gives them, as the host matches them with an
+	## object's slots.
+	signature : Code.Ty -> Str
+	signature = |ty|
+		match ty {
+			Named(_, _, backing) => QtTypes.signature(backing)
+			TagUnion(tags) => Str.join_with(tags.map(|tag| tag.name), ",")
+			_ => ""
+		}
+
+	## A type of the platform (`Token`, `QtDateTime`, `Slots.Owned`, ...) or of
+	## Roc (`Builtin.Try`).
+	## The compiler names them by their module (`Slots.Owned`), or as the
+	## module itself (`Token`), as it names a type of main.roc (`Todo`).
+	is_platform : Str -> Bool
+	is_platform = |nominal| {
+		owner = (nominal.split_first(".") ?? { before: nominal, after: "" }).before
+		owner == "Builtin" or QtTypes.platform_modules.contains(owner)
+	}
+
+	platform_modules : List(Str)
+	platform_modules = ["Bridge", "Clipboard", "Devices", "Drawing", "Entity", "Files", "Host", "Http", "Logger", "Motion", "Pty", "QApp", "QtBytes", "QtCache", "QtDateTime", "QtList", "QtObject", "QtTypes", "QtValue", "QtView", "QtWords", "Reads", "SQLite", "Service", "Slots", "Taskbar", "Tcp", "Telemetry", "Text", "Token", "Translations", "WindowFrame"]
+
+	## A record from one of the app's other modules (`Other.Row`) keeps no
+	## name, as with the stock version's probe: QML's row types are then named
+	## after the prop.
+	row_name : Str -> Str
+	row_name = |nominal| if nominal.contains(".") { "" } else { nominal }
 
 	tags_json : List({ name : Str, payloads : List(Code.Ty) }) -> Str
 	tags_json = |tags|
 		array(tags.map(|tag| Str.join_with(["{\"name\":", quote(tag.name), ",\"payloads\":", array(tag.payloads.map(type_json)), "}"], "")))
 
-	fields_json = |fields| array(fields.map(field_json))
-
-	field_json = |field| Str.join_with(["{\"name\":", quote(field.name), ",\"type\":", type_json(field.ty), "}"], "")
+	fields_json = |fields| array(fields.map(|field| Str.join_with(["{\"name\":", quote(field.name), ",\"type\":", type_json(field.ty), "}"], "")))
 
 	array : List(Str) -> Str
 	array = |items| Str.join_with(["[", Str.join_with(items, ","), "]"], "")

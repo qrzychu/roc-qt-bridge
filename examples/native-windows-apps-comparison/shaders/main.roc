@@ -10,17 +10,18 @@ import Studio
 
 shader_studio = QtObject.address(ShaderStudio)
 
-# Model : {
-# 	study : Studio.Study,
-# 	pacing : Studio.Pacing,
-# 	paused : Bool,
-# 	reduced : Bool,
-# 	pointer : Bool,
-# 	speed : I64,
-# 	gloss : I64,
-# 	hue : I64,
-# 	clock : Studio.Clock,
-# }
+Model : {
+	study : Studio.Study,
+	pacing : Studio.Pacing,
+	paused : Bool,
+	reduced : Bool,
+	pointer : Bool,
+	speed : I64,
+	gloss : I64,
+	hue : I64,
+	clock : Studio.Clock,
+}
+initial : Model
 initial = {
 	study: Field,
 	pacing: DisplaySync,
@@ -34,10 +35,10 @@ initial = {
 }
 
 ## What the meter measures. The sliders aren't part of it.
-# sampled : Model -> _
+sampled : Model -> _
 sampled = |model| (model.study, model.pacing, model.paused, model.reduced, model.pointer)
 
-# update : Model, _ -> Model
+update : Model, _ -> Model
 update = |model, slot| {
 	next = match slot {
 		Select(study) => { ..model, study }
@@ -46,7 +47,6 @@ update = |model, slot| {
 		SetPointer(pointer) => { ..model, pointer }
 		# Windows' setting for animations, at the start and when it changes.
 		MotionChanged({ answer, .. }) => { ..model, reduced: answer }
-		Start => model
 		SetSpeed(speed) => { ..model, speed }
 		SetGloss(gloss) => { ..model, gloss }
 		SetHue(hue) => { ..model, hue }
@@ -97,25 +97,15 @@ props = |model| {
 
 qt_shader_studio = QtObject.create(shader_studio, "/studio")
 	.with_public_props(props)
-	.with_slots(
-		|{ state, .. }, slot| {
-			if slot == Start {
-				Motion.watch!(shader_studio, 1)
-			}
-			Ok((update(state, slot), []))
-		},
-	)
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})
-		.register(qt_shader_studio.init(QtSingleton(initial)))
+		.register(qt_shader_studio.init!(QtSingleton(initial), |{ state, .. }| {
+			Motion.watch!(shader_studio, 1)
+			state
+		}))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 # Midpoint speed runs at real time.

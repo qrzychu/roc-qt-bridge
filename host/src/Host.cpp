@@ -5,6 +5,8 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QGuiApplication>
+#include <QHash>
+#include <QJSEngine>
 #include <QJSValue>
 #include <QJsonArray>
 #include <QJsonDocument>
@@ -12,7 +14,10 @@
 #include <QQmlApplicationEngine>
 #include <QQmlComponent>
 #include <QQmlContext>
+#include <QQmlAbstractUrlInterceptor>
 #include <QQmlError>
+#include <QPointer>
+#include <QResource>
 #include <QSqlError>
 #include <QSqlQuery>
 #include <QStandardPaths>
@@ -29,6 +34,7 @@
 #include "RowType.h"
 #include "Service.h"
 #include "Sqlite.h"
+#include "Translations.h"
 #include "roc_rt.h"
 
 #ifdef Q_OS_WIN
@@ -43,15 +49,20 @@ Host *g_host = nullptr;
 
 using OwnedNodes = std::vector<qtvalue::OwnedNode>;
 
+bool isFieldKind(uint8_t kind) { return kind == qtvalue::Field || kind == qtvalue::Prop; }
+bool opensKind(uint8_t kind) { return kind == qtvalue::List || kind == qtvalue::WholeList || kind == qtvalue::Record; }
+// The id of a group's object in its snapshot.
+bool isIdKind(uint8_t kind) { return kind == qtvalue::Member || kind == qtvalue::Int; }
+
 // The same as qtvalue::skip.
 size_t skipOwned(const OwnedNodes &nodes, size_t pos)
 {
     int64_t values = 1; // still to skip; a list or record counts until its End
     for (; values > 0 && pos < nodes.size(); ++pos) {
         const qtvalue::OwnedNode &node = nodes[pos];
-        if (node.kind == qtvalue::List || node.kind == qtvalue::Record) {
+        if (opensKind(node.kind)) {
             for (++pos; pos < nodes.size() && nodes[pos].kind != qtvalue::End;)
-                pos = nodes[pos].kind == qtvalue::Field ? pos + 1 : skipOwned(nodes, pos);
+                pos = isFieldKind(nodes[pos].kind) ? pos + 1 : skipOwned(nodes, pos);
             --values;
         } else {
             values += (node.kind == qtvalue::Tag ? node.value : 0) - 1;
@@ -72,7 +83,7 @@ void appendWithNewFields(OwnedNodes &out, const OwnedNodes &old, size_t oldPos, 
     QList<QByteArray> known;
     for (size_t pos = oldPos + 1; pos < oldEnd - 1; pos = skipOwned(old, pos + 1))
         known.append(old[pos].text);
-    for (size_t pos = freshPos + 1, next; pos < fresh.size() && fresh[pos].kind == qtvalue::Field; pos = next) {
+    for (size_t pos = freshPos + 1, next; pos < fresh.size() && isFieldKind(fresh[pos].kind); pos = next) {
         next = skipOwned(fresh, pos + 1);
         if (!known.contains(fresh[pos].text))
             out.insert(out.end(), fresh.begin() + pos, fresh.begin() + next);
@@ -90,15 +101,15 @@ OwnedNodes withNewFields(const OwnedNodes &old, const OwnedNodes &fresh, bool gr
         return out;
     }
     // A list of an id and a state for each member.
-    if (old.empty() || fresh.size() < 2 || fresh[1].kind != qtvalue::Int)
+    if (old.empty() || fresh.size() < 2 || !isIdKind(fresh[1].kind))
         return old;
     out.push_back(old[0]);
     size_t pos = 1;
-    for (; pos < old.size() && old[pos].kind == qtvalue::Int; pos = skipOwned(old, pos + 1)) {
+    for (; pos < old.size() && isIdKind(old[pos].kind); pos = skipOwned(old, pos + 1)) {
         size_t from = 1;
-        while (from < fresh.size() && fresh[from].kind == qtvalue::Int && fresh[from].value != old[pos].value)
+        while (from < fresh.size() && isIdKind(fresh[from].kind) && fresh[from].value != old[pos].value)
             from = skipOwned(fresh, from + 1);
-        if (from >= fresh.size() || fresh[from].kind != qtvalue::Int)
+        if (from >= fresh.size() || !isIdKind(fresh[from].kind))
             from = 1;
         out.push_back(old[pos]);
         appendWithNewFields(out, old, pos + 1, fresh, from + 1);
@@ -148,6 +159,24 @@ bool copyDir(const QString &from, const QString &to, const QString &skip)
     return true;
 }
 
+QHash<QString, QPointer<QObject>> &singletons()
+{
+    static QHash<QString, QPointer<QObject>> objects;
+    return objects;
+}
+
+// Makes `object` the singleton `name` of the QML module `Roc`, for engines that
+// haven't used the name yet. Types can't be taken back, so each is registered once.
+void exposeSingleton(const QString &name, QObject *object)
+{
+    const bool known = singletons().contains(name);
+    singletons()[name] = object;
+    QJSEngine::setObjectOwnership(object, QJSEngine::CppOwnership);
+    if (!known)
+        qmlRegisterSingletonType<QObject>("Roc", 1, 0, name.toUtf8().constData(),
+                                          [name](QQmlEngine *, QJSEngine *) -> QObject * { return singletons().value(name); });
+}
+
 // `At(id, message)`: for one object of a group. Takes ownership of `message`.
 RocList addressed(quint64 id, RocList message)
 {
@@ -168,6 +197,20 @@ Host::Host(QQmlApplicationEngine &engine) : m_engine(engine)
     RowType::registerModule();
     Drawing::registerType(RowType::Module);
     g_host = this;
+    qtvalue::setObjectResolver(
+        [](const QString &name, int64_t id) -> QObject * { return g_host ? g_host->objectFor(name, id) : nullptr; },
+        [](const QObject *object, QString &name, int64_t &id) {
+            const auto *roc = dynamic_cast<const RocObject *>(object);
+            if (!roc)
+                return false;
+            name = roc->name();
+            id = roc->id();
+            return true;
+        });
+    roc::tokens::onGone([](uint64_t kind, uint64_t id) {
+        if (g_host)
+            g_host->objectGone(kind, id);
+    });
 }
 
 Host::~Host()
@@ -187,14 +230,16 @@ Host::~Host()
 
 QString Host::resolveQml(const QString &path, QDir &baseDir)
 {
-    // A packaged app (`roc-qt package`) has its QML next to the exe and no
-    // source there: then nothing else counts, so it runs the same from any
-    // working directory.
+    // A packaged app (`roc-qt package`) has its QML in qml.rcc next to the
+    // exe and no source there: then nothing else counts, so it runs the same
+    // from any working directory.
     const QDir exe(QCoreApplication::applicationDirPath());
-    m_packaged = QFileInfo::exists(exe.filePath(path)) && !QFileInfo::exists(exe.filePath("main.roc"));
+    m_packaged = QFileInfo::exists(exe.filePath(PackageResources)) && !QFileInfo::exists(exe.filePath("main.roc"));
     if (m_packaged) {
         baseDir = exe;
-        return exe.absoluteFilePath(path);
+        usePackage(exe);
+        const QString file = ":/" + path;
+        return QFileInfo::exists(file) ? file : QString();
     }
     // The app names its QML relative to the project (`qml/Main.qml`): try
     // ROC_QT_PROJECT, the working directory, then the executable's directory
@@ -217,6 +262,51 @@ QString Host::resolveQml(const QString &path, QDir &baseDir)
         }
     }
     return {};
+}
+
+namespace {
+
+// A URL the app's QML makes from its own (`Qt.resolvedUrl("../assets/a.qsb")`)
+// is a qrc: URL in a package. What qml.rcc doesn't have is a file of the
+// package: the same path from the exe's folder (`assets\a.qsb`).
+class PackageFiles : public QQmlAbstractUrlInterceptor
+{
+public:
+    explicit PackageFiles(const QDir &dir) : m_dir(dir) {}
+    QUrl intercept(const QUrl &url, DataType type) override
+    {
+        if (type != UrlString || url.scheme() != "qrc" || QFileInfo::exists(':' + url.path()))
+            return url;
+        const QString file = m_dir.filePath(url.path().mid(1));
+        return QFileInfo::exists(file) ? QUrl::fromLocalFile(file) : url;
+    }
+
+private:
+    const QDir m_dir;
+};
+
+} // namespace
+
+// The package's layout (`roc-qt package`): the app's QML and every qmldir in
+// qml.rcc, the QML modules' DLLs in qt\qml-plugins, what Qt can't read from
+// resources (schema.sql, assets, licences) as files.
+void Host::usePackage(const QDir &exe)
+{
+    static bool registered = false;
+    if (!registered && !QResource::registerResource(exe.filePath(PackageResources)))
+        qCritical("roc-qt: cannot read %s", qPrintable(QDir::toNativeSeparators(exe.filePath(PackageResources))));
+    registered = true;
+    // Qt looks there by itself too; this puts it first.
+    m_engine.addImportPath("qrc:/qt/qml");
+    // A qmldir in resources names its plugin; Qt looks for the DLL here.
+    m_engine.addPluginPath(exe.filePath("qt/qml-plugins"));
+    static PackageFiles files(exe);
+    m_engine.addUrlInterceptor(&files);
+}
+
+QUrl Host::qmlUrl(const QString &file)
+{
+    return file.startsWith(":/") ? QUrl("qrc" + file) : QUrl::fromLocalFile(file);
 }
 
 QString Host::filePath(const QString &path) const
@@ -301,33 +391,41 @@ Host::Described Host::describe()
     Described result;
     result.qml = roc::strToQString(described.qml);
     const auto *objects = roc::listElements<DescribeForHostObjects>(described.objects);
+    const auto texts = [](const RocList &list) {
+        QStringList out;
+        const auto *elements = roc::listElements<RocStr>(list);
+        for (size_t i = 0; i < list.length; ++i)
+            out.append(roc::strToQString(elements[i]));
+        return out;
+    };
+    QList<QJsonObject> typesJson; // what QtTypes made of each object's types
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, o.example, {}, {}};
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, {}, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
-        roc::incref(roc::listAllocation(o.example));
-        info.types = ObjectTypes::fromJson(QJsonDocument::fromJson(roc::strToBytes(o.types)).object());
-        const auto *signalSpecs = roc::listElements<DescribeForHostObjectsSignals>(o.signals);
-        for (size_t s = 0; s < o.signals.length; ++s) {
-            const QByteArray tag = roc::strToBytes(signalSpecs[s].name);
-            info.signalSpecs.append({tag, lowerFirst(tag), static_cast<int>(signalSpecs[s].payloads)});
-        }
+        typesJson.append(QJsonDocument::fromJson(roc::strToBytes(o.types)).object());
         const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
         for (size_t w = 0; w < o.writes.length; ++w)
             info.writeSpecs.append({roc::strToQString(writeSpecs[w].prop), roc::strToQString(writeSpecs[w].slot)});
+        info.parts = texts(o.parts);
+        info.problems = texts(o.problems);
+        info.listens = qtvalue::copy(qtvalue::Nodes(o.listens));
         result.objects.append(info);
     }
+    resolveObjectKinds(typesJson);
+    for (qsizetype i = 0; i < result.objects.size(); ++i)
+        result.objects[i].types = ObjectTypes::fromJson(typesJson[i]);
     roc::strDecref(described.qml);
     roc::listDecref<DescribeForHostObjects>(described.objects, [](const DescribeForHostObjects &o) {
         roc::strDecref(o.object);
         qtvalue::release(o.properties);
-        qtvalue::release(o.example);
-        roc::listDecref<DescribeForHostObjectsSignals>(
-            o.signals, [](const DescribeForHostObjectsSignals &s) { roc::strDecref(s.name); });
+        qtvalue::release(o.listens);
         roc::listDecref<DescribeForHostObjectsWrites>(o.writes, [](const DescribeForHostObjectsWrites &w) {
             roc::strDecref(w.prop);
             roc::strDecref(w.slot);
         });
+        for (const RocList &texts : {o.parts, o.problems})
+            roc::listDecref<RocStr>(texts, [](const RocStr &text) { roc::strDecref(text); });
         roc::strDecref(o.uri);
         roc::strDecref(o.types);
     });
@@ -357,9 +455,9 @@ void Host::buildObjects(const Described &described)
                 info.name, qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
                 info.types, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); });
             object = exposed.group->shape();
-            if (m_dev && !object)
-                qInfo("roc-qt: there is no %s, so QML can't use the type; declare one with QtObject.with_example",
-                      qPrintable(info.name));
+            if (!object)
+                qCritical("roc-qt: the group %s has no objects and its types have no props, so QML can't use the type",
+                          qPrintable(info.name));
         } else {
             exposed.object = std::make_unique<RocObject>(info.name, qtvalue::Nodes(info.props),
                                                          qtvalue::Nodes(info.example), info.signalSpecs,
@@ -379,10 +477,10 @@ void Host::buildObjects(const Described &described)
               writable.isEmpty() ? "" : qPrintable(" writable [" + writable.join(", ") + "]"));
         for (const QString &prop : object ? object->propNames() : QStringList()) {
             const RocListModel *model = object->model(prop);
-            if (m_dev && model && model->count() == 0 && !RowType::latest(model->rowTypeName()))
-                qInfo("roc-qt: %s.%s is empty, so QML can't use its row type %s; declare a row with "
-                      "QtObject.with_example",
-                      qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
+            // Only rows that are records have a type: a List(Str) has none, and needs none.
+            if (model && model->count() == 0 && info.types.rows.contains(prop) && !RowType::latest(model->rowTypeName()))
+                qCritical("roc-qt: %s.%s is empty and its row type %s isn't in the types, so QML can't use it",
+                          qPrintable(info.name), qPrintable(prop), model->rowTypeName().constData());
         }
         objects.push_back(std::move(exposed));
     }
@@ -510,14 +608,18 @@ bool Host::loadQml()
         engine->clearComponentCache();
     }
     ++m_qmlLoads;
+    // A fresh engine starts in the system's language, with a translator of its own.
+    translations::prepare(*engine);
     for (const Exposed &exposed : m_objects) {
-        if (exposed.group)
-            engine->rootContext()->setContextProperty(exposed.group->modelName(), exposed.group.get());
-        else
-            engine->rootContext()->setContextProperty(exposed.object->name(), exposed.object.get());
+        QObject *object = exposed.group ? static_cast<QObject *>(exposed.group.get()) : exposed.object.get();
+        const QString name = exposed.group ? exposed.group->modelName() : exposed.object->name();
+        exposeSingleton(name, object);
+        // For QML that doesn't see the types: in a folder without `import Roc` in
+        // its qmldir. QML looks it up by name each time, which is slow.
+        engine->rootContext()->setContextProperty(name, object);
     }
 
-    QQmlComponent main(engine, QUrl::fromLocalFile(file));
+    QQmlComponent main(engine, qmlUrl(file));
     QQmlComponent errorWindow(engine);
     QQmlComponent *component = &main;
     QObject *root = main.isReady() ? main.beginCreate(engine->rootContext()) : nullptr;
@@ -582,7 +684,9 @@ bool Host::loadQml()
 bool Host::findQml(const QString &path)
 {
     m_qmlFile = resolveQml(path, m_projectDir);
-    if (m_qmlFile.isEmpty())
+    if (m_qmlFile.isEmpty() && m_packaged)
+        qCritical("roc-qt: QML file '%s' is not in %s", qPrintable(path), PackageResources);
+    else if (m_qmlFile.isEmpty())
         qCritical("roc-qt: QML file '%s' not found (looked in ROC_QT_PROJECT, the working directory and next to "
                   "the executable)",
                   qPrintable(path));
@@ -590,8 +694,9 @@ bool Host::findQml(const QString &path)
 }
 
 // Row type names are settled across all objects; then what the types say is
-// added to what the app declared itself.
-void Host::addTypes(Described &described)
+// added to what the app declared itself. The types come from Roc with every
+// object (QtTypes), so none can be missing; the returned text is the problems.
+QString Host::addTypes(Described &described)
 {
     QHash<QString, ObjectTypes> types;
     for (const ObjectInfo &info : std::as_const(described.objects))
@@ -599,16 +704,23 @@ void Host::addTypes(Described &described)
     resolveRowNames(types);
     for (ObjectInfo &info : described.objects) {
         info.types = types.value(info.name);
-        // Signals the app didn't declare with examples.
-        for (const SignalSpec &spec : std::as_const(info.types.signalSpecs))
-            if (std::none_of(info.signalSpecs.cbegin(), info.signalSpecs.cend(),
-                             [&](const SignalSpec &known) { return known.tag == spec.tag; }))
-                info.signalSpecs.append(spec);
+        info.signalSpecs = info.types.signalSpecs;
+        if (!info.types.shape.empty())
+            info.example = qtvalue::toRoc(info.types.shape);
         for (const WriteSpec &spec : std::as_const(info.types.writeSpecs))
             if (std::none_of(info.writeSpecs.cbegin(), info.writeSpecs.cend(),
                              [&](const WriteSpec &known) { return known.prop == spec.prop; }))
                 info.writeSpecs.append(spec);
     }
+    // Mistakes in the props, which Roc's types can't show: the same prop from
+    // two builders, `with_public_props` after one that adds props.
+    QStringList problems;
+    for (const ObjectInfo &info : std::as_const(described.objects)) {
+        for (const QString &problem : info.problems)
+            problems.append(info.name + ": " + problem);
+        problems.append(propProblems(info.name, info.types, info.parts));
+    }
+    return problems.join("\nroc-qt: ");
 }
 
 bool Host::writeTypes(const RocAppApi &api)
@@ -618,31 +730,72 @@ bool Host::writeTypes(const RocAppApi &api)
         return false;
     }
     m_api = &api;
-    m_app = m_api->init();
+    // The first states `init_with!` makes. Their objects are only asked for: the
+    // messages that make them never run, as there is no event loop here.
+    m_app = m_api->start(m_api->init(), false);
     Described described = describe();
     const bool found = findQml(described.qml);
-    if (found) {
-        addTypes(described);
+    const QString problem = found ? addTypes(described) : QString();
+    if (!problem.isEmpty())
+        qCritical("roc-qt: %s", qPrintable(problem));
+    if (found)
         buildObjects(described);
-    }
     release(described);
-    return found && writeTypes();
+    return found && problem.isEmpty() && writeTypes();
 }
 
 bool Host::start(const RocAppApi &api)
 {
     m_api = &api;
     m_app = m_api->init();
+    m_app = m_api->start(m_app, true); // `init_with!` and `init!`, before the props are read
     Described described = describe();
 
     if (!findQml(described.qml)) {
         release(described);
         return false;
     }
-    addTypes(described);
+    if (const QString problem = addTypes(described); !problem.isEmpty()) {
+        qCritical("roc-qt: %s", qPrintable(problem));
+        release(described);
+        return false;
+    }
     buildObjects(described);
+    listenAll(described);
     release(described);
+    makeObjects(); // those `init_with!` and `init!` made, before the QML sees the props that name them
     return loadQml() || (m_dev && m_root);
+}
+
+QObject *Host::objectFor(const QString &name, int64_t id) const
+{
+    const auto found = m_indexByName.constFind(name);
+    if (found == m_indexByName.constEnd() || found.value() >= m_objects.size())
+        return nullptr;
+    const Exposed &exposed = m_objects[found.value()];
+    if (exposed.group)
+        return id < 0 ? nullptr : exposed.group->object(static_cast<quint64>(id));
+    return exposed.object.get();
+}
+
+// The objects `slots.create!` asked for, in order. Each `Create` is a call of
+// its kind, which makes the QObject.
+void Host::makeObjects()
+{
+    while (!m_creates.empty()) {
+        const auto [object, waiting] = m_creates.front();
+        m_creates.erase(m_creates.begin());
+        const RocList message = take(waiting);
+        const auto found = m_indexByName.constFind(object);
+        if (found == m_indexByName.constEnd()) {
+            qCritical("roc-qt: an object of the kind %s was made, but the platform doesn't know the kind: the "
+                      "object whose handler makes it needs `.creates(qt_...)` with the kind's builder",
+                      qPrintable(object));
+            qtvalue::release(message);
+            continue;
+        }
+        invoke(found.value(), message);
+    }
 }
 
 Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
@@ -668,9 +821,14 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         qtvalue::release(s.state);
     });
 
-    // 2. The new code, fresh. The old app box is dropped without freeing: its
-    //    closures belong to the old code, which may already be unloaded (a
-    //    small, dev-only leak per reload).
+    // 2. The old code frees its app, and the messages that wait get texts of
+    //    their own. Then the new code, fresh.
+    for (const Waiting &waiting : m_waiting) {
+        const RocList old = *waiting;
+        *waiting = qtvalue::toRoc(qtvalue::copy(qtvalue::Nodes(old)));
+        qtvalue::release(old);
+    }
+    m_api->drop(m_app);
     m_api = &api;
     m_app = m_api->init();
 
@@ -686,7 +844,10 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
     };
     result.stateKept = restore();
     if (!result.stateKept) {
-        // Maybe a state only got new fields: take those from the fresh objects.
+        // Maybe a state only got new fields: take those from the fresh objects,
+        // whose first states `init_with!` makes (not `init!`: no services). The
+        // objects it makes into the other fields go with the fresh app.
+        m_app = m_api->start(m_app, false);
         roc::incref(m_app);
         const RocList fresh = m_api->snapshot(m_app);
         const auto *freshItems = roc::listElements<SnapshotForHost>(fresh);
@@ -701,13 +862,17 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         });
         result.stateKept = result.newFields = restore();
     }
-    if (!result.stateKept)
+    if (!result.stateKept) {
         Services::instance().stateLost();
+        m_app = m_api->start(m_app, true); // a fresh state: as at the first start (`init_with!` has run)
+    }
 
     // 4. Keep the QObjects (and the QML bound to them) if their shape didn't
     //    change, else rebuild everything.
     Described described = describe();
-    addTypes(described);
+    // The new code is loaded already: say so loudly, and go on with what is known.
+    if (const QString problem = addTypes(described); !problem.isEmpty())
+        qCritical("roc-qt: %s", qPrintable(problem));
     bool sameShape = !reloadQml && described.objects.size() == static_cast<qsizetype>(m_objects.size());
     for (qsizetype i = 0; sameShape && i < described.objects.size(); ++i) {
         const ObjectInfo &info = described.objects[i];
@@ -731,7 +896,11 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
         loadQml();
         result.qmlReloaded = true;
     }
+    // What every object listens to, from the restored states: nothing about it
+    // is in a snapshot. Each listener gets the current `Changed` again.
+    listenAll(described);
     release(described);
+    makeObjects(); // those `init_with!` or a fresh `init!` made, unless they went with the fresh app
     return result;
 }
 
@@ -743,18 +912,40 @@ void Host::reloadQml()
     loadQml();
 }
 
+void Host::retranslate(const QString &language)
+{
+    qml().setUiLanguage(language);
+    qml().retranslate();
+}
+
 // Takes ownership of `message`. Resolved by name when it runs, so a post
 // queued before a hot reload reaches the reloaded object.
 void Host::post(const QString &object, RocList message, std::function<bool()> wanted)
 {
-    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, message, wanted = std::move(wanted)] {
+    // An object is made right after the call that asked for it, before that
+    // call's props reach QML: so a prop or a row that names it finds it.
+    if (const qtvalue::Nodes nodes(message);
+        !wanted && nodes.count > 0 && qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create") {
+        m_creates.push_back({object, keep(message)});
+        if (!m_inRoc)
+            QTimer::singleShot(0, QCoreApplication::instance(), [this] { makeObjects(); });
+        return;
+    }
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, waiting = keep(message), wanted = std::move(wanted)] {
+        const RocList message = take(waiting);
         if (wanted && !wanted()) {
             qtvalue::release(message);
             return;
         }
         const auto found = m_indexByName.constFind(object);
         if (found == m_indexByName.constEnd()) {
-            qWarning("roc-qt: post to unknown object %s", qPrintable(object));
+            const qtvalue::Nodes nodes(message);
+            if (nodes.count > 0 && qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create")
+                qCritical("roc-qt: an object of the kind %s was made, but the platform doesn't know the kind: the "
+                          "object whose handler makes it needs `.creates(qt_...)` with the kind's builder",
+                          qPrintable(object));
+            else
+                qWarning("roc-qt: post to unknown object %s", qPrintable(object));
             qtvalue::release(message);
             return;
         }
@@ -763,29 +954,200 @@ void Host::post(const QString &object, RocList message, std::function<bool()> wa
 }
 
 // Takes ownership of `message` and passes it on to Roc.
+Host::Waiting Host::keep(RocList message)
+{
+    return m_waiting.emplace_back(std::make_shared<RocList>(message));
+}
+
+RocList Host::take(const Waiting &message)
+{
+    std::erase(m_waiting, message);
+    return *message;
+}
+
 void Host::invoke(quint64 index, RocList message)
 {
     if (m_inRoc) {
         // Only if a hosted function re-entered QML; keep Roc single-entry.
-        QTimer::singleShot(0, QCoreApplication::instance(), [this, index, message] { invoke(index, message); });
+        QTimer::singleShot(0, QCoreApplication::instance(), [this, index, waiting = keep(message)] { invoke(index, take(waiting)); });
         return;
     }
+    // EXPERIMENT (owning-research): an object made with a handle whose last handle
+    // went before the message that makes it came (its maker failed) is not made.
+    if (index < m_objects.size() && m_objects[index].group && message.length >= 2) {
+        const qtvalue::Nodes nodes(message);
+        const uint64_t id = static_cast<uint64_t>(qtvalue::number(nodes[1]));
+        if (qtvalue::kind(nodes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(nodes[0])) == "Create" && id >= roc::tokens::FirstObjectId
+            && !roc::tokens::isLive(roc::tokens::kindOfGroup(m_objects[index].group->name().toUtf8()), id)) {
+            qtvalue::release(message);
+            return;
+        }
+    }
+    // Which object the message is for: of a group, the id after `At`, `Create` or `Remove`.
+    Address target;
+    if (index < m_objects.size()) {
+        const Exposed &exposed = m_objects[index];
+        const qtvalue::Nodes nodes(message);
+        target = exposed.group ? Address{exposed.group->name(), nodes.count >= 2 ? qtvalue::number(nodes[1]) : -1}
+                               : Address{exposed.object->name(), -1};
+    }
+    const std::optional<Address> replyTo = std::exchange(m_replyTo, std::nullopt);
+    const QList<Address> listeners = m_listeners.isEmpty() ? QList<Address>() : m_listeners.value(target);
     m_inRoc = true;
-    const InvokeForHost result = m_api->invoke(m_app, index, message);
+    const InvokeForHost result = m_api->invoke(m_app, index, message, !listeners.isEmpty());
     m_inRoc = false;
     m_app = result.qapp;
+    makeObjects();
 
     if (index < m_objects.size()) {
         const qtvalue::Nodes changes(result.changes), signalNodes(result.signals);
         if (RocGroup *group = m_objects[index].group.get()) {
             if (changes.count > 0)
-                group->update(changes);
+                group->apply(changes);
             group->emitSignals(signalNodes);
         } else {
             m_objects[index].object->applyChanges(changes);
             m_objects[index].object->emitRocSignals(signalNodes, 0);
         }
+
+        // The listeners get `Changed` first, then the signals, in order.
+        const qtvalue::Nodes changed(result.changed);
+        if (changed.count > 0)
+            ++m_changedCount[target.first];
+        if (replyTo) {
+            tell(target, qtvalue::copy(changed), {*replyTo});
+        } else if (!listeners.isEmpty()) {
+            tell(target, qtvalue::copy(changed), listeners);
+            for (size_t pos = m_objects[index].group ? 1 : 0, next; pos < signalNodes.count; pos = next) {
+                next = qtvalue::skip(signalNodes, pos);
+                tell(target, qtvalue::copy(signalNodes.slice(pos, next)), listeners);
+            }
+        }
+
+        // What the object listens to now: its id, and the objects in a list.
+        const qtvalue::Nodes listens(result.listens);
+        if (listens.count >= 2 && qtvalue::kind(listens[0]) == qtvalue::Int) {
+            QList<Address> objects;
+            for (size_t pos = 2; pos < listens.count && qtvalue::kind(listens[pos]) == qtvalue::Object; ++pos)
+                objects.append({roc::strToQString(qtvalue::text(listens[pos])), qtvalue::number(listens[pos])});
+            listen({target.first, qtvalue::number(listens[0])}, objects);
+        }
+        if (changes.count >= 2 && qtvalue::kind(changes[0]) == qtvalue::Tag && roc::strToBytes(qtvalue::text(changes[0])) == "Removed")
+            forget({target.first, qtvalue::number(changes[1])});
     }
     qtvalue::release(result.changes);
     qtvalue::release(result.signals);
+    qtvalue::release(result.changed);
+    qtvalue::release(result.listens);
+    // EXPERIMENT (owning-research): what this call freed the last handle of goes now,
+    // before the next message that waits: see objectGone.
+    roc::tokens::flush();
+}
+
+// A new subscription gets the current `Changed` at once; one that is gone ends.
+void Host::listen(const Address &listener, QList<Address> objects)
+{
+    objects.removeIf([&, seen = QList<Address>()](const Address &object) mutable {
+        if (seen.contains(object))
+            return true;
+        seen.append(object);
+        return false;
+    });
+    const QList<Address> before = m_listening.value(listener);
+    for (const Address &object : before) {
+        if (objects.contains(object))
+            continue;
+        auto found = m_listeners.find(object);
+        if (found != m_listeners.end() && (found->removeAll(listener), found->isEmpty()))
+            m_listeners.erase(found);
+    }
+    if (objects.isEmpty())
+        m_listening.remove(listener);
+    else
+        m_listening.insert(listener, objects);
+    for (const Address &object : objects) {
+        if (before.contains(object))
+            continue;
+        m_listeners[object].append(listener);
+        askChanged(object, listener);
+    }
+}
+
+// At the start and after a hot reload: everything again, from the states.
+void Host::listenAll(const Described &described)
+{
+    m_listeners.clear();
+    m_listening.clear();
+    for (const ObjectInfo &info : described.objects) {
+        // A list of an id and a list of objects for each object that listens.
+        const std::vector<qtvalue::OwnedNode> &nodes = info.listens;
+        for (size_t pos = 1; pos + 1 < nodes.size() && nodes[pos].kind == qtvalue::Int;) {
+            const int64_t id = nodes[pos].value;
+            QList<Address> objects;
+            for (pos += 2; pos < nodes.size() && nodes[pos].kind == qtvalue::Object; ++pos)
+                objects.append({QString::fromUtf8(nodes[pos].text), nodes[pos].value});
+            ++pos; // End
+            listen({info.name, id}, objects);
+        }
+    }
+}
+
+// An object that went neither listens nor is listened to. Those that listened
+// to it hear `~gone` (`QtObject.on_gone`).
+void Host::forget(const Address &object)
+{
+    listen(object, {});
+    tell(object, {{qtvalue::Tag, 0, "~gone"}}, m_listeners.take(object));
+}
+
+void Host::askChanged(const Address &object, const Address &listener)
+{
+    QTimer::singleShot(0, QCoreApplication::instance(), [this, object, listener] {
+        const auto found = m_indexByName.constFind(object.first);
+        if (found == m_indexByName.constEnd() || !m_listening.value(listener).contains(object))
+            return;
+        std::vector<qtvalue::OwnedNode> nodes;
+        if (object.second >= 0) {
+            nodes.push_back({qtvalue::Tag, 2, "At"});
+            nodes.push_back({qtvalue::Int, object.second, {}});
+        }
+        nodes.push_back({qtvalue::Tag, 0, "~changed"});
+        m_replyTo = listener;
+        invoke(found.value(), qtvalue::toRoc(nodes));
+        m_replyTo.reset();
+    });
+}
+
+// Each listener gets `~heard`, the object it came from and the value: a
+// message like any other, queued.
+void Host::tell(const Address &from, const std::vector<qtvalue::OwnedNode> &copied, const QList<Address> &listeners)
+{
+    if (copied.empty())
+        return;
+    for (const Address &listener : listeners) {
+        std::vector<qtvalue::OwnedNode> nodes;
+        if (listener.second >= 0) {
+            nodes.push_back({qtvalue::Tag, 2, "At"});
+            nodes.push_back({qtvalue::Int, listener.second, {}});
+        }
+        nodes.push_back({qtvalue::Tag, 2, "~heard"});
+        nodes.push_back({qtvalue::Object, from.second, from.first.toUtf8()});
+        nodes.insert(nodes.end(), copied.begin(), copied.end());
+        post(listener.first, qtvalue::toRoc(nodes));
+    }
+}
+
+// The object is removed at once, not by a message at the end of the queue: a
+// message to it that waits finds no object and is dropped, so it neither gets
+// anything nor reports anything after the call that let go of it. Its state is
+// freed by the removal, and the handles in it go the same way.
+void Host::objectGone(uint64_t kind, uint64_t id)
+{
+    for (size_t index = 0; index < m_objects.size(); ++index) {
+        const RocGroup *group = m_objects[index].group.get();
+        if (!group || roc::tokens::kindOfGroup(group->name().toUtf8()) != kind)
+            continue;
+        invoke(index, qtvalue::toRoc({{qtvalue::Tag, 1, "Remove"}, {qtvalue::Int, static_cast<int64_t>(id), {}}}));
+        return;
+    }
 }

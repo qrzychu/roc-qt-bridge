@@ -44,6 +44,7 @@ View : {
 	digest : [Hashing, Known(Str), NoDigest(Str)],
 	version : U64,
 }
+new_view : Files.File -> View
 new_view = |file| { file, text: "Reading…", more: Bool.False, hex: "", digest: Hashing, version: 0.U64 }
 
 Model : {
@@ -81,10 +82,8 @@ group_of = |file| Queue.group_key(Queue.extension(file.name))
 with_files = |model, files| {
 	items = files.map_with_index(|file, index| { key: model.next_key + index, file })
 	base = { ..initial, grouped: model.grouped, other: model.other, next_key: model.next_key + files.len(), items }
-	match items.first() {
-		Ok({ key, file }) => { ..base, selected: Showing({ key, view: new_view(file) }), expanded: [group_of(file)] }
-		Err(_) => base
-	}
+	{ key, file } = items.first() ?? return base
+	{ ..base, selected: Showing({ key, view: new_view(file) }), expanded: [group_of(file)] }
 }
 
 ## What was picked or dropped.
@@ -150,7 +149,7 @@ with_digest = |view, answer|
 	}
 
 ## Opens a group that is closed, and closes one that is open.
-toggle = |expanded, group| if List.contains(expanded, group) { expanded.drop_if(|open| open == group) } else { expanded.append(group) }
+toggle = |expanded, group| if expanded.contains(group) { expanded.drop_if(|open| open == group) } else { expanded.append(group) }
 
 ## Everything but what the second window reads.
 stop_all! = || [job.picked, job.folder, job.text, job.bytes, job.digest, job.watch, job.changed].for_each!(|id| Files.stop!(id))
@@ -213,7 +212,6 @@ checksum = |model|
 	}
 
 qt_inspector = QtObject.create(inspector, "/inspector")
-	.with_example(with_files(initial, [{ name: "a.txt", path: "a.txt", size: 1, url: "" }]))
 	.with_public_props(
 		|model| {
 			(selected, view) =
@@ -330,7 +328,7 @@ qt_inspector = QtObject.create(inspector, "/inspector")
 				# The group of the selected file is open in the tree.
 				ToggleGrouped => {
 					expanded = match state.selected {
-						Showing({ view, .. }) if !List.contains(state.expanded, group_of(view.file)) => state.expanded.append(group_of(view.file))
+						Showing({ view, .. }) if !state.expanded.contains(group_of(view.file)) => state.expanded.append(group_of(view.file))
 						_ => state.expanded
 					}
 					{ ..state, grouped: !state.grouped, group: "", expanded }
@@ -368,12 +366,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_inspector.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(message) => logger.log_error!("bad message ${message}")
-				},
-		)
 		.run()
 
 file_named = |name| { name, path: name, size: 1.U64, url: "file:///${name}" }

@@ -20,6 +20,16 @@ set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreadedDLL")
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 set(CMAKE_AUTOMOC ON)
 
+# `roc-qt host` passes CMAKE_PREFIX_PATH. Without it (an editor's own
+# configure), look where the CLI looks: ROC_QT_PREFIX, or tools\qtenv\Library
+# next to the bridge.
+if(NOT CMAKE_PREFIX_PATH AND NOT Qt6_DIR)
+    if(DEFINED ENV{ROC_QT_PREFIX})
+        list(APPEND CMAKE_PREFIX_PATH "$ENV{ROC_QT_PREFIX}")
+    else()
+        list(APPEND CMAKE_PREFIX_PATH "${CMAKE_CURRENT_SOURCE_DIR}/../../tools/qtenv/Library")
+    endif()
+endif()
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Network Qml Quick Sql)
 
 if(WIN32)
@@ -64,6 +74,8 @@ set(HOST_SOURCES
     src/Motion.h
     src/Taskbar.cpp
     src/Taskbar.h
+    src/Translations.cpp
+    src/Translations.h
     src/Sqlite.cpp
     src/Sqlite.h
     src/Drawing.cpp

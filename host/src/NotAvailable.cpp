@@ -19,7 +19,7 @@ public:
     void start(quint64 id, const qtvalue::Nodes &request, const Reply &reply) override
     {
         // "Watch": a list of devices has no place for an error.
-        if (request[0].kind == qtvalue::Str) {
+        if (qtvalue::kind(request[0]) == qtvalue::Str) {
             qWarning("roc-qt: %s", qPrintable(notAvailable("Devices: serial ports and HID devices are")));
             reply([](qtvalue::Builder &answer) {
                 answer.add(qtvalue::List);

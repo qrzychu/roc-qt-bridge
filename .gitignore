@@ -17,3 +17,6 @@ build/
 .vs/
 .vscode/
 *.user
+
+# Translations Qt loads, made by roc-qt from an app's i18n folder
+*.qm

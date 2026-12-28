@@ -1,3 +1,5 @@
+import pf.Text
+
 ## The queue's order, time and file names. Like the original's logic/Player.roc
 ## and logic/Transport.roc.
 Player := [].{
@@ -43,11 +45,11 @@ Player := [].{
 		}
 
 	clock : U64 -> Str
-	clock = |ms| "${(ms // 60000).to_str()}:${pad(ms // 1000 % 60)}"
+	clock = |ms| "${(ms // 60000).to_str()}:${Text.padded(ms // 1000 % 60, 2)}"
 
 	## With tenths of a second, for films.
 	film_clock : U64 -> Str
-	film_clock = |ms| "${pad(ms // 60000)}:${pad(ms // 1000 % 60)}.${(ms // 100 % 10).to_str()}"
+	film_clock = |ms| "${Text.padded(ms // 60000, 2)}:${Text.padded(ms // 1000 % 60, 2)}.${(ms // 100 % 10).to_str()}"
 
 	Bands : { bass : F64, middle : F64, treble : F64 }
 
@@ -108,8 +110,6 @@ Player := [].{
 		$points
 	}
 }
-
-pad = |number| if number < 10 { "0${number.to_str()}" } else { number.to_str() }
 
 expect Player.step({ index: 0, count: 0 }, Previous) == Finish
 expect Player.step({ index: 0, count: 3 }, Previous) == Select(2)

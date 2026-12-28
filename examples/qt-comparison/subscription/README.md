@@ -11,7 +11,7 @@ and the same technique, bindable properties, behind QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 84 lines | 55 |
-| Roc | 56 lines | 54 |
+| Roc | 44 lines | 54 |
 
 Both versions pass `tests/subscription.scm`.
 
@@ -38,7 +38,7 @@ is_valid = |{ country, age, .. }| country != NoCountry and age > 12
   ```roc
   .with_computed(
   	|{ country, duration, .. }| (country, duration),
-  	|_model, (country, duration)| { price_per_month: discount(duration) * base_price(country) },
+  	|(country, duration)| { price_per_month: discount(duration) * base_price(country) },
   )
   ```
 - What C++ adds is around the rules: each property is declared four times (`Q_PROPERTY`, the
@@ -56,3 +56,28 @@ is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
 `package` makes `examples\qt-comparison\subscription\build\package\subscription\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. The Roc version, from the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/qt-comparison/subscription
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/subscription
+    roc cli/roc-qt.roc -- package examples/qt-comparison/subscription
+
+It needs nothing beyond `qt6-main`.
+
+**The C++ version** (`cpp/`) is built with CMake, from a *x64 Native Tools Command Prompt for VS 2022* (or any prompt after
+`vcvars64.bat`), with Qt's `bin` folder on `PATH`. It needs no Roc and no `host.lib`, but the test runner compiles a few files
+of `host/src`. In `examples\qt-comparison`, with the Qt prefix of step 3 (the folder with `lib\cmake\Qt6`; for the layout of
+the main README it is `..\..\..\tools\qtenv\Library`):
+
+    set PATH=<qt prefix>\bin;%PATH%
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<qt prefix>
+    cmake --build build
+    build\subscription-cpp.exe                    the app (opens a window)
+    build\subscription-cpp-test.exe subscription\tests    the same UI tests as for the Roc version, without a window
+
+`CMakeLists.txt` has these commands in its first lines. It builds the C++ of calculator and subscription together.

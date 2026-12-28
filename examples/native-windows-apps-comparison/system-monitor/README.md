@@ -55,3 +55,22 @@ own, and a few lines of QML hand each list to its line.
 
 - Pointing at a chart to read a value, and charts for screen readers
 - Permission: the original makes an app ask for `Grants.telemetry`, here any app can measure
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/system-monitor
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/system-monitor
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/system-monitor
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/system-monitor
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\system-monitor.exe`.
+
+**Qt Graphs.** The QML imports `QtGraphs`, so install the conda package `qt6-graphs=6.8.3` as well (in step 3 of the main
+README it already is). It brings Qt Quick 3D, which Qt Graphs loads. Both are GPL-3.0 or commercial, with no LGPL option, which
+matters for a `package` that you give away: see
+[Licences](../../../README.md#licences-before-you-give-a-package-to-anyone). Without the package the QML check of `build` and `dev`
+fails with a missing module.

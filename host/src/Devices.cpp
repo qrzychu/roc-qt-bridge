@@ -402,8 +402,8 @@ public:
     void tell(const qtvalue::Nodes &input) override
     {
         size_t pos = 1;
-        Command command{roc::strToQString(input[0].text), {}};
-        if (input[0].kind == qtvalue::Tag && input[0].int_field == 1) {
+        Command command{roc::strToQString(qtvalue::text(input[0])), {}};
+        if (qtvalue::kind(input[0]) == qtvalue::Tag && qtvalue::number(input[0]) == 1) {
             const QVariant payload = qtvalue::read(input, pos);
             if (payload.metaType().id() == QMetaType::QVariantList)
                 for (const QVariant &byte : payload.toList())

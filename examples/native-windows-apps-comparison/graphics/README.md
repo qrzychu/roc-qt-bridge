@@ -89,7 +89,7 @@ Limits that follow from it:
   ```roc
   	.with_computed(
   		|{ view, .. }| view,
-  		|_state, view| { shapes: Series.shapes(view), overview: Series.overview(view) },
+  		|view| { shapes: Series.shapes(view), overview: Series.overview(view) },
   	)
   ```
 
@@ -106,7 +106,7 @@ Limits that follow from it:
 | Panning | a message to Roc for every movement | previewed by the host, then told to Roc |
 | Charts, map | made from shapes in this app (`Charts.roc`, `Regions.roc`) | ready in the platform (`Charts`, `GeoMap`) |
 | Interface | QML, seven files | in `src/main.roc` |
-| Roc | 1,230 lines | 2,541 lines |
+| Roc | 1,193 lines | 2,541 lines |
 | QML | 480 lines | none |
 
 A list of shapes is easier to write, and columns are more compact for many marks. The original's
@@ -128,3 +128,19 @@ Nine of the original's twelve specs are copied unchanged and pass, pixels includ
 without its saving and printing. `chart-export` is missing, as it is about file dialogs and
 printing, and so is `demo`, which is a recording. `more.scm` adds pointing, boxes and the table's
 keys. Two-finger zoom is tested as a touchpad gesture, not with two fingers on a screen.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/graphics
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/graphics
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/graphics
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/graphics
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\graphics.exe`.
+
+Nothing more: the charts here are drawn by `Drawing` (C++ in the host, QPainter), not by Qt Graphs. `bench/` is a second app
+with the three painters compared; it opens a window: `roc cli/roc-qt.roc -- run examples/native-windows-apps-comparison/graphics/bench`.

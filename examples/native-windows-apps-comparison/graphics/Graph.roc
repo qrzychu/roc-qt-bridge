@@ -71,7 +71,7 @@ Graph := [].{
 					{ x, y, r: 13 },
 					[
 						Fill(color),
-						Stroke(if hovered == Stage(id) "accent" else "card", 2),
+						Stroke(if hovered == Stage(id) { "accent" } else { "card" }, 2),
 						Mark({ layer: "nodes", id, label: name }),
 					],
 				),
@@ -79,7 +79,7 @@ Graph := [].{
 		names = Graph.stages.map(|{ name, x, y, .. }| Text({ x, y, text: name }, [Fill("title"), Stroke("card", 3), Anchor(Top), Offset(0, 16)]))
 		# A click selects without moving the keyboard's place: show that one too.
 		lines
-			.concat(if focused == selected [] else ring(focused, Stroke("axis", 1.5)))
+			.concat(if focused == selected { [] } else { ring(focused, Stroke("axis", 1.5)) })
 			.concat(ring(selected, Stroke("accent", 3)))
 			.concat(dots)
 			.concat(names)

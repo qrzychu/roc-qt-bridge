@@ -1,0 +1,1 @@
+VIEW-BENCH rows=10000 ns: stays=26395 moves=99478 remove=87915 add=23999 remove+add=103093 60-updates=1653779 60-removes=1218299 filtered-out=14344 filter-changes=13893 (check 66289)

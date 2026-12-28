@@ -12,11 +12,11 @@ Taskbar := [].{
 	show! : Progress => {}
 	show! = |progress| {
 		request = match progress {
-			None => [QtValue.tag("none", 0)]
-			Normal(part) => [QtValue.tag("normal", 1), QtValue.float(part)]
-			Paused(part) => [QtValue.tag("paused", 1), QtValue.float(part)]
-			Failed(part) => [QtValue.tag("error", 1), QtValue.float(part)]
-			Busy => [QtValue.tag("busy", 0)]
+			None => [Tag("none", 0)]
+			Normal(part) => [Tag("normal", 1), QtValue.float(part)]
+			Paused(part) => [Tag("paused", 1), QtValue.float(part)]
+			Failed(part) => [Tag("error", 1), QtValue.float(part)]
+			Busy => [Tag("busy", 0)]
 		}
 		_ = Service.call!("taskbar", request)
 		{}

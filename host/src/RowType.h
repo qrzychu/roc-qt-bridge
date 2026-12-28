@@ -3,10 +3,11 @@
 //
 //   required property todosItemsRow modelData   // modelData.title, .done, ...
 //
-// The type is named after the object and the prop (`Todos.items` ->
-// `todosItemsRow`) and made at runtime from the fields of a row: Roc records
-// aren't known to C++. It lives in the QML module `Roc`, which the app's
-// `qmldir` imports (see QmlTypes.h).
+// The type is named after the Roc type of the rows (`Todo` -> `todo`); records
+// without a name, and names that QML already uses, get the name of the object
+// and the prop instead (`Todos.items` -> `todosItemsRow`). It is made at runtime
+// from the fields of a row: Roc records aren't known to C++. It lives in the
+// QML module `Roc`, which the app's `qmldir` imports (see QmlTypes.h).
 #pragma once
 
 #include <QByteArray>

@@ -1,3 +1,5 @@
+import pf.Text
+
 ## The sample tables, trees and lists, and what can be done with them.
 Data := [].{
 	Control : { key : Str, name : Str, category : Str, status : Str, version : Str }
@@ -55,7 +57,7 @@ Data := [].{
 				"version" => control.version
 				_ => control.name
 			}
-		compare_text(field(a), field(b))
+		Text.compare_exact(field(a), field(b))
 	}
 
 	## `draft` and `problem` are there while a score can't be accepted.
@@ -78,8 +80,8 @@ Data := [].{
 		match column {
 			"score" => a.score.order_relative_to(b.score)
 			"coverage" => a.coverage.order_relative_to(b.coverage)
-			"group" => compare_text(a.group, b.group)
-			_ => compare_text(a.component, b.component)
+			"group" => Text.compare_exact(a.group, b.group)
+			_ => Text.compare_exact(a.component, b.component)
 		}
 
 	edit_score : List(Data.Metric), I64, Str -> List(Data.Metric)
@@ -161,7 +163,7 @@ Data := [].{
 				if depth > limit {
 					{ rows, limit }
 				} else {
-					is_open = List.contains(open, key)
+					is_open = open.contains(key)
 					{
 						rows: rows.append({ key, label, icon, depth, branch, kind, metric, tone, open: is_open }),
 						limit: if branch and !is_open {
@@ -174,7 +176,7 @@ Data := [].{
 		).rows
 
 	toggle : List(Str), Str -> List(Str)
-	toggle = |keys, key| if List.contains(keys, key) {
+	toggle = |keys, key| if keys.contains(key) {
 		keys.drop_if(|k| k == key)
 	} else {
 		keys.append(key)
@@ -202,27 +204,9 @@ Data := [].{
 
 	## One place up (-1) or down (1).
 	step : List(Data.Palette), Str, I64 -> List(Data.Palette)
-	step = |rows, key, by|
-		match rows.find_first_index(|row| row.key == key) {
-			Ok(index) => rows.swap(index, (index.to_i64_wrap() + by).to_u64_wrap()) ?? rows
-			Err(_) => rows
-		}
-}
-
-## In the order of their bytes, so capitals come first.
-compare_text : Str, Str -> [Before, Same, After]
-compare_text = |a, b| {
-	left = a.to_utf8()
-	right = b.to_utf8()
-	var $i = 0
-	while $i < left.len() and $i < right.len() and left.get($i) == right.get($i) {
-		$i = $i + 1
-	}
-	match (left.get($i), right.get($i)) {
-		(Ok(x), Ok(y)) => x.order_relative_to(y)
-		(Err(_), Ok(_)) => Before
-		(Ok(_), Err(_)) => After
-		_ => Same
+	step = |rows, key, by| {
+		index = rows.find_first_index(|row| row.key == key) ?? return rows
+		rows.swap(index, (index.to_i64_wrap() + by).to_u64_wrap()) ?? rows
 	}
 }
 

@@ -12,3 +12,11 @@
     (expect-visible (text "Count: -1"))
     (click (button "Reset"))
     (expect-visible (text "Count: 0"))))
+
+(test "a message that isn't one of the slots is logged and changes nothing"
+  (steps
+    (click (button "Increase"))
+    (send "Counter" "Explode")
+    (expect-log "[Counter] bad message")
+    (expect-log "Explode")
+    (expect-visible (text "Count: 1"))))

@@ -1,0 +1,32 @@
+; Items through a hot reload. For --opt=speed, see tests-reload-speed.
+;   roc cli/roc-qt.roc -- ui-test examples/owning-test examples/owning-test/tests-reload
+
+(test "hot reload: every item a row holds is there again, and goes when its row does"
+  (steps
+    (click (button "Add left"))
+    (click (button "Add left"))
+    (click (button "Cache add"))
+    (click (button "Move to right"))
+    (expect-visible (text "left: 1"))
+    (expect-visible (text "right: 0"))
+    (expect-visible (text "cached: 2"))
+    (expect-visible (text "objects: 3"))
+    (edit-file "main.roc" "version: model.version," "version: model.version + 100,")
+    (expect-visible (text "version: 101"))
+    (expect-visible (text "left: 1"))
+    (expect-visible (text "right: 0"))
+    (expect-visible (text "cached: 2"))
+    (wait 300)
+    (expect-visible (text "objects: 3"))
+    (expect-tokens-now "1000000 1000001 1000002")
+    (expect-tokens-gone-now "")
+    (click (button "Poke and remove left first"))
+    (expect-visible (text "left: "))
+    (expect-visible (text "objects: 2"))
+    (expect-tokens "1000000 1000002")
+    (wait 300)
+    (expect-visible (text "poked: "))
+    (click (button "Remove right first"))
+    (click (button "Cache clear"))
+    (expect-visible (text "objects: 0"))
+    (expect-tokens "")))

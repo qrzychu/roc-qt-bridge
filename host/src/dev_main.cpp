@@ -16,8 +16,8 @@
 // the build.
 //
 // Each build is loaded from its own copy (build/loaded/), so the next build can
-// overwrite the DLL. Old copies are never unloaded: values may still point into
-// them (static strings, closures in queued messages).
+// overwrite the DLL. After a reload nothing uses the old copy any more (Host::reload), and it is
+// unloaded and deleted.
 
 #include <QCommandLineParser>
 #include <QDateTime>
@@ -81,6 +81,8 @@ const RocQtHostApi g_hostApi = {
     roc_qt_service_start,
     roc_qt_service_tell,
     roc_qt_service_stop,
+    roc_qt_host_token,
+    roc_qt_host_token_stat,
 };
 
 struct Options
@@ -99,8 +101,8 @@ public:
     // `roc-qt types`: describe the app to the QML tools and stop.
     bool writeTypes()
     {
-        const RocAppApi *api = load();
-        return api && m_host.writeTypes(*api);
+        m_loaded = load();
+        return m_loaded && m_host.writeTypes(m_loaded->api);
     }
 
     // Check the QML against the types just written; the problems go to stderr.
@@ -123,11 +125,11 @@ public:
 
     bool start()
     {
-        const RocAppApi *api = load();
-        if (!api)
+        m_loaded = load();
+        if (!m_loaded)
             return false;
         m_host.setDevMode(true);
-        if (!m_host.start(*api))
+        if (!m_host.start(m_loaded->api))
             return false;
 
         QGuiApplication::instance()->installEventFilter(this);
@@ -261,7 +263,21 @@ private:
     }
 
     // A copy of the DLL per generation, so the build can overwrite the original.
-    const RocAppApi *load()
+    // Stays loaded until `unload`.
+    struct Loaded
+    {
+        QLibrary library;
+        RocAppApi api;
+
+        void unload()
+        {
+            if (library.unload())
+                QFile::remove(library.fileName());
+            else
+                qWarning("roc-qt dev: cannot unload %s", qPrintable(library.errorString()));
+        }
+    };
+    std::unique_ptr<Loaded> load()
     {
         const QFileInfo built(m_options.dll);
         if (!built.exists()) {
@@ -285,7 +301,9 @@ private:
             qCritical("roc-qt dev: cannot copy %s to %s", qPrintable(built.absoluteFilePath()), qPrintable(copy));
             return nullptr;
         }
-        QLibrary library(copy); // stays loaded without this object
+        auto loaded = std::make_unique<Loaded>();
+        QLibrary &library = loaded->library;
+        library.setFileName(copy);
         if (!library.load()) {
             qCritical("roc-qt dev: %s", qPrintable(library.errorString()));
             return nullptr;
@@ -296,13 +314,11 @@ private:
             qCritical("roc-qt dev: %s has no roc_qt_dev_attach or another dev API version; restart with "
                       "Ctrl+Shift+R to rebuild the dev host",
                       qPrintable(copy));
-            library.unload();
+            loaded->unload();
             return nullptr;
         }
-        // Host keeps a pointer to the table: it must live as long as the DLL,
-        // i.e. forever.
-        m_apis.push_back(std::make_unique<RocAppApi>(api->app));
-        return m_apis.back().get();
+        loaded->api = api->app;
+        return loaded;
     }
 
     void rebuild()
@@ -348,10 +364,12 @@ private:
     {
         QElapsedTimer timer;
         timer.start();
-        const RocAppApi *api = load();
-        if (!api)
+        std::unique_ptr<Loaded> loaded = load();
+        if (!loaded)
             return;
-        const Host::ReloadResult result = m_host.reload(*api);
+        const Host::ReloadResult result = m_host.reload(loaded->api);
+        m_loaded.swap(loaded);
+        loaded->unload(); // the old one
         watchQml();
         qInfo("roc-qt dev: Roc reloaded in %lld ms: %s%s", static_cast<long long>(timer.elapsed()),
               result.newFields ? "state kept, new fields have their initial values"
@@ -364,7 +382,7 @@ private:
 
     Host &m_host;
     Options m_options;
-    std::vector<std::unique_ptr<RocAppApi>> m_apis;
+    std::unique_ptr<Loaded> m_loaded;
     quint64 m_generation = 0;
     QFileSystemWatcher m_qmlWatcher, m_rocWatcher;
     QTimer m_qmlDebounce, m_rocDebounce;

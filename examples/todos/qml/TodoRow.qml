@@ -1,15 +1,22 @@
 import QtQuick
-import QtQuick.Controls
+import QtQuick.Controls.FluentWinUI3
 import QtQuick.Layouts
 
 // One todo in the list. `modelData` is its own Roc object (`qt_todo_item` in
-// main.roc), so this talks to it directly, without an id.
-ColumnLayout {
+// main.roc), so this talks to it directly, without an id. The row is
+// highlighted while the details show this todo (`showing`).
+Rectangle {
     id: row
 
     required property TodoItem modelData
 
+    implicitHeight: line.implicitHeight
+    color: row.modelData.showing ? palette.highlight : "transparent"
+
     RowLayout {
+        id: line
+        anchors.fill: parent
+
         CheckBox {
             checked: row.modelData.done
             text: row.modelData.title
@@ -18,8 +25,8 @@ ColumnLayout {
         }
         Item { Layout.fillWidth: true }
         Button {
-            text: "Details"
-            Accessible.name: "details of " + row.modelData.title
+            text: row.modelData.showing ? "Hide" : "Details"
+            Accessible.name: (row.modelData.showing ? "hide details of " : "details of ") + row.modelData.title
             onClicked: row.modelData.toggleDetails()
         }
         Button {
@@ -27,13 +34,5 @@ ColumnLayout {
             Accessible.name: "remove " + row.modelData.title
             onClicked: row.modelData.delete()
         }
-    }
-    TextArea {
-        Layout.fillWidth: true
-        visible: row.modelData.open
-        placeholderText: "Anything to add?"
-        Accessible.name: "details text"
-        text: row.modelData.details
-        onTextChanged: if (text !== row.modelData.details) row.modelData.details = text
     }
 }

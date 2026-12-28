@@ -10,7 +10,7 @@ subscription = QtObject.address(Subscription)
 
 Model : { country : [NoCountry, Germany, Finland, Norway], duration : [Monthly, Quarterly, Yearly], age : U64 }
 
-# initial : Model
+initial : Model
 initial = { country: NoCountry, duration: Monthly, age: 0.U64 }
 
 months = |duration|
@@ -41,8 +41,16 @@ price_per_month = |model| price(model) / months(model.duration)
 
 is_valid = |{ country, age, .. }| country != NoCountry and age > 12
 
+update = |model, slot|
+	match slot {
+		SetCountry(country) => { ..model, country }
+		SetDuration(duration) => { ..model, duration }
+		SetAge(age) => { ..model, age }
+	}
+
 ## The compiler finds that this reads the country and the duration, so it is not
-## calculated again when the age changes.
+## calculated again when the age changes (on `main`, `with_computed` with the
+## whole model as the key).
 Costs := [Calc].{
 	props : Model -> { price_per_month : Dec }
 	props = |model| { price_per_month: price_per_month(model) }
@@ -58,25 +66,12 @@ qt_subscription = QtObject.create(subscription, "/subscription")
 		},
 	)
 	.with_tracked(Costs.Calc)
-	.with_slots(
-		|{ state, .. }, slot|
-			match slot {
-				SetCountry(country) => Ok(({ ..state, country }, []))
-				SetDuration(duration) => Ok(({ ..state, duration }, []))
-				SetAge(age) => Ok(({ ..state, age }, []))
-			},
-	)
+	.with_update(update)
 
 main = |{}|
 	QApp.new({})
 		.register(qt_subscription.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect price({ country: Germany, duration: Quarterly }) == 216

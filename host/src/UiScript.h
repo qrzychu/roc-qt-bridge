@@ -29,7 +29,7 @@
 //   "15 85", of a progress bar also "indeterminate"), expect-status "text" "text" ... (all are visible).
 //   expect-checked and expect-disabled take true or false, expect-checked also mixed.
 //   (edit-file "main.roc" "old" "new") changes a file of the app, to test hot
-//   reload; the file is put back afterwards.
+//   reload; the file is put back afterwards, and the app built again before the next test.
 //   In lists, trees, tabs and radio groups, a row or choice is known by the `objectName` of its
 //   delegate, else by a property `key`, else by its text, and is selected if `checked` or `highlighted`: select (or select-row) <list> "key",
 //   expect-selection <list> "key" ("" for none), expect-list-rows <list-view> "key" "key" ...
@@ -44,6 +44,10 @@
 //   write-file "path" "text", delete-file "path", expect-file "path" "text".
 // Clipboard (the test's own): set-clipboard-text "text", set-clipboard-image "path",
 //   expect-clipboard 1 "text" (the app copied once, and this is there now).
+// Memory: watch-allocations, and later expect-allocations-below <bytes>: no block Roc asked for
+//   since then was that large (expect-allocations-from <bytes>: one was). With a long list in the state it shows that the handlers changed
+//   the list where it is, and nothing copied or encoded all of it. Only true of an optimised
+//   build: `roc-qt ui-test <app> <tests> --opt=speed`.
 // This computer, as the app sees it: set-animations false (Windows' setting; true at first),
 //   expect-taskbar "normal 40" (the progress on the taskbar button; "normal" is any; or "paused 40", "none").
 // Windows: expect-visible, expect-absent and close-window (window "title"); expect-exit, after the
@@ -51,6 +55,12 @@
 //   press-enter <control>, expect-progress <progress-bar> idle or indeterminate.
 //   advance-time <ms>: moves the clock that time limits and durations of Http and Tcp go by, which
 //   stands still otherwise (Clock.h).
+// The app's objects: send "Counter" "Tag" "payload" ... calls `Counter.send("Tag", "payload", ...)`
+//   as QML would (each argument a string), to send what the QML doesn't, such as a message that
+//   isn't one of the slots. expect-log "text": a warning the app logged since the start (a
+//   `logger.log_error!`, or the platform's `bad message ...`) contains the text.
+//   expect-changed-count "Lamp" 3: how many times an object (or kind) worked out its `Changed` for
+//   subscribers; one nobody listens to, none.
 // The network: there is none; see TestServer.h for what there is instead.
 // Steps for a drawing or anything else, at places in thousandths of its size:
 //   wheel <control> x y dx dy (pixels; down and right are positive, 48 is a notch),
@@ -63,7 +73,8 @@
 //   expect-mark-count <control> "layer" 12, expect-a11y-label <control> "layer" 3 "text".
 // More for rows: activate-row <list> "3" (clicks it and presses Return), expect-row-selected
 //   <list> "3" (the delegate is `highlighted`).
-// Setup: (setup (window-size 420 236))
+// Setup: (setup (window-size 420 236)). (setup (expect-start-error "text")): the app must
+//   fail to start, with a message that has the text (a mistake the platform reports at start).
 //
 // With a file `measurements.json` next to the tests, `Telemetry` gives what is in
 // it: a list of runs, one for each `Telemetry.watch!`, each a list of samples.

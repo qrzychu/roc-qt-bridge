@@ -1,0 +1,7 @@
+Window_Title = Saludos
+Language = Idioma
+Name_Placeholder = Tu nombre
+Add = Añadir uno
+Name_Missing = Escribe tu nombre.
+Greeting = ¡Hola, %1! Clics: %2.
+Big_Number = Un número grande: %1

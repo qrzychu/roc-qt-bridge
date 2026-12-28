@@ -135,34 +135,34 @@ Reads := [All, Fields(List({ name : Str, reads : Reads }))].{
 		rename_field = |_, name| name
 
 		encode_str : Str, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_str = |value, walk| Ok(Reads.put(walk, QtValue.str(value)))
+		encode_str = |value, walk| Ok(Reads.put(walk, Str(value)))
 
 		encode_bool : Bool, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_bool = |value, walk| Ok(Reads.put(walk, QtValue.bool(value)))
+		encode_bool = |value, walk| Ok(Reads.put(walk, Bool(value)))
 
 		encode_u8 : U8, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_u8 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_u8 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_i8 : I8, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_i8 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_i8 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_u16 : U16, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_u16 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_u16 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_i16 : I16, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_i16 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_i16 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_u32 : U32, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_u32 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_u32 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_i32 : I32, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_i32 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64())))
+		encode_i32 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64())))
 
 		encode_u64 : U64, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_u64 = |value, walk| Ok(Reads.put(walk, QtValue.int(value.to_i64_wrap())))
+		encode_u64 = |value, walk| Ok(Reads.put(walk, Int(value.to_i64_wrap())))
 
 		encode_i64 : I64, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_i64 = |value, walk| Ok(Reads.put(walk, QtValue.int(value)))
+		encode_i64 = |value, walk| Ok(Reads.put(walk, Int(value)))
 
 		encode_f32 : F32, Reads.Walk -> Try(Reads.Walk, _never_fails)
 		encode_f32 = |value, walk| Ok(Reads.put(walk, QtValue.float(value.to_f64())))
@@ -171,16 +171,16 @@ Reads := [All, Fields(List({ name : Str, reads : Reads }))].{
 		encode_f64 = |value, walk| Ok(Reads.put(walk, QtValue.float(value)))
 
 		encode_dec : Dec, Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_dec = |value, walk| Ok(Reads.put(walk, QtValue.str(value.to_str())))
+		encode_dec = |value, walk| Ok(Reads.put(walk, Str(value.to_str())))
 
 		encode_null : Reads.Walk -> Try(Reads.Walk, _never_fails)
-		encode_null = |walk| Ok(Reads.put(walk, QtValue.null))
+		encode_null = |walk| Ok(Reads.put(walk, Null))
 
 		encode_list : Reads.Walk, U64, (Reads.Walk, (Reads.Walk, (Reads.Walk -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)
 		encode_list = |walk, _, write_items| {
-			inside = { ..Reads.put(walk, QtValue.list_start), reads: All }
+			inside = { ..Reads.put(walk, ListStart), reads: All }
 			written = write_items(inside, |items, write_value| write_value(items))?
-			Ok({ ..Reads.put(written, QtValue.end), reads: walk.reads })
+			Ok({ ..Reads.put(written, End), reads: walk.reads })
 		}
 
 		encode_tuple : Reads.Walk, U64, (Reads.Walk, (Reads.Walk, (Reads.Walk -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)
@@ -191,19 +191,19 @@ Reads := [All, Fields(List({ name : Str, reads : Reads }))].{
 			match walk.reads {
 				All => {
 					written = write_fields(
-						Reads.put(walk, QtValue.record_start),
-						|fields, name, write_value| write_value(Reads.put(fields, QtValue.field(name))),
+						Reads.put(walk, RecordStart),
+						|fields, name, write_value| write_value(Reads.put(fields, Field(name))),
 					)?
-					Ok(Reads.put(written, QtValue.end))
+					Ok(Reads.put(written, End))
 				}
 				Fields(wanted) => {
-					before = { ..Reads.put(walk, QtValue.record_start), found: 0 }
+					before = { ..Reads.put(walk, RecordStart), found: 0 }
 					written = write_fields(
 						before,
 						|fields, name, write_value|
 							match wanted.find_first(|field| field.name == name) {
 								Ok({ reads, .. }) => {
-									value = write_value({ ..Reads.put(fields, QtValue.field(name)), reads })?
+									value = write_value({ ..Reads.put(fields, Field(name)), reads })?
 									Ok({ ..value, found: fields.found + 1, reads: walk.reads })
 								}
 								Err(_) => Ok(fields)
@@ -211,14 +211,14 @@ Reads := [All, Fields(List({ name : Str, reads : Reads }))].{
 					)?
 					# A type with an encoder of its own can call its fields something
 					# else. Then nothing is ever the same.
-					ended = Reads.put(written, QtValue.end)
+					ended = Reads.put(written, End)
 					Ok({ ..ended, same: ended.same and ended.found == wanted.len(), found: walk.found })
 				}
 			}
 
 		encode_tag : Reads.Walk, Str, U64, (Reads.Walk, (Reads.Walk, (Reads.Walk -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)) -> Try(Reads.Walk, err)
 		encode_tag = |walk, name, count, write_payloads| {
-			inside = { ..Reads.put(walk, QtValue.tag(name, count)), reads: All }
+			inside = { ..Reads.put(walk, Tag(name, count)), reads: All }
 			written = write_payloads(inside, |payloads, write_value| write_value(payloads))?
 			Ok({ ..written, reads: walk.reads })
 		}

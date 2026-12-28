@@ -25,18 +25,12 @@ badge = |count|
 
 qt_counter = QtObject.create(counter, "/counter")
 	.with_public_props(|state| { count: state.count, badge: badge(state.count) })
-	.with_slots(|{ state, .. }, slot| Ok(({ count: update(state.count, slot) }, [])))
+	.with_update(|state, slot| { count: update(state.count, slot) })
 
 main = |{}|
 	QApp.new({})
 		.register(qt_counter.init(QtSingleton({ count: 0.I64 })))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 expect update(1, Increase) == 2

@@ -60,3 +60,19 @@ that the original's test checks, at 0 and at 0.5 seconds, was within its toleran
   before it starts.
 - The meter counts the frames Qt shows, not how long the graphics card needs for one.
 - The window's Mica background.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/shaders
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/shaders
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/shaders
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/shaders
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\shaders.exe`.
+
+**Qt Shader Tools.** Only to change a shader: `qsb.exe` comes with `qt6-main`, and "Rebuilding the shaders" above has the
+command. The compiled `.qsb` files are in the repository, so running and packaging need nothing more.

@@ -19,8 +19,6 @@ ApplicationWindow {
     title: "Clipboard History"
     color: dark ? "#202020" : "#f3f3f3"
 
-    Component.onCompleted: Clips.start()
-
     // Minimized, the window only leaves the icon next to the clock. Where there is no
     // place for icons, it minimizes as usual.
     onVisibilityChanged: if (window.visibility === Window.Minimized && tray.available) hide()

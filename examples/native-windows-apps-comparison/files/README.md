@@ -64,3 +64,17 @@ Copied unchanged: `close-main-window`, `compare-windows`, `drop-files`, `file-qu
 
 `more.scm` is new. The tests answer the file dialogs themselves and work on a copy of `fixtures`. What
 they can't show is the adjusted contrast: it needs the graphics card, and tests draw without it.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/files
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/files
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/files
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/files
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\files.exe`.
+It needs nothing beyond `qt6-main`.

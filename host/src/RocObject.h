@@ -5,15 +5,15 @@
 //     Bool -> bool, integers -> qlonglong, floats -> double, Str -> QString,
 //     List -> RocListModel* (a native list model), anything else -> QVariant
 //     (records as JS objects, tags as strings / `{ Tag: payload }`)
-// - one signal per signal declared with `QtObject.with_signals`
+// - one signal per tag of the object's signal type, from the app's types
 //   (`CounterAtZero` -> `counterAtZero()`, `Saved({...})` -> `saved(payload)`),
 //   plus `rocSignal(name, payload)` for any other tag
 // - `send(message)`, `send(tag, payload)`, `send(tag, p1, p2)`: JS values
 //   walked straight into Roc nodes
 // - a method per slot, if the slot union is known (TypeInfo.h): `toggle(id)`
 //   is `send("Toggle", id)`
-// - a prop `draft` with a slot `SetDraft` of the same type is writable (or one
-//   declared with `QtObject.with_writable`): `obj.draft = x` runs the slot
+// - a prop `draft` with a slot `SetDraft` of the same type is writable (and a
+//   `with_setters_for` field): `obj.draft = x` runs the slot
 //   `SetDraft(x)` synchronously, and the prop becomes whatever
 //   Roc made of it
 //
@@ -62,6 +62,14 @@ public:
     int qt_metacall(QMetaObject::Call call, int id, void **argv) override;
 
     const QString &name() const { return m_name; }
+    // Its id in its group (`slots.create!` picked it), -1 for an object of its own.
+    qint64 id() const { return m_id; }
+    void setId(qint64 id) { m_id = id; }
+    // The QML type of an object prop (`TodoItem`), if it is known; else empty.
+    QByteArray objectKind(const QString &prop) const { return m_propKinds.value(m_propNames.indexOf(prop)); }
+    // The object named `name` (an object's, or its kind's) with `id` came or
+    // went: the props that name it tell QML.
+    static void objectChanged(const QString &name, qint64 id);
     QStringList propNames() const { return m_propNames; }
     // The model of a list prop, else null.
     const RocListModel *model(const QString &prop) const { return m_propModels.value(m_propNames.indexOf(prop)); }
@@ -75,7 +83,8 @@ public:
     const QList<SlotSpec> &slotMethods() const { return m_slotMethods; }
 
     // Apply Roc's changes: `Field(index)` nodes, each followed by the new
-    // value. Emits `<field>Changed()` for each, after storing all.
+    // value, or for a list by a change to its rows (RocListModel::update).
+    // Emits `<field>Changed()` for each, after storing all.
     void applyChanges(const qtvalue::Nodes &changes);
 
     // Take over the props that differ from these (an object of a group).
@@ -90,7 +99,17 @@ public:
     void emitRocSignals(const qtvalue::Nodes &nodes, size_t pos);
 
 private:
-    enum class PropType { Bool, Int, Float, String, Model, Variant };
+    // Object: a `Slots.Address`, or `None`/`Some(address)`, as the QObject it
+    // names (null for `None` and while it isn't there).
+    enum class PropType { Bool, Int, Float, String, Model, Variant, Object };
+    static PropType propTypeOf(const qtvalue::Nodes &props, size_t pos, const QString &prop, const ObjectTypes &types);
+    struct Ref
+    {
+        QString name; // empty for none
+        qint64 id = -1;
+    };
+    static QString keyOf(const Ref &ref) { return ref.name + '#' + QString::number(ref.id); }
+    void refer(int index, const Ref &ref);
     static PropType typeOf(uint8_t kind);
     void store(int index, const qtvalue::Nodes &nodes, size_t &pos);
     void notify(int localSignal, void **args);
@@ -105,6 +124,12 @@ private:
     QList<PropType> m_propTypes;
     QList<QVariant> m_propValues;     // non-model props
     QList<RocListModel *> m_propModels; // model props (children), else null
+    QList<Ref> m_propRefs;              // object props
+    QList<QByteArray> m_propKinds;      // object props: the QML type, if known
+    // Variant props with an object somewhere in them, packed: made again when
+    // read, as the object may be gone. Empty for the others.
+    QList<QByteArray> m_propPacked;
+    qint64 m_id = -1;
     QStringList m_writeSlots;           // slot per prop, empty if read-only
 
     // The prop QML is assigning while Roc handles it, and the value written.

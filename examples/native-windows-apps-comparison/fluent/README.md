@@ -62,15 +62,18 @@ They talk with messages: the command palette (`Gallery`) sends `SetTheme` to `Lo
 them sends `ShowToast` to `Gallery`. Roc checks that the other one has that slot.
 
 What a message does to an object's state is a function without effects, `change_overlays` and
-the like, with tests at the end of `main.roc`. The handler next to it only says what is sent or
-written (`Gallery`'s does both in one place):
+the like, with tests at the end of `main.roc`. The effects next to it only say what is sent or
+written (`Gallery`'s handler does both in one place):
 
 ```roc
-match slot {
-	Copy(text) => Clipboard.write!(text)
-	_ => {}
-}
-Ok((change_pickers(state, slot), []))
+.with_update(change_pickers)
+.with_effects(
+	|_, slot|
+		match slot {
+			Copy(text) => Clipboard.write!(text)
+			_ => {}
+		},
+)
 ```
 
 What doesn't need an object is in plain modules with their own tests: `Theme.roc` (colors),
@@ -90,7 +93,7 @@ that a toast is on screen (`Toast` counts them and then tells Roc).
 
 | | Here | Original |
 | --- | --- | --- |
-| Size | 1,130 lines of Roc in `main.roc`, 930 in modules, 3,200 of QML | 5,200 lines of Roc |
+| Size | 1,020 lines of Roc in `main.roc`, 910 in modules, 3,200 of QML | 5,200 lines of Roc |
 | Interface | 13 QML files for the app, 24 components, 5 for charts | `src/main.roc` |
 | State | nine objects | one store of some 100 cells |
 | Controls | Qt's, plus the components here | a library with all of them, made for Fluent |
@@ -123,3 +126,17 @@ can be changed while the app runs without building anything, and a missing contr
 The tests are the original's where they apply, in fewer files. Left out are its counts of redraws,
 the tray, file dialogs, and the demo. Its steps for data grids and pickers are written with clicks
 and typing here.
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. From the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- dev examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- build examples/native-windows-apps-comparison/fluent
+    roc cli/roc-qt.roc -- package examples/native-windows-apps-comparison/fluent
+
+`ui-test` runs the tests in `tests/` without a window; `build` makes `build\fluent.exe`.
+It needs nothing beyond `qt6-main`.

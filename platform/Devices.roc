@@ -42,18 +42,18 @@ Devices := [].{
 	## Send the object at `address` a message `DevicesFound({ id, answer })` with
 	## all devices, now and each time one is plugged in or out. This only lists
 	## them, and opens none.
-	watch! : Slots.Address([DevicesFound({ id : U64, answer : List(Devices.Device) }), ..others]), U64 => {}
+	watch! : Slots.Address([DevicesFound({ id : U64, answer : List(Devices.Device) }), ..others], _), U64 => {}
 	watch! = |address, id|
-		Service.start!({ service: "devices", object: address.object, path: address.path, tag: "DevicesFound", id, request: [QtValue.str("Watch")] })
+		Service.start!({ service: "devices", object: address.object, path: address.path, tag: "DevicesFound", id, request: [Str("Watch")] })
 
 	## Have `watch!` list them again.
 	refresh! : U64 => {}
-	refresh! = |id| Service.tell!("devices", id, [QtValue.tag("Refresh", 0)])
+	refresh! = |id| Service.tell!("devices", id, [Tag("Refresh", 0)])
 
 	## Open a device, and close what was open with this `id`. The answer is a
 	## message `DeviceAnswer({ id, answer })`: `Opened` or `Failed`. Opening a port can
 	## restart what is connected to it.
-	open! : Slots.Address([DeviceAnswer({ id : U64, answer : Devices.Answer }), ..others]), U64, Devices.Target => {}
+	open! : Slots.Address([DeviceAnswer({ id : U64, answer : Devices.Answer }), ..others], _), U64, Devices.Target => {}
 	open! = |address, id, target|
 		Service.start!({ service: "devices", object: address.object, path: address.path, tag: "DeviceAnswer", id, request: QtValue.encode(target) })
 

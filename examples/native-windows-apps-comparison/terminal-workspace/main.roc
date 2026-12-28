@@ -130,7 +130,7 @@ send! = |model, text|
 	}
 
 ## What the program of a tab did.
-# on_event! : Model, U64, Pty.Event => Model
+on_event! : Model, U64, Pty.Event => Model
 on_event! = |model, id, event|
 	match event {
 		Started => update_tab(model, id, |tab| { ..tab, status: Running })
@@ -232,12 +232,6 @@ main = |{}|
 	QApp.new({})
 		.register(qt_terminal.init(QtSingleton(initial)))
 		.load_qml("qml/Main.qml")
-		.handle_errors(
-			|{ logger, .. }, err|
-				match err {
-					BadMessage(text) => logger.log_error!("bad message ${text}")
-				},
-		)
 		.run()
 
 small = { columns: 10, rows: 2 }

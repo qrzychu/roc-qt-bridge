@@ -16,6 +16,7 @@ import cli.OsStr
 import cli.Path
 import cli.Stderr
 import cli.Stdout
+import I18n
 
 usage =
 	\\Usage: roc-qt <command> [args]
@@ -28,14 +29,18 @@ usage =
 	\\                        starts from Explorer on this computer
 	\\  run <app> [--opt=..]  Build and run
 	\\  dev <app> [--opt=dev] Run with hot reload (Roc and QML)
-	\\  package <app> [--console] [--no-ffmpeg]
+	\\  package <app> [--console] [--no-ffmpeg] [--name=<name>]
 	\\                        Make <app>/build/package/<name>: the app with the part of Qt
 	\\                        it needs, to zip and run on another Windows x64 computer.
 	\\                        --console keeps the console window (to see the log),
 	\\                        --no-ffmpeg leaves out Qt Multimedia's ffmpeg (GPL)
+	\\                        --name=<name> names the exe <name>.exe (default: the app's)
 	\\  types <app>           Describe the Roc objects to QML editors (run and dev do too)
+	\\  translations <app>    Make Tr.roc, qml/Tr.qml and the translations Qt loads from
+	\\                        <app>/i18n/*.txt (build, run, dev and ui-test do too)
 	\\  test <app>            roc test the app
 	\\  ui-test <app> [tests] Run its UI tests (<app>/tests/*.scm) without a window
+	\\  ui-test <app> <tests> --opt=speed   The same with an optimised build
 	\\  host [--clean]        Build the C++ hosts into platform/targets*/x64win
 	\\  glue                  Regenerate host/src/generated/roc_platform_abi.h
 	\\
@@ -76,6 +81,8 @@ describe = |problem|
 		DllsNotFound(names, folders) => "these DLLs are not in Windows (System32) and not in ${Str.join_with(folders, ", ")}:\n  ${Str.join_with(names, "\n  ")}"
 		QmlNotInFolder(main) => "${main}: the QML file of `load_qml` has to be in a folder, like qml/Main.qml, to be packaged"
 		PathsOfThisComputer(files) => "these files of the package name folders of this computer: ${Str.join_with(files, ", ")}"
+		BadPackageName(name) => "--name=${name}: the exe's name can't be empty, have \\ / : * ? \" < > | in it, or end in a dot or a space"
+		SameFileTwice(path) => "two QML modules have a file ${path}: the package can't hold both"
 		PackageCheckFailed(status) => "the package does not pass its check (see PROBLEM above; ${status}). It is left in place to look at."
 		other => Str.inspect(other)
 	}
@@ -109,11 +116,13 @@ run_command! = |args|
 		}
 		["ui-test", app_arg] => {
 			target = resolve_app!(app_arg)?
-			ui_test!(settings!()?, target, "${target.dir}\\tests")
+			ui_test!(settings!()?, target, "${target.dir}\\tests", "dev")
 		}
-		["ui-test", app_arg, tests] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display())
+		["ui-test", app_arg, tests, .. as rest] => ui_test!(settings!()?, resolve_app!(app_arg)?, Path.absolute!(Path.utf8(tests))?.display(), opt_of_or(rest, "dev"))
+		["translations", app_arg] => translate!(settings!()?, resolve_app!(app_arg)?)
 		["test", app_arg] => {
 			target = resolve_app!(app_arg)?
+			translate!(settings!()?, target)?
 			ran = Cmd.new("roc").args(["test", OsStr.from_str(target.main)]).inherit_stdio().run!()?
 			check_exit(ran.status, "roc test")
 		}
@@ -165,12 +174,28 @@ find_root! = |dir| {
 ## for main.roc, else after the file.
 resolve_app! = |arg| {
 	given = Path.absolute!(Path.utf8(arg))?.display()
-	main = if given.ends_with(".roc") given else "${given}\\main.roc"
-	if !exists!(main) return Err(AppNotFound(main))
+	paths = app_paths(given)
+	if !exists!(paths.main) return Err(AppNotFound(paths.main))
+	Ok({ dir: paths.dir, main: paths.main, name: paths.name, exe: "${paths.dir}\\build\\${paths.name}.exe" })
+}
+
+## The app's main file, folder and name from the absolute path given. A folder
+## may end in a separator (tab completion adds one): the name is still the
+## folder's, not "" (which made `build\.exe`).
+app_paths = |given| {
+	path = without_trailing_separators(given.replace_each("/", "\\"))
+	main = if path.ends_with(".roc") path else "${path}\\main.roc"
 	{ before: dir, after: file } = main.split_last("\\") ?? { before: ".", after: main }
 	name = if file == "main.roc" (dir.split_last("\\") ?? { before: "", after: "app" }).after else file.drop_suffix(".roc")
-	Ok({ dir, main, name, exe: "${dir}\\build\\${name}.exe" })
+	{ dir, main, name }
 }
+
+without_trailing_separators = |path| if path.ends_with("\\") without_trailing_separators(path.drop_suffix("\\")) else path
+
+expect app_paths("C:\\a\\system-monitor\\") == { dir: "C:\\a\\system-monitor", main: "C:\\a\\system-monitor\\main.roc", name: "system-monitor" }
+expect app_paths("C:\\a\\todos/") == { dir: "C:\\a\\todos", main: "C:\\a\\todos\\main.roc", name: "todos" }
+expect app_paths("C:\\a\\todos") == { dir: "C:\\a\\todos", main: "C:\\a\\todos\\main.roc", name: "todos" }
+expect app_paths("C:\\a\\b\\counter.roc") == { dir: "C:\\a\\b", main: "C:\\a\\b\\counter.roc", name: "counter" }
 
 ## The environment of a VS 2022 developer prompt: `vcvars64.bat` then `set`.
 ## (VS 18's vcvars doesn't work here, so the lookup is pinned to 17.x.)
@@ -247,7 +272,7 @@ write_qt_conf! = |{ qt, root }, dir| {
 	forward = qt.replace_each("\\", "/")
 	Path.write_utf8!(
 		Path.utf8("${dir}\\qt.conf"),
-		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml, ${our_modules(root).replace_each("\\", "/")}\n",
+		"[Paths]\nPrefix = ${forward}\nPlugins = ${forward}/lib/qt6/plugins\nQmlImports = ${forward}/lib/qt6/qml, ${our_modules(root).replace_each("\\", "/")}\nTranslations = ${forward}/share/qt6/translations\n",
 	)
 }
 
@@ -284,6 +309,7 @@ dev! = |settings, target, opt| {
 ## The dev host (if missing) and the app's DLL; returns the command that built
 ## the DLL.
 build_dev! = |settings, target, opt| {
+	translate!(settings, target)?
 	if !exists!(dev_exe(settings.root)) build_host!(settings, Bool.False)?
 	write_qt_conf!(settings, dev_dir(settings.root))?
 	build_command = dev_build_command(settings, target, opt, declared_platform(target.dir, Path.read_utf8!(Path.utf8(target.main))?))
@@ -302,6 +328,113 @@ types! = |settings, target| {
 	check_exit(status, "writing the QML types")?
 	Stdout.line!("Wrote ${types_file(target)}")?
 	Ok({})
+}
+
+## The app's texts, from `<app>/i18n/<language>.txt` (cli/I18n.roc): writes
+## Tr.roc next to main.roc, Tr.qml in the QML folder (and its line in the
+## qmldir), and the `app_<language>.qm` files Qt loads, in the QML folder's
+## i18n. A file is only written when it changes. Nothing without the folder.
+translate! = |{ qt, .. }, target| {
+	dir = "${target.dir}\\i18n"
+	if !exists!(dir) return Ok({})
+	var $languages = []
+	for name in names_in!(dir)? {
+		if name.ends_with(".txt") {
+			language = name.drop_suffix(".txt")
+			parsed = I18n.parse(name, Path.read_utf8!(Path.utf8("${dir}\\${name}"))?)
+			$languages = $languages.append({ language, entries: parsed.entries, problems: parsed.problems })
+		}
+	}
+	source = match $languages.find_first(|found| found.language == "en") {
+		Ok(found) => found
+		Err(_) => return Err(NotFound("en.txt, the texts in English that the other languages translate,", dir))
+	}
+	others = $languages.keep_if(|found| found.language != "en")
+	problems = $languages
+		.fold([], |all, found| all.concat(found.problems))
+		.concat(I18n.problems(source.entries, others.map(|found| { language: found.language, entries: found.entries })))
+	if !problems.is_empty() {
+		for problem in problems {
+			Stderr.line!("${dir}\\${problem}")?
+		}
+		return Err(Problems)
+	}
+	qml = app_qml_dir!(target)?
+	names = ["en"].concat(others.map(|found| found.language))
+	_ = write_changed!("${target.dir}\\Tr.roc", I18n.roc_module(source.entries, names))?
+	_ = write_changed!("${qml.dir}\\Tr.qml", I18n.qml_singleton(source.entries))?
+	add_singleton!(qml.dir)?
+
+	ts_dir = "${target.dir}\\build\\i18n"
+	qm_dir = "${qml.dir}\\i18n"
+	Path.create_all!(Path.utf8(ts_dir))?
+	Path.create_all!(Path.utf8(qm_dir))?
+	lrelease = "${qt}\\lib\\qt6\\bin\\lrelease.exe"
+	if !exists!(lrelease) return Err(NotFound("lrelease.exe", "${qt}\\lib\\qt6\\bin"))
+	for found in [source].concat(others) {
+		ts = "${ts_dir}\\app_${found.language}.ts"
+		qm = "${qm_dir}\\app_${found.language}.qm"
+		changed = write_changed!(ts, I18n.ts_file(found.language, source.entries, found.entries))?
+		if changed or !exists!(qm) {
+			ran = Cmd.new(OsStr.from_str(lrelease))
+				.args(["-idbased", "-silent", OsStr.from_str(ts), "-qm", OsStr.from_str(qm)])
+				.env("PATH", OsStr.from_str("${qt_bin(qt)};${env_or!("PATH", "")}"))
+				.run!()?
+			if ran.status != Exited(0) return Err(ChildFailed("lrelease ${ts}: ${ran.stdout_utf8_lossy()}${ran.stderr_utf8_lossy()}", Str.inspect(ran.status)))
+		}
+	}
+	# A language whose file went.
+	for name in names_in!(qm_dir)? {
+		if name.starts_with("app_") and name.ends_with(".qm") and !List.contains(names, name.drop_prefix("app_").drop_suffix(".qm")) {
+			Path.delete!(Path.utf8("${qm_dir}\\${name}"))?
+		}
+	}
+	Ok({})
+}
+
+## Qt's catalogs of its own texts (qtbase, qtdeclarative) in each language the
+## app has texts in, that Qt has; none for an app without an i18n folder.
+qt_translations! = |qt, target| {
+	dir = "${target.dir}\\i18n"
+	if !exists!(dir) return Ok([])
+	from = "${qt}\\share\\qt6\\translations"
+	var $files = []
+	for name in names_in!(dir)? {
+		if name.ends_with(".txt") {
+			language = name.drop_suffix(".txt")
+			for catalog in ["qtbase", "qtdeclarative"] {
+				file = "${from}\\${catalog}_${language}.qm"
+				if exists!(file) {
+					$files = $files.append(file)
+				}
+			}
+		}
+	}
+	Ok($files)
+}
+
+## Writes `text` to `path` unless it is there already; says whether it wrote.
+write_changed! = |path, text| {
+	if (Path.read_utf8!(Path.utf8(path)) ?? "") == text return Ok(Bool.False)
+	Path.write_utf8!(Path.utf8(path), text)?
+	Ok(Bool.True)
+}
+
+## Tr.qml is a singleton, so the qmldir of the QML folder names it. Without a
+## qmldir, the one the host would write (host/src/QmlTypes.cpp) with this line.
+add_singleton! = |qml_dir| {
+	qmldir = "${qml_dir}\\qmldir"
+	line = "singleton Tr Tr.qml"
+	content = Path.read_utf8!(Path.utf8(qmldir)) ?? ""
+	if content.contains(line) return Ok({})
+	start = if content.is_empty() {
+		"# The app's Roc objects for the QML tools, and the row types of its lists\n# (see roc-qt types).\ntypeinfo ../build/roc.qmltypes\nimport Roc\n# `Drawing` is an Item.\ndepends QtQuick\n"
+	} else if content.ends_with("\n") {
+		content
+	} else {
+		"${content}\n"
+	}
+	Path.write_utf8!(Path.utf8(qmldir), "${start}# The app's texts (roc-qt translations).\n${line}\n")
 }
 
 ## Check the QML against the app's current Roc types, and the messages objects
@@ -325,8 +458,8 @@ dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--build
 
 ## Run UI tests (host/src/UiScript.h) in the dev host, which then shows no
 ## window. Hot reload works in it, so a test can cover that too.
-ui_test! = |settings, target, tests| {
-	build_command = build_dev!(settings, target, "dev")?
+ui_test! = |settings, target, tests, opt| {
+	build_command = build_dev!(settings, target, opt)?
 	status = launch_dev!(settings, target, dev_args(settings, target, build_command).concat(["--tests", tests]))?
 	check_exit(status, "ui-test")
 }
@@ -341,7 +474,11 @@ dev_loop! = |settings, target, build_command| {
 		}
 	}
 	rebuilt = match build_host!(settings, Bool.False) {
-		Ok({}) => run_build!(build_command)
+		Ok({}) =>
+			match translate!(settings, target) {
+				Ok({}) => run_build!(build_command)
+				Err(problem) => Err(problem)
+			}
 		Err(problem) => Err(problem)
 	}
 	match rebuilt {
@@ -420,7 +557,8 @@ launch_dev! = |{ root, qt }, target, args| {
 }
 
 ## Regenerates the host's view of the platform's types with Roc's C glue
-## spec, then patches what cl.exe can't compile (`__int128` in RocDec).
+## spec, then patches what cl.exe can't compile: `__int128` in RocDec, and a
+## payload member named `bool` (the `Bool` variant of `QtValue.Node`).
 glue! = |{ root, .. }| {
 	parent = parent_dir(root)
 	spec = env_or!("ROC_QT_GLUE_SPEC", "${parent_dir(parent)}\\roc\\src\\glue\\src\\CGlue.roc")
@@ -433,9 +571,11 @@ glue! = |{ root, .. }| {
 	check_exit(ran.status, "roc glue")?
 	header = Path.utf8("${out_dir}\\roc_platform_abi.h")
 	text = Path.read_utf8!(header)?
-	patched = patch_roc_dec(text)
+	dec_patched = patch_roc_dec(text)
+	patched = patch_bool_member(dec_patched)
 	Path.write_utf8!(header, patched)?
-	if patched == text Stdout.line!("glue: RocDec already patched or changed shape; check ${header.display()}")? else Stdout.line!("glue: wrote ${header.display()} (RocDec patched for cl.exe)")?
+	if dec_patched == text Stdout.line!("glue: RocDec already patched or changed shape; check ${header.display()}")? else Stdout.line!("glue: wrote ${header.display()} (RocDec patched for cl.exe)")?
+	if patched != dec_patched Stdout.line!("glue: renamed the payload member `bool` to `bool_field`")?
 	Ok({})
 }
 
@@ -460,6 +600,18 @@ patch_roc_dec = |text|
 
 expect patch_roc_dec("a\n${roc_dec_original}b") == "a\n${roc_dec_patched}b"
 expect patch_roc_dec(patch_roc_dec(roc_dec_original)) == roc_dec_patched
+
+## CGlue names a payload member after its tag, and renames C keywords (`int`
+## becomes `int_field`) but not `bool`, which C++ and C23 have: `bool bool;`
+## doesn't compile. It becomes `bool_field`, as CGlue would name it.
+patch_bool_member = |text|
+	text
+		.replace_each("    bool bool;\n", "    bool bool_field; /* PATCHED by roc-qt glue: `bool` is a keyword */\n")
+		.replace_each("payload.bool ", "payload.bool_field ")
+		.replace_each("payload.bool;", "payload.bool_field;")
+
+expect patch_bool_member("    bool bool;\n    out.payload.bool = payload;\n    return value->payload.bool;\n") == "    bool bool_field; /* PATCHED by roc-qt glue: `bool` is a keyword */\n    out.payload.bool_field = payload;\n    return value->payload.bool_field;\n"
+expect patch_bool_member("    bool many;\n") == "    bool many;\n"
 
 ## A new app next to the platform: main.roc, qml/Main.qml.
 new_app! = |dir| {
@@ -503,7 +655,7 @@ app_template = |platform_file|
 	\\import pf.QtObject
 	\\import pf.QApp
 	\\
-	\\## Where `Counter` gets its messages: `slots.send!(counter, Reset)` from any
+	\\## Where `Counter` gets its messages: `outbox.send!(counter, Reset)` from any
 	\\## other object.
 	\\counter = QtObject.address(Counter)
 	\\
@@ -529,12 +681,6 @@ app_template = |platform_file|
 	\\	QApp.new({})
 	\\		.register(qt_counter.init(QtSingleton(initial)))
 	\\		.load_qml("qml/Main.qml")
-	\\		.handle_errors(
-	\\			|{ object, message, logger, .. }, err|
-	\\				match err {
-	\\					BadMessage(text) => logger.log_error!("%{object} %{message}: bad message %{text}")
-	\\				},
-	\\		)
 	\\		.run()
 	\\
 		.replace_each("PLATFORM", platform_file)
@@ -543,7 +689,7 @@ app_template = |platform_file|
 
 qml_template = |name|
 	\\import QtQuick
-	\\import QtQuick.Controls
+	\\import QtQuick.Controls.FluentWinUI3
 	\\import QtQuick.Layouts
 	\\
 	\\ApplicationWindow {
@@ -801,15 +947,67 @@ styles_to_keep! = |qt, styles, named| {
 	Ok($keep)
 }
 
-## The files of a QML module: not the modules in its subfolders (the scanner
-## lists those it needs), and not what only tools read.
-module_files! = |dir, prefix| {
+## Whether a qmldir says that the module's QML files are in its DLLs: Qt builds
+## its modules (and roc-qt its own) with their `.qml` files and images as
+## resources of the plugin, and `prefer :/...` tells the engine to load them
+## from there. The loose copies are then for tools only.
+prefers_resources = |qmldir| qmldir.split_on("\n").any(|line| line.trim().starts_with("prefer :/"))
+
+expect prefers_resources("module A\nplugin a\nprefer :/qt-project.org/imports/A/\r\nB 6.0 B.qml\n")
+expect !prefers_resources("module A\nB 6.0 B.qml\n")
+
+## What a QML module needs in a package. With its QML in its DLLs only the
+## qmldir and the DLLs: in Qt's modules that is about 45 of 1030 files. Else
+## every file but the modules in its subfolders (the scanner lists those it
+## needs) and what only tools read.
+module_files! = |dir| {
+	qmldir = Path.read_utf8!(Path.utf8("${dir}\\qmldir")) ?? ""
+	if prefers_resources(qmldir) {
+		Ok({ in_resources: Bool.True, files: names_in!(dir)?.keep_if(|name| name == "qmldir" or is_dll(name)) })
+	} else {
+		Ok({ in_resources: Bool.False, files: all_module_files!(dir, "")? })
+	}
+}
+
+## Where a file of a QML module goes in a package. A module whose QML is in
+## its DLLs has its qmldir in qml.rcc, where Qt looks for imports
+## (`qrc:/qt/qml`), and its DLLs in qt\qml-plugins, where the host tells Qt
+## to look for plugins. Another module stays a folder under qt\qml.
+module_place = |qml_module, file|
+	if !qml_module.in_resources {
+		InFolder("qt\\qml\\${qml_module.relative}\\${file}")
+	} else if is_dll(file) {
+		InFolder("qt\\qml-plugins\\${file}")
+	} else {
+		InResources("qt/qml/${qml_module.relative.replace_each("\\", "/")}/${file.replace_each("\\", "/")}")
+	}
+
+expect module_place({ relative: "QtQuick\\Layouts", in_resources: Bool.True }, "qmldir") == InResources("qt/qml/QtQuick/Layouts/qmldir")
+expect module_place({ relative: "QtQuick\\Layouts", in_resources: Bool.True }, "qquicklayoutsplugin.dll") == InFolder("qt\\qml-plugins\\qquicklayoutsplugin.dll")
+expect module_place({ relative: "A", in_resources: Bool.False }, "x\\B.qml") == InFolder("qt\\qml\\A\\x\\B.qml")
+
+placed_path = |qml_module, file|
+	match module_place(qml_module, file) {
+		InFolder(path) => path
+		InResources(name) => name
+	}
+
+## A resource collection file for rcc: each file under its name in the resources.
+qrc_text = |entries| {
+	xml = |text| text.replace_each("&", "&amp;").replace_each("<", "&lt;").replace_each(">", "&gt;").replace_each("\"", "&quot;")
+	lines = entries.map(|{ name, path }| "<file alias=\"${xml(name)}\">${xml(path.replace_each("\\", "/"))}</file>")
+	"<RCC>\n<qresource prefix=\"/\">\n${Str.join_with(lines, "\n")}\n</qresource>\n</RCC>\n"
+}
+
+expect qrc_text([{ name: "qml/A&B.qml", path: "C:\\a\\A&B.qml" }]) == "<RCC>\n<qresource prefix=\"/\">\n<file alias=\"qml/A&amp;B.qml\">C:/a/A&amp;B.qml</file>\n</qresource>\n</RCC>\n"
+
+all_module_files! = |dir, prefix| {
 	var $files = []
 	for name in names_in!(dir)? {
 		path = "${dir}\\${name}"
 		if Path.is_dir!(Path.utf8(path))? {
 			if name != "designer" and !exists!("${path}\\qmldir") {
-				$files = $files.concat(module_files!(path, "${prefix}${name}\\")?)
+				$files = $files.concat(all_module_files!(path, "${prefix}${name}\\")?)
 			}
 		} else if !name.ends_with(".qmltypes") and !name.ends_with(".pdb") and !name.ends_with(".qrc") {
 			$files = $files.append("${prefix}${name}")
@@ -866,7 +1064,8 @@ qml_modules! = |{ qt, root }, qml_dir| {
 	wanted = scanned.keep_if(|qml_module| !unused.any(|style| qml_module.name == style or qml_module.name.starts_with("${style}.")))
 	var $modules = []
 	for qml_module in wanted.keep_if(|qml_module| !qml_module.dir.is_empty()) {
-		$modules = $modules.append({ name: qml_module.name, dir: qml_module.dir, relative: qml_module.relative, files: module_files!(qml_module.dir, "")? })
+		found = module_files!(qml_module.dir)?
+		$modules = $modules.append({ name: qml_module.name, dir: qml_module.dir, relative: qml_module.relative, in_resources: found.in_resources, files: found.files })
 	}
 	Ok({ modules: $modules, not_in_qt: wanted.keep_if(|qml_module| qml_module.dir.is_empty()).map(|qml_module| qml_module.name) })
 }
@@ -949,23 +1148,44 @@ place_dlls! = |settings, target| {
 
 package_flags = ["--console", "--no-ffmpeg"]
 
+## The exe's name in the package: `--name=<name>`, else the app's (its folder,
+## or its file for `<file>.roc`). Not a path, and nothing Windows forbids in a
+## file name.
+package_name = |flags, default|
+	match flags.keep_if(|flag| flag.starts_with("--name=")) {
+		[] => Ok(default)
+		[flag] => {
+			name = flag.drop_prefix("--name=").drop_suffix(".exe")
+			bad = ["\\", "/", ":", "*", "?", "\"", "<", ">", "|"].any(|char| name.contains(char))
+			if name.is_empty() or bad or name.ends_with(".") or name.ends_with(" ") Err(BadPackageName(name)) else Ok(name)
+		}
+		_ => Err(Usage)
+	}
+
+expect package_name(["--console"], "todos") == Ok("todos")
+expect package_name(["--name=Todo List", "--console"], "todos") == Ok("Todo List")
+expect package_name(["--name=todo.exe"], "todos") == Ok("todo")
+expect package_name(["--name="], "todos") == Err(BadPackageName(""))
+expect package_name(["--name=a\\b"], "todos") == Err(BadPackageName("a\\b"))
+
 ## `<app>\build\package\<name>`: the app, its files and the part of Qt it
 ## needs, all as real copies. Then the packaged exe checks itself
 ## (host/src/PackageCheck.h).
 package! = |settings, target, flags| {
-	if flags.any(|flag| !List.contains(package_flags, flag)) return Err(Usage)
+	if flags.any(|flag| !List.contains(package_flags, flag) and !flag.starts_with("--name=")) return Err(Usage)
+	name = package_name(flags, target.name)?
 	options = { no_ffmpeg: List.contains(flags, "--no-ffmpeg"), console: List.contains(flags, "--console") }
 	qt = settings.qt
 	check_qml!(settings, target)?
 	build!(settings, target, "speed")?
 	needs = needs!(settings, target, options)?
 
-	out = "${target.dir}\\build\\package\\${target.name}"
+	out = "${target.dir}\\build\\package\\${name}"
 	if exists!(out) Path.delete_all!(Path.utf8(out))?
 	Path.create_all!(Path.utf8(out))?
 	copy! = |from, to| Path.copy!(Path.utf8(from), Path.utf8(to))
 
-	exe = "${out}\\${target.name}.exe"
+	exe = "${out}\\${name}.exe"
 	copy!(target.exe, exe)?
 	if !options.console {
 		# The linker Roc uses makes console programs. The entry point stays
@@ -976,6 +1196,12 @@ package! = |settings, target, flags| {
 	Path.copy_dir!(Path.utf8(needs.qml.dir), Path.utf8("${out}\\${needs.qml.folder}"))?
 	if exists!("${target.dir}\\schema.sql") copy!("${target.dir}\\schema.sql", "${out}\\schema.sql")?
 	if exists!("${target.dir}\\assets") Path.copy_dir!(Path.utf8("${target.dir}\\assets"), Path.utf8("${out}\\assets"))?
+	# Qt's own texts in the app's languages (host/src/Translations.cpp).
+	qt_texts = qt_translations!(qt, target)?
+	if !qt_texts.is_empty() Path.create_all!(Path.utf8("${out}\\translations"))?
+	for file in qt_texts {
+		copy!(file, "${out}\\translations\\${file_name(file)}")?
+	}
 
 	for dll in needs.dlls {
 		copy!(dll.path, "${out}\\${dll.name}")?
@@ -984,21 +1210,38 @@ package! = |settings, target, flags| {
 		Path.create_all!(Path.utf8("${out}\\qt\\plugins\\${parent_dir(plugin)}"))?
 		copy!("${qt_plugins(qt)}\\${plugin}", "${out}\\qt\\plugins\\${plugin}")?
 	}
+	# The app's QML and the qmldirs go into one file, qml.rcc.
+	app_qml = files_under!(needs.qml.dir, "")?.map(|file| "${needs.qml.dir}\\${file}")
+	var $resources = app_qml.map(|path| { name: "${needs.qml.folder}/${path.drop_prefix("${needs.qml.dir}\\").replace_each("\\", "/")}", path })
+	var $placed = []
 	for qml_module in needs.modules {
 		for file in qml_module.files {
-			to = "${out}\\qt\\qml\\${qml_module.relative}\\${file}"
-			Path.create_all!(Path.utf8(parent_dir(to)))?
-			copy!("${qml_module.dir}\\${file}", to)?
+			from = "${qml_module.dir}\\${file}"
+			match module_place(qml_module, file) {
+				InResources(in_rcc) => {
+					$resources = $resources.append({ name: in_rcc, path: from })
+				}
+				InFolder(to) => {
+					if List.contains($placed, to) return Err(SameFileTwice(to))
+					$placed = $placed.append(to)
+					Path.create_all!(Path.utf8(parent_dir("${out}\\${to}")))?
+					copy!(from, "${out}\\${to}")?
+				}
+			}
 		}
 	}
-	# From the exe's folder, wherever that is.
-	Path.write_utf8!(Path.utf8("${out}\\qt.conf"), "[Paths]\nPrefix = .\nPlugins = qt/plugins\nQmlImports = qt/qml\n")?
+	pack_resources!(qt, $resources, "${target.dir}\\build\\qml.qrc", "${out}\\qml.rcc")?
+	# From the exe's folder, wherever that is. qt\qml only holds modules that
+	# aren't in qml.rcc.
+	qml_imports = if needs.modules.any(|qml_module| !qml_module.in_resources) "QmlImports = qt/qml\n" else ""
+	translations = if qt_texts.is_empty() "" else "Translations = translations\n"
+	Path.write_utf8!(Path.utf8("${out}\\qt.conf"), "[Paths]\nPrefix = .\nPlugins = qt/plugins\n${qml_imports}${translations}")?
 
 	licences = licences!(qt, needs)?
-	Path.write_utf8!(Path.utf8("${out}\\THIRD-PARTY-LICENSES.txt"), licence_text(target.name, licences))?
+	Path.write_utf8!(Path.utf8("${out}\\THIRD-PARTY-LICENSES.txt"), licence_text(name, licences))?
 
 	files = files_under!(out, "")?
-	no_paths_of_this_computer!(settings, target, out, files)?
+	no_paths_of_this_computer!(settings, target, out, files, app_qml)?
 	if !needs.not_in_qt.is_empty() Stdout.line!("QML modules that aren't in Qt's folder (fine if the app or the host provides them): ${Str.join_with(needs.not_in_qt, ", ")}")?
 	check_package!(exe)?
 
@@ -1007,22 +1250,36 @@ package! = |settings, target, flags| {
 		$bytes = $bytes + Path.size_in_bytes!(Path.utf8("${out}\\${file}"))?
 	}
 	Stdout.line!("")?
-	Stdout.line!("Packaged ${target.name}: ${out}")?
-	Stdout.line!("${megabytes($bytes)} MB in ${files.len().to_str()} files. Zip the folder; on another Windows x64 computer, unzip and start ${target.name}.exe.")?
+	Stdout.line!("Packaged ${name}: ${out}")?
+	Stdout.line!("${megabytes($bytes)} MB in ${files.len().to_str()} files. Zip the folder; on another Windows x64 computer, unzip and start ${name}.exe.")?
 	Stdout.line!(licence_summary(licences))?
 	Ok({})
+}
+
+## qml.rcc: rcc from the Qt prefix packs `resources` (each a name in the
+## resources and the file it is), as listed in a .qrc file written to `qrc`.
+pack_resources! = |qt, resources, qrc, rcc_file| {
+	rcc = "${qt}\\lib\\qt6\\rcc.exe"
+	if !exists!(rcc) return Err(NotFound("rcc.exe", "${qt}\\lib\\qt6"))
+	Path.write_utf8!(Path.utf8(qrc), qrc_text(resources))?
+	ran = Cmd.new(OsStr.from_str(rcc)).args(["--binary", "-o", OsStr.from_str(rcc_file), OsStr.from_str(qrc)])
+		.env("PATH", OsStr.from_str("${qt_bin(qt)};${env_or!("PATH", "")}"))
+		.run!()?
+	if ran.status == Exited(0) Ok({}) else Err(ChildFailed("rcc: ${ran.stderr_utf8_lossy()}", Str.inspect(ran.status)))
 }
 
 megabytes = |bytes| ((bytes + 524288) // 1048576).to_str()
 
 ## Text files of the package, and the exe, must not name folders of this computer.
-no_paths_of_this_computer! = |settings, target, out, files| {
+## `files` are the package's, from its folder `out`; `packed` the app's QML in
+## qml.rcc, read from the app (rcc compresses them).
+no_paths_of_this_computer! = |settings, target, out, files, packed| {
 	home = env_or!("USERPROFILE", settings.root)
 	places = [home, settings.root, settings.qt, target.dir].join_map(|place| [place, place.replace_each("\\", "/"), place.replace_each("\\", "\\\\")])
-	ours = files.keep_if(|file| !file.starts_with("qt\\") and !(is_dll(file)))
+	ours = files.keep_if(|file| !file.starts_with("qt\\") and !is_dll(file) and file != "qml.rcc").map(|file| "${out}\\${file}").concat(packed)
 	var $found = []
 	for file in ours {
-		text = Str.from_utf8_lossy(Path.read_bytes!(Path.utf8("${out}\\${file}"))?)
+		text = Str.from_utf8_lossy(Path.read_bytes!(Path.utf8(file))?)
 		if places.any(|place| text.contains(place)) {
 			$found = $found.append(file)
 		}
@@ -1103,14 +1360,15 @@ licences! = |qt, needs| {
 	}
 	shipped = needs.dlls.map(|dll| dll.name)
 		.concat(needs.plugins.map(|plugin| "qt\\plugins\\${plugin}"))
-		.concat(needs.modules.join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| "qt\\qml\\${qml_module.relative}\\${file}")))
+		.concat(needs.modules.join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| placed_path(qml_module, file))))
+	ours = needs.modules.keep_if(|qml_module| qml_module.name.starts_with("RocQt.")).join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| placed_path(qml_module, file)))
 	Ok(
 		shipped.map(
 			|path| {
 				key = lower(file_name(path))
 				match $known.find_first(|entry| entry.file == key) {
 					Ok(entry) => { file: path, from: entry.from, licence: entry.licence }
-					Err(_) => if path.starts_with("qt\\qml\\RocQt\\") { file: path, from: "roc-qt", licence: "roc-qt's own, like the host in the exe" } else if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
+					Err(_) => if List.contains(ours, path) { file: path, from: "roc-qt", licence: "roc-qt's own, like the host in the exe" } else if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
 				}
 			},
 		),

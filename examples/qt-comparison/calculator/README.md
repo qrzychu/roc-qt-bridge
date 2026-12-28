@@ -12,9 +12,14 @@ behind the same QML.
 | | Logic | QML |
 | --- | --- | --- |
 | C++ | 188 lines (header 53) | 56 |
-| Roc | 123 lines | 55 |
+| Roc | 111 lines | 55 |
 
 The two QML files differ in one `import`. Both versions pass `tests/calculator.scm`.
+
+## The same shape
+
+The two read side by side: C++'s `calculate`, `total`, `sumOperator`, `productOperator` and
+`showResult` are Roc's `calculate`, `total`, `sum_operator`, `product_operator` and `show`.
 
 ## What waits for the next number
 
@@ -27,15 +32,15 @@ std::optional<Pending> m_sum;
 std::optional<Pending> m_product;
 ```
 
-Roc says a little more: only `+` and `-` can wait as a sum, and only `×` and `÷` as a product.
+Roc:
 
 ```roc
-sum : [NoSum, Plus(Dec), Minus(Dec)]
-product : [NoProduct, Times(Dec), Divide(Dec)]
+sum : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
+product : [Nothing, Plus(Dec), Minus(Dec), Times(Dec), Divide(Dec)]
 ```
 
-In C++, `m_sum` can hold a `Times` without a complaint. `std::variant` could rule that out, for
-more code.
+The type isn't written in the code: Roc works it out from the tags the code uses. In both, the sum
+could hold a `Times` without a complaint; the code just never puts one there.
 
 ## Changing the state
 
@@ -44,11 +49,13 @@ clears the product, and `showResult` clears everything on an error before the sl
 In Roc a slot gets the old state and returns the new one:
 
 ```roc
-sum_operator = |model, wait|
-	match total(model) {
-		Ok(left) => { ..show(model, left), sum: wait(left), product: NoProduct }
-		Err(_) => failed(model)
+sum_operator = |model, wait| {
+	result = total(model)
+	match result {
+		Ok(left) => { ..show(model, result), sum: wait(left), product: Nothing }
+		Err(_) => show(model, result)
 	}
+}
 ```
 
 ## To be fair
@@ -68,3 +75,28 @@ sum_operator = |model, wait|
 
 `package` makes `examples\qt-comparison\calculator\build\package\calculator\`, a folder that runs on a Windows computer
 without Qt; see [the main README](../../../README.md#giving-an-app-to-someone-package).
+
+## Building from scratch
+
+Set up Roc, the Visual Studio 2022 Build Tools and Qt 6.8.3 as in [the main README](../../../README.md#building-from-scratch)
+(steps 1 to 3; step 4, the Roc source, is for `glue` only), and run `roc cli/roc-qt.roc -- host` once. The Roc version, from the
+`roc-qt-bridge` folder:
+
+    roc cli/roc-qt.roc -- ui-test examples/qt-comparison/calculator
+    roc cli/roc-qt.roc -- dev examples/qt-comparison/calculator
+    roc cli/roc-qt.roc -- package examples/qt-comparison/calculator
+
+It needs nothing beyond `qt6-main`.
+
+**The C++ version** (`cpp/`) is built with CMake, from a *x64 Native Tools Command Prompt for VS 2022* (or any prompt after
+`vcvars64.bat`), with Qt's `bin` folder on `PATH`. It needs no Roc and no `host.lib`, but the test runner compiles a few files
+of `host/src`. In `examples\qt-comparison`, with the Qt prefix of step 3 (the folder with `lib\cmake\Qt6`; for the layout of
+the main README it is `..\..\..\tools\qtenv\Library`):
+
+    set PATH=<qt prefix>\bin;%PATH%
+    cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH=<qt prefix>
+    cmake --build build
+    build\calculator-cpp.exe                    the app (opens a window)
+    build\calculator-cpp-test.exe calculator\tests    the same UI tests as for the Roc version, without a window
+
+`CMakeLists.txt` has these commands in its first lines. It builds the C++ of calculator and subscription together.

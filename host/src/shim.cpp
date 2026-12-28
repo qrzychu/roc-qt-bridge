@@ -45,12 +45,14 @@ void roc_qt_service_start(RocStr service, RocStr object, RocList path, RocStr ta
 }
 void roc_qt_service_tell(RocStr service, uint64_t id, RocList input) { g_api->service_tell(service, id, input); }
 void roc_qt_service_stop(RocStr service, uint64_t id) { g_api->service_stop(service, id); }
+RocList roc_qt_host_token(uint64_t kind, uint64_t id) { return g_api->host_token(kind, id); }
+uint64_t roc_qt_host_token_stat(uint64_t which) { return g_api->host_token_stat(which); }
 
 ROC_QT_EXPORT const RocQtAppApi *roc_qt_dev_attach(const RocQtHostApi *host)
 {
     static const RocQtAppApi api = {
         ROC_QT_DEV_API_VERSION,
-        {roc_qt_init, roc_qt_describe, roc_qt_invoke, roc_qt_snapshot, roc_qt_restore},
+        {roc_qt_init, roc_qt_describe, roc_qt_invoke, roc_qt_start, roc_qt_snapshot, roc_qt_restore, roc_qt_drop},
     };
     if (!host || host->version != ROC_QT_DEV_API_VERSION)
         return nullptr;

@@ -2,6 +2,8 @@
 
 #include <QtCore/private/qmetaobjectbuilder_p.h>
 
+#include <QMultiHash>
+#include <QPointer>
 #include <QSet>
 
 #include <cstdlib>
@@ -38,11 +40,11 @@ struct FieldSpan
 QList<FieldSpan> fieldsOf(const qtvalue::Nodes &nodes)
 {
     QList<FieldSpan> fields;
-    if (nodes.count == 0 || nodes[0].kind != qtvalue::Record)
+    if (nodes.count == 0 || qtvalue::kind(nodes[0]) != qtvalue::Record)
         return fields;
     size_t pos = 1;
-    while (pos < nodes.count && nodes[pos].kind == qtvalue::Field) {
-        fields.append({roc::strToQString(nodes[pos].text), pos + 1});
+    while (pos < nodes.count && qtvalue::isField(nodes[pos])) {
+        fields.append({roc::strToQString(qtvalue::text(nodes[pos])), pos + 1});
         pos = qtvalue::skip(nodes, pos + 1);
     }
     return fields;
@@ -68,7 +70,67 @@ RowSpec rowSpecOf(const QString &object, const qtvalue::Nodes &props, const Fiel
     return row;
 }
 
+// The objects whose props name an object, by `RocObject::keyOf`.
+QMultiHash<QString, RocObject *> &referrers()
+{
+    static QMultiHash<QString, RocObject *> all;
+    return all;
+}
+
+// `Some(object)` (any one-payload tag holding an object), the value at `pos`:
+// where the object is, else `pos`.
+size_t someObject(const qtvalue::Nodes &props, size_t pos)
+{
+    const QtNode &node = props[pos];
+    if (qtvalue::kind(node) == qtvalue::Tag && qtvalue::number(node) == 1 && pos + 1 < props.count && qtvalue::kind(props[pos + 1]) == qtvalue::Object)
+        return pos + 1;
+    return pos;
+}
+
 } // namespace
+
+RocObject::PropType RocObject::propTypeOf(const qtvalue::Nodes &props, size_t pos, const QString &prop,
+                                          const ObjectTypes &types)
+{
+    const PropType type = typeOf(qtvalue::kind(props[pos]));
+    if (type == PropType::Variant && qtvalue::kind(props[pos]) == qtvalue::Tag
+        && (types.objectProps.contains(prop) || qtvalue::kind(props[someObject(props, pos)]) == qtvalue::Object))
+        return PropType::Object;
+    return type;
+}
+
+void RocObject::refer(int index, const Ref &ref)
+{
+    const Ref old = m_propRefs[index];
+    if (old.name == ref.name && old.id == ref.id)
+        return;
+    m_propRefs[index] = ref;
+    const auto refersTo = [this](const QString &key) {
+        for (const Ref &each : std::as_const(m_propRefs))
+            if (!each.name.isEmpty() && keyOf(each) == key)
+                return true;
+        return false;
+    };
+    if (!old.name.isEmpty() && !refersTo(keyOf(old)))
+        referrers().remove(keyOf(old), this);
+    if (!ref.name.isEmpty() && !referrers().contains(keyOf(ref), this))
+        referrers().insert(keyOf(ref), this);
+}
+
+void RocObject::objectChanged(const QString &name, qint64 id)
+{
+    const QString key = keyOf({name, id});
+    QList<QPointer<RocObject>> objects;
+    for (RocObject *object : referrers().values(key))
+        objects.append(object);
+    for (const QPointer<RocObject> &object : objects)
+        for (qsizetype i = 0; object && i < object->m_propRefs.size(); ++i)
+            if (object->m_propTypes[i] == PropType::Object && !object->m_propRefs[i].name.isEmpty()
+                && keyOf(object->m_propRefs[i]) == key) {
+                void *args[] = {nullptr};
+                object->notify(static_cast<int>(i), args);
+            }
+}
 
 RocObject::PropType RocObject::typeOf(uint8_t kind)
 {
@@ -76,13 +138,18 @@ RocObject::PropType RocObject::typeOf(uint8_t kind)
     case qtvalue::Bool:
         return PropType::Bool;
     case qtvalue::Int:
+    case qtvalue::Token:
         return PropType::Int;
     case qtvalue::Float:
+    case qtvalue::Dec:
         return PropType::Float;
     case qtvalue::Str:
         return PropType::String;
     case qtvalue::List:
+    case qtvalue::WholeList:
         return PropType::Model;
+    case qtvalue::Object:
+        return PropType::Object;
     default:
         return PropType::Variant;
     }
@@ -102,7 +169,7 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     builder.setSuperClass(&QObject::staticMetaObject);
 
     const QList<FieldSpan> fields = fieldsOf(props);
-    if (props.count > 0 && props[0].kind != qtvalue::Record)
+    if (props.count > 0 && qtvalue::kind(props[0]) != qtvalue::Record)
         qWarning("roc-qt: %s: props aren't a record", qPrintable(name));
 
     // Signals first: QMetaObject::activate takes the local signal index, which
@@ -112,9 +179,28 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     for (const FieldSpan &field : fields) {
         notifiers.append(builder.addSignal(field.name.toUtf8() + "Changed()").index());
         m_propNames.append(field.name);
-        m_propTypes.append(typeOf(props[field.value].kind));
+        // A `QtList` marks the list it is sent as when it is not a prop itself
+        // (platform/QtList.roc): then all its rows come at every change.
+        for (size_t at = field.value, end = qtvalue::skip(props, field.value); at < end; ++at)
+            if (qtvalue::kind(props[at]) == qtvalue::WholeList) {
+                qWarning("roc-qt: %s.%s: a QtList inside another value, or made in with_computed, sends all its "
+                         "rows on every change; make it a prop of its own in with_public_props",
+                         qPrintable(name), qPrintable(field.name));
+                break;
+            }
+        m_propTypes.append(propTypeOf(props, field.value, field.name, types));
         m_propValues.append(QVariant());
         m_propModels.append(nullptr);
+        m_propRefs.append(Ref());
+        m_propPacked.append(QByteArray());
+        {
+            // The kind from the types, else from the object it names now.
+            QByteArray kind = types.objectProps.value(field.name);
+            const QtNode &named = props[someObject(props, field.value)];
+            if (kind.isEmpty() && m_propTypes.last() == PropType::Object && qtvalue::kind(named) == qtvalue::Object)
+                kind = roc::strToBytes(qtvalue::text(named));
+            m_propKinds.append(m_propTypes.last() == PropType::Object ? kind : QByteArray());
+        }
         m_writeSlots.append(QString());
     }
     for (const WriteSpec &spec : writeSpecs) {
@@ -204,6 +290,10 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
             type = "QVariant";
             metaType = QMetaType::fromType<QVariant>();
             break;
+        case PropType::Object:
+            type = "QObject*";
+            metaType = QMetaType::fromType<QObject *>();
+            break;
         }
         QMetaPropertyBuilder property = builder.addProperty(m_propNames[i].toUtf8(), type, metaType, notifiers[i]);
         property.setReadable(true);
@@ -224,7 +314,12 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
     }
 }
 
-RocObject::~RocObject() = default;
+RocObject::~RocObject()
+{
+    for (const Ref &ref : std::as_const(m_propRefs))
+        if (!ref.name.isEmpty())
+            referrers().remove(keyOf(ref), this);
+}
 
 void *RocObject::qt_metacast(const char *className)
 {
@@ -246,7 +341,7 @@ bool RocObject::sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &exa
             return false;
     }
     for (qsizetype i = 0; i < fields.size(); ++i) {
-        if (fields[i].name != m_propNames[i] || typeOf(props[fields[i].value].kind) != m_propTypes[i])
+        if (fields[i].name != m_propNames[i] || propTypeOf(props, fields[i].value, fields[i].name, types) != m_propTypes[i])
             return false;
         // A list's row type is fixed once learned: changed row fields need a
         // new model, and the QML using the type must load again.
@@ -266,10 +361,25 @@ bool RocObject::sameShape(const qtvalue::Nodes &props, const qtvalue::Nodes &exa
 
 void RocObject::store(int index, const qtvalue::Nodes &nodes, size_t &pos)
 {
-    if (RocListModel *model = m_propModels[index])
+    if (RocListModel *model = m_propModels[index]) {
         model->update(nodes, pos);
-    else
+    } else if (m_propTypes[index] == PropType::Object) {
+        const QtNode &named = nodes[someObject(nodes, pos)];
+        pos = qtvalue::skip(nodes, pos);
+        const Ref ref = qtvalue::kind(named) == qtvalue::Object ? Ref{roc::strToQString(qtvalue::text(named)), qtvalue::number(named)} : Ref();
+        refer(index, ref);
+        m_propValues[index] = ref.name.isEmpty() ? QVariant() : QVariant(keyOf(ref));
+    } else {
+        const size_t at = pos;
+        qtvalue::clearSawObject();
         m_propValues[index] = qtvalue::read(nodes, pos);
+        m_propPacked[index].clear();
+        if (qtvalue::sawObject()) {
+            qtvalue::Packer packer(m_propPacked[index]);
+            size_t from = at;
+            packer.value(nodes, from, false);
+        }
+    }
 }
 
 void RocObject::notify(int localSignal, void **args)
@@ -283,8 +393,8 @@ void RocObject::applyChanges(const qtvalue::Nodes &changes)
     size_t pos = 0;
     while (pos < changes.count) {
         const QtNode &field = changes[pos++];
-        const int index = static_cast<int>(field.int_field);
-        if (field.kind != qtvalue::Field || index < 0 || index >= m_propNames.size()) {
+        const int index = static_cast<int>(qtvalue::number(field));
+        if (qtvalue::kind(field) != qtvalue::PropAt || index < 0 || index >= m_propNames.size()) {
             qWarning("roc-qt: %s: malformed prop change", qPrintable(m_name));
             return;
         }
@@ -387,6 +497,9 @@ void RocObject::write(int index, void *value)
     case PropType::Variant:
         written = *reinterpret_cast<QVariant *>(value);
         break;
+    case PropType::Object:
+        written = QVariant::fromValue(*reinterpret_cast<QObject **>(value));
+        break;
     case PropType::Model:
         return;
     }
@@ -460,8 +573,14 @@ int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
                 *reinterpret_cast<QObject **>(argv[0]) = m_propModels.at(id);
                 break;
             case PropType::Variant:
-                *reinterpret_cast<QVariant *>(argv[0]) = value;
+                *reinterpret_cast<QVariant *>(argv[0]) =
+                    m_propPacked.at(id).isEmpty() ? value : qtvalue::unpack(m_propPacked.at(id));
                 break;
+            case PropType::Object: {
+                const Ref &ref = m_propRefs.at(id);
+                *reinterpret_cast<QObject **>(argv[0]) = ref.name.isEmpty() ? nullptr : qtvalue::resolveObject(ref.name, ref.id);
+                break;
+            }
             }
         }
         id -= propCount;

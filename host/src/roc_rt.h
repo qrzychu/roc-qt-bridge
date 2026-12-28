@@ -16,13 +16,77 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <memory>
+#include <vector>
 
 #include <QByteArray>
 #include <QString>
 
 #include "generated/roc_platform_abi.h"
 
+// EXPERIMENT (tokens-research): not in the generated header.
+extern "C" RocList roc_qt_host_token(uint64_t kind, uint64_t id);
+extern "C" uint64_t roc_qt_host_token_stat(uint64_t which);
+
 namespace roc {
+
+// EXPERIMENT (tokens-research, ideas/tokens.md): blocks the host gives to Roc
+// inside a `Token` and hears the freeing of. Several blocks can stand for one
+// (kind, id): the host makes a new one where it copied nodes out of Roc's memory
+// and makes Roc nodes of them again (a hot reload, a message to one of a group),
+// and holds a `Pin` in between. When the last block and the last pin of an id
+// are gone, the id is "gone", which is found out after the call that freed it
+// (queued), not inside Roc's free.
+namespace tokens {
+// A new block for the id: a `List(U8)` of one element with one reference, in
+// the host's slab (runtime.cpp), so `roc_dealloc` knows it by its address.
+RocList mint(uint64_t kind, uint64_t id);
+// What the host holds of a token while it has no block of it: the id counts as
+// held until the last copy of the pin is gone. Made and dropped on any thread.
+struct Pin
+{
+    uint64_t kind, id;
+    Pin(uint64_t kind, uint64_t id);
+    ~Pin();
+    Pin(const Pin &) = delete;
+};
+// A pin for the id whose block `block` is; null for any other list.
+std::shared_ptr<const Pin> pinOf(const RocList &block);
+// For the measurements: nanoseconds for `times` of the test `roc_dealloc` makes
+// of a block that is no token's (whether it is in the slab), and for `times`
+// tokens made and freed.
+uint64_t measureMisses(uint64_t times);
+uint64_t measureTokens(uint64_t times);
+// Whether `roc_realloc` of a block moves it out of the slab, keeps its bytes and
+// counts as its free (it says so loudly as well).
+bool checkRealloc();
+// Whether blocks made and freed on other threads, some freed on another than made
+// them, leave the counts and the free list right and are all gone after a flush.
+bool checkThreads();
+// EXPERIMENT (owning-research): ids the host picks for objects made with a
+// handle start here, so they are told apart from ids the app picked.
+constexpr uint64_t FirstObjectId = 1000000;
+uint64_t freshId();
+// The kind of the tokens that stand for the objects of the group `name`: the same
+// number `Slots.kind_of` makes of the name in Roc.
+uint64_t kindOfGroup(const QByteArray &name);
+// Whether the id has a block or a pin.
+bool isLive(uint64_t kind, uint64_t id);
+size_t blocks();
+size_t minted();
+// Ids with a block, in order; ids that are gone, in the order they went.
+std::vector<uint64_t> liveIds();
+std::vector<uint64_t> goneIds();
+// Looks now at the ids whose blocks were freed since the last time.
+void flush();
+// Called for each id that is gone (kind, id), on the GUI thread.
+void onGone(void (*handler)(uint64_t kind, uint64_t id));
+} // namespace tokens
+
+// The largest block Roc asked for since the last call with `reset`, in bytes.
+// A UI test checks with it that a handler changed a long list where it is: a
+// copy of the list would be a block of the list's size (UiScript.h).
+size_t largestAllocation(bool reset);
 
 inline bool strIsSmall(const RocStr &s) { return static_cast<intptr_t>(s.length) < 0; }
 
@@ -123,6 +187,17 @@ void listDecref(const RocList &l, Release release)
         release(elements[i]);
     const size_t align = alignof(T) > sizeof(size_t) ? alignof(T) : sizeof(size_t);
     roc_dealloc(alloc - headerBytes(alignof(T), true), align);
+}
+
+// Release a list whose elements are not refcounted (List(U8), List(U32)).
+template <typename T>
+void listDecrefPlain(const RocList &l)
+{
+    uint8_t *alloc = listAllocation(l);
+    if (!alloc || !decrefIsLast(alloc))
+        return;
+    const size_t align = alignof(T) > sizeof(size_t) ? alignof(T) : sizeof(size_t);
+    roc_dealloc(alloc - headerBytes(alignof(T), false), align);
 }
 
 template <typename T>

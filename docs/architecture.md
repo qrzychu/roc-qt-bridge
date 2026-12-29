@@ -98,10 +98,9 @@ and `values`, once, kept until the row changes. A view asks for the rows it
 shows, so when all 10,000 rows of a list change, about 20 become Qt values.
 The bytes point nowhere, so they need nothing at a hot reload.
 
-Roc compares the rows after encoding them (`with_public_props`,
-`with_computed`), which takes time for every row of the list, or before, with
-`==` on the rows of the state (`with_rows`), and then encodes only the rows
-that changed. See [performance.md](performance.md).
+Of a plain list, Roc compares the rows after encoding them (`with_public_props`,
+`with_computed`), which takes time for every row of the list. A `QtList` (below)
+and a view of a `QtCache` say what changed themselves. See [performance.md](performance.md).
 
 ### A `QtList` in the props
 
@@ -130,7 +129,7 @@ What this is for:
 
 - **Nothing in a call grows with the list.** No row is encoded or compared unless it changed.
 - **The platform doesn't hold the list while the handler runs.** A part of the props that
-  keeps the old list to compare with (`with_rows`, `with_computed`) is a second holder, and
+  keeps the old list to compare with (`with_computed`) is a second holder, and
   Roc then copies the list at the first change. With only a version kept, the handler has the
   one reference, and `List.set` writes into the list where it is.
 - **An error needs no undo.** If a handler fails and the object keeps its old state, that

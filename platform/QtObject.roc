@@ -224,49 +224,6 @@ QtObject(state, props, msg, signal, err, left) := {
 				},
 		}
 
-		## A list whose rows are compared as they are in the state, before anything
-		## is encoded: only the rows that changed are.
-		rows : (state -> List(row)), (List(row) -> props), state -> Part(state)
-			where [row.is_eq : row, row -> Bool, props.QtValue.Encodable([])]
-		rows = |list_of, wrap, state| Part.rows_of(list_of, wrap, list_of(state), QtValue.layout(QtValue.encode(wrap([]))).len())
-
-		rows_of : (state -> List(row)), (List(row) -> props), List(row), U64 -> Part(state)
-			where [row.is_eq : row, row -> Bool, props.QtValue.Encodable([])]
-		rows_of = |list_of, wrap, list, count| {
-			nodes: |_| QtValue.encode(wrap(list)),
-			count,
-			next: |state, first| {
-				later = list_of(state)
-				splices = QtValue.splices(list.len(), later.len(), |i, j, len| list.sublist({ start: i, len }) == later.sublist({ start: j, len }))
-				{ part: Part.rows_of(list_of, wrap, later, count), changes: Part.row_changes(wrap, later, first, splices) }
-			},
-		}
-
-		## The splices with their rows. If `wrap` makes anything but one list with a
-		## row for each row it gets, all it makes of the whole list is sent.
-		row_changes : (List(row) -> props), List(row), U64, List(QtValue.Splice) -> List(QtValue.Node)
-			where [props.QtValue.Encodable([])]
-		row_changes = |wrap, later, first, splices| {
-			done = splices.fold_until(
-				Ok([]),
-				|so_far, splice| {
-					nodes = QtValue.encode(wrap(later.sublist({ start: splice.from, len: splice.count })))
-					match (so_far, QtValue.layout(nodes)) {
-						(Ok(changes), [only]) if only.rows.len() == splice.count + 1 =>
-							Continue(Ok(changes.concat(QtValue.splice_start(first, splice)).append_sublist(nodes, { start: only.start, len: only.len })))
-						_ => Break(Err(NotRows))
-					}
-				},
-			)
-			match done {
-				Ok(changes) => changes
-				Err(NotRows) => {
-					nodes = QtValue.encode(wrap(later))
-					QtValue.all_fields(first, nodes, QtValue.layout(nodes))
-				}
-			}
-		}
-
 		## A view of a `QtCache`: see `QtObject.with_view`. The part keeps what
 		## the view remembers (the order of its rows, as their slots in the cache,
 		## and the version of the cache that is for), not the cache. Only `next`
@@ -765,41 +722,6 @@ QtObject(state, props, msg, signal, err, left) := {
 			types: builder.types,
 			handles_allowed: builder.handles_allowed,
 		}
-	}
-
-	## A list prop of which only the rows that changed are encoded and sent:
-	##
-	##     .with_rows(|model| model.contacts, |contacts| { items: contacts })
-	##
-	## The first function picks the list from the state. Its rows are compared with
-	## `==` as they are, which takes a few ns for a row, so a change to one of 10,000
-	## rows costs little. The second function names the prop and may make each row
-	## what QML sees, row by row:
-	##
-	##     |todos| { items: todos.map(|todo| { title: todo.title, done: todo.done }) }
-	##
-	## It gets only the rows that changed, so it must not sort, filter or count
-	## them, and has to return this one list. Use it after `with_public_props`.
-	with_rows : QtObject(state, props, msg, signal, err, left), (state -> List(row)), (List(row) -> more) -> QtObject(state, (props, more), msg, signal, err, left)
-		where [props.QtValue.Encodable([]), row.is_eq : row, row -> Bool, more.QtValue.Encodable([])]
-	with_rows = |builder, list_of, wrap| {
-		object: builder.object,
-		uri: builder.uri,
-		public: |state| ((builder.public)(state), wrap(list_of(state))),
-		parts: builder.parts.append(|state| Part.rows(list_of, wrap, state)),
-		labels: builder.labels.append("with_rows"),
-		problems: builder.problems,
-		kinds: builder.kinds,
-		setters: builder.setters,
-		run!: builder.run!,
-		effects!: builder.effects!,
-		has_effects: builder.has_effects,
-		encode_signals: builder.encode_signals,
-		listening: builder.listening,
-		on_error!: builder.on_error!,
-		on_bad_message!: builder.on_bad_message!,
-		types: builder.types,
-		handles_allowed: builder.handles_allowed,
 	}
 
 	## A table that QML shows filtered and sorted, from a `QtCache` in the state,
@@ -1557,42 +1479,6 @@ expect test_changes({ ..test_start, items: [1, 3] }) == [PropAt(2)].concat(QtVal
 expect {
 	later = QtObject.Part.advance(test_parts(test_start), { ..test_start, items: [4] })
 	QtValue.render(QtObject.Part.merge(later.parts, test_start)) == "{\"draft\":\"\",\"count\":1,\"total\":\"4 kg\"}" and QtObject.Part.advance(later.parts, { ..test_start, items: [4] }).changes.is_empty()
-}
-
-# `with_rows`: only the rows that changed, as the rows QML sees.
-test_todos_of : { todos : List({ id : U64, title : Str }) } -> List({ id : U64, title : Str })
-test_todos_of = |model| model.todos
-
-test_shown : List({ id : U64, title : Str }) -> { items : List({ title : Str }) }
-test_shown = |todos| { items: todos.map(|todo| { title: todo.title }) }
-
-test_rows_part = |todos| QtObject.Part.rows(test_todos_of, test_shown, { todos: todos })
-
-test_todos = [{ id: 1.U64, title: "a" }, { id: 2, title: "b" }, { id: 3, title: "c" }]
-
-expect QtValue.render((test_rows_part(test_todos).nodes)({ todos: [] })) == "{\"items\":[{\"title\":\"a\"},{\"title\":\"b\"},{\"title\":\"c\"}]}"
-
-expect ((test_rows_part(test_todos).next)({ todos: test_todos }, 0)).changes.is_empty()
-
-expect {
-	next = (test_rows_part(test_todos).next)({ todos: [{ id: 1, title: "A" }, { id: 2, title: "b" }, { id: 3, title: "C" }] }, 5)
-	next.changes
-	== QtValue.splice_start(5, { at: 0, remove: 1, from: 0, count: 1 })
-		.concat(QtValue.encode([{ title: "A" }]))
-		.concat(QtValue.splice_start(5, { at: 2, remove: 1, from: 2, count: 1 }))
-		.concat(QtValue.encode([{ title: "C" }]))
-	and QtValue.render((next.part.nodes)({ todos: [] })) == "{\"items\":[{\"title\":\"A\"},{\"title\":\"b\"},{\"title\":\"C\"}]}"
-}
-
-# A function that doesn't keep to rows still shows the right thing: all of it goes.
-expect {
-	titles_of : { todos : List(Str) } -> List(Str)
-	titles_of = |model| model.todos
-	counted : List(Str) -> { count : U64, items : List(Str) }
-	counted = |todos| { items: todos, count: todos.len() }
-	part = QtObject.Part.rows(titles_of, counted, { todos: ["a", "b"] })
-	(part.next)({ todos: ["a", "b", "c"] }, 0).changes
-	== [PropAt(0), Int(3), PropAt(1)].concat(QtValue.encode(["a", "b", "c"]))
 }
 
 # A `QtList` in the props: the part keeps its version, not its rows, and the

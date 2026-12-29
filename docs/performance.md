@@ -10,8 +10,7 @@ computer, so small differences mean nothing.
 - **A call takes a few µs longer** than in C++, 17 against 14 µs for a digit in the calculator.
 - **Long lists cost more, unless the list is a `QtList`.** Only the rows that changed go to QML, but to find them
   Roc looks at every row of a plain list, where C++ touches one. A `QtList` writes down its own changes: changing
-  one of 10,000 contacts takes 0.02 ms with it, 1.7 ms with `with_rows` and 5 ms without, against 0.006 ms in
-  C++. See [Lists](#lists).
+  one of 10,000 contacts takes 0.02 ms with it and 5 ms without, against 0.006 ms in C++. See [Lists](#lists).
 - **A table that is searched, sorted and paged** (`QtCache` and a view): a change to one of 100,000 rows takes
   8 to 21 µs, also when the row moves in the order, against 2 µs in C++ when it stays and 223 µs when it moves.
   Adding and removing take 68 and 84 µs against 335 and 920. A new search text or sort column goes over all
@@ -73,7 +72,7 @@ Measured on 19 December 2026 with the contact list, which uses a `QtList`, built
 not packaged), against Qt's C++ with the same QML and the same script in it, both without a window. The time of one
 call in µs, medians of three runs.
 
-| | `QtList` | `with_rows` | Plain list prop | C++ |
+| | `QtList` | `with_rows` (since removed) | Plain list prop | C++ |
 | --- | --- | --- | --- | --- |
 | **1,000 contacts** | | | | |
 | change one where it is | 16 | 92 | 602 | 5.8 |
@@ -96,7 +95,8 @@ call in µs, medians of three runs.
   `List.insert` and `drop_at` for the changes. These two columns are from another run of the same day, with a
   counter of Roc's allocations in the host and more other work on the computer; in that run the `QtList` column
   was 22 to 44 at 1,000 contacts and 27 at 10,000. With `with_rows` the list is copied once or twice a call, with a
-  plain prop every row is encoded as well.
+  plain prop every row is encoded as well. `with_rows`, which compared the rows of the state with `==`, was removed on 29
+  December 2026: a `QtList` is faster in every row of the table, and no app used it.
 - **C++**: Qt's own model, with two functions added that find a contact's place by halving, as the Roc app does,
   and move a renamed contact with `beginMoveRows`. Qt's own `append` searches from the front and its `set` leaves a
   renamed contact where it is. "Change one where it is" is Qt's own `set`, which doesn't search; Roc's does.
@@ -176,7 +176,7 @@ What is left of the difference:
 Measured on 17 December 2026 with the contact list, built with `roc-qt build` (optimised, not packaged). The time of
 one call in µs, medians of three runs. Other work ran on the computer: single runs differed by up to a third.
 
-| | Before | Roc | Roc, `with_rows` | C++ |
+| | Before | Roc | Roc, `with_rows` (since removed) | C++ |
 | --- | --- | --- | --- | --- |
 | **1,000 contacts** | | | | |
 | change one where it is | 1,035 | 441 | 128 | 4.5 |
@@ -197,8 +197,8 @@ one call in µs, medians of three runs. Other work ran on the computer: single r
 - **Before**: Roc encoded the whole list, compared it and sent it whole, and the host hashed every row. For a group it
   sent the props of every object.
 - **Roc**: the app as it is. Roc still encodes every row, then compares the rows and sends the ones that changed.
-- **`with_rows`**: Roc compares the rows of the state with `==` and encodes only the rows that changed. About 25 ns
-  for a row. The app's own code is then what takes longest: sorting a contact in is half of the 128 µs, because Roc
+- **`with_rows`** (removed since, see [`QtList`](#lists)): Roc compared the rows of the state with `==` and encoded
+  only the rows that changed. About 25 ns for a row. The app's own code was then what took longest: sorting a contact in was half of the 128 µs, because Roc
   has no order for text and the app compares bytes it has to copy first.
 - **C++**: Qt's own model. Its `set` leaves a renamed contact where it is; for "rename one" it got a `setSorted` that
   moves the row. The C++ of the todos was written for this, with the same QML.

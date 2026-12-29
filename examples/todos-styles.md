@@ -36,7 +36,7 @@ What it costs:
   every row and compares it with what QML has, to send only the rows that changed (`with_computed`
   skips this when only the draft changes). That is nothing for a few hundred todos; for a thousand
   rows a change took 290 to 440 µs in the contact list ([performance.md](../docs/performance.md#with-a-plain-list)),
-  and `with_rows` or a `QtList` makes it cheaper.
+  and a `QtList` makes it cheaper.
 - Which row the details show is a prop of every row (`showing`), so showing another todo changes two
   rows' props, found by comparing all of them.
 - QML can't talk to a row: it calls `Todos` with the row's id (`Todos.setDone(id, checked)`), and

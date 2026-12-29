@@ -184,18 +184,18 @@ main = |{}|
 		.load_qml("qml/Main.qml")
 		.run()
 
-copied = |content| { content, html: Bool.False, own: Bool.False, source: "notepad.exe" }
+test_copied = |content| { content, html: Bool.False, own: Bool.False, source: "notepad.exe" }
 
 # What this app copied itself doesn't come back, and a pause is a pause.
-expect capture(initial, { ..copied(Text("a")), own: Bool.True }) == initial
-expect capture({ ..initial, paused: Bool.True }, copied(Text("a"))) == { ..initial, paused: Bool.True }
+expect capture(initial, { ..test_copied(Text("a")), own: Bool.True }) == initial
+expect capture({ ..initial, paused: Bool.True }, test_copied(Text("a"))) == { ..initial, paused: Bool.True }
 
-expect capture(initial, copied(Text("a"))).status == "Captured text from notepad.exe"
-expect capture(initial, { ..copied(Text("a")), html: Bool.True }).history.entries.map(|entry| entry.format) == ["HTML"]
-expect capture(initial, copied(Private)).history.entries.is_empty()
+expect capture(initial, test_copied(Text("a"))).status == "Captured text from notepad.exe"
+expect capture(initial, { ..test_copied(Text("a")), html: Bool.True }).history.entries.map(|entry| entry.format) == ["HTML"]
+expect capture(initial, test_copied(Private)).history.entries.is_empty()
 
 # The right side shows the newest, until another is chosen or the search hides them all.
-two_copies = capture(capture(initial, copied(Text("a"))), copied(Text("b")))
+two_copies = capture(capture(initial, test_copied(Text("a"))), test_copied(Text("b")))
 
 expect details(two_copies).text == "b"
 expect details({ ..two_copies, selected: "clip-1" }).text == "a"

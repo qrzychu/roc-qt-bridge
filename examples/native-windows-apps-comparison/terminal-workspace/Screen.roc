@@ -142,9 +142,9 @@ Screen := [].{
 				cells = line.sublist({ start: $start, len: index + 1 - $start })
 				ink = (cells.first() ?? blank(plain_ink)).ink
 				text_of = utf8(cells)
-				colors = shown(ink)
-				if colors.bg != "" or !text_of.trim().is_empty() {
-					$runs = $runs.append({ x: $start, width: cells.len(), text: text_of, fg: colors.fg, bg: colors.bg, bold: ink.bold })
+				painted = shown(ink)
+				if painted.bg != "" or !text_of.trim().is_empty() {
+					$runs = $runs.append({ x: $start, width: cells.len(), text: text_of, fg: painted.fg, bg: painted.bg, bold: ink.bold })
 				}
 				$start = index + 1
 			}
@@ -601,31 +601,31 @@ utf8 = |cells| {
 small = Screen.new({ columns: 6, rows: 3 })
 
 ## What is on the screen after this output.
-after : Str -> Str
-after = |text| Screen.copy(Screen.feed(small, text))
+test_after : Str -> Str
+test_after = |text| Screen.copy(Screen.feed(small, text))
 
 # A long line wraps when the next character comes, and then everything scrolls.
-expect after("abcdef") == "abcdef"
-expect after("abcdefg") == "abcdef\ng"
-expect after("1\r\n2\r\n3\r\n4") == "2\n3\n4"
+expect test_after("abcdef") == "abcdef"
+expect test_after("abcdefg") == "abcdef\ng"
+expect test_after("1\r\n2\r\n3\r\n4") == "2\n3\n4"
 expect Screen.feed(small, "1\r\n2\r\n3\r\n4").above.map(Screen.text) == ["1"]
 
 # Moving and erasing.
-expect after("abcde\u(1B)[1;3H\u(1B)[Kx") == "abx"
-expect after("abcde\u(1B)[2D\u(1B)[1K!") == "   !e"
-expect after("abcde\r\u(1B)[2X") == "  cde"
-expect after("abc\u(8)\u(8)X") == "aXc"
-expect after("1\r\n2\r\n3\u(1B)[2;1H\u(1B)[J") == "1"
-expect after("abcde\u(1B)[3G\u(1B)[2P") == "abe"
-expect after("abcde\u(1B)[3G\u(1B)[@") == "ab cde"
+expect test_after("abcde\u(1B)[1;3H\u(1B)[Kx") == "abx"
+expect test_after("abcde\u(1B)[2D\u(1B)[1K!") == "   !e"
+expect test_after("abcde\r\u(1B)[2X") == "  cde"
+expect test_after("abc\u(8)\u(8)X") == "aXc"
+expect test_after("1\r\n2\r\n3\u(1B)[2;1H\u(1B)[J") == "1"
+expect test_after("abcde\u(1B)[3G\u(1B)[2P") == "abe"
+expect test_after("abcde\u(1B)[3G\u(1B)[@") == "ab cde"
 
 # Lines can be inserted, and a part of the screen can scroll by itself.
-expect after("1\r\n2\r\n3\u(1B)[2;1H\u(1B)[L") == "1\n\n2"
-expect after("1\r\n2\r\n3\u(1B)[1;1H\u(1B)[M") == "2\n3"
-expect after("1\r\n2\r\n3\u(1B)[1;2r\u(1B)[2;1H\nx") == "2\nx\n3"
+expect test_after("1\r\n2\r\n3\u(1B)[2;1H\u(1B)[L") == "1\n\n2"
+expect test_after("1\r\n2\r\n3\u(1B)[1;1H\u(1B)[M") == "2\n3"
+expect test_after("1\r\n2\r\n3\u(1B)[1;2r\u(1B)[2;1H\nx") == "2\nx\n3"
 
 # The second screen goes away again.
-expect after("first\u(1B)[?1049h\u(1B)[Hsecond\u(1B)[?1049l!") == "first!"
+expect test_after("first\u(1B)[?1049h\u(1B)[Hsecond\u(1B)[?1049l!") == "first!"
 
 # Output can be cut anywhere, also in an escape sequence.
 expect {
@@ -643,7 +643,7 @@ expect {
 }
 
 # Unknown and broken sequences leave nothing behind.
-expect after("a\u(1B)[?9001h\u(1B)[>4;2m\u(1B)(B\u(1B)[999;999Hb") == "a\n\n     b"
+expect test_after("a\u(1B)[?9001h\u(1B)[>4;2m\u(1B)(B\u(1B)[999;999Hb") == "a\n\n     b"
 
 # The colours of a line.
 expect {

@@ -109,42 +109,42 @@ first_line = |text| {
 	Str.join_with(words, " ")
 }
 
-text = |content, source| { content: Text(content), source, format: "Text" }
+test_text = |content, source| { content: Text(content), source, format: "Text" }
 
 keys = |entries| entries.map(|entry| entry.key)
 
 # The same text again: moves up, stays pinned.
 expect {
 	history = History.empty(10)
-		|> History.record(text("alpha", "notepad.exe"))
+		|> History.record(test_text("alpha", "notepad.exe"))
 		|> History.toggle_pin("clip-1")
-		|> History.record(text("beta", "code.exe"))
-		|> History.record(text("alpha", "wt.exe"))
+		|> History.record(test_text("beta", "code.exe"))
+		|> History.record(test_text("alpha", "wt.exe"))
 	history.entries.map(|entry| (entry.key, entry.pinned, entry.number, entry.source)) == [("clip-1", Bool.True, 3, "wt.exe"), ("clip-2", Bool.False, 2, "code.exe")]
 }
 
 # Over the limit: the oldest that isn't pinned goes.
 expect {
 	history = History.empty(2)
-		|> History.record(text("one", ""))
+		|> History.record(test_text("one", ""))
 		|> History.toggle_pin("clip-1")
-		|> History.record(text("two", ""))
-		|> History.record(text("three", ""))
+		|> History.record(test_text("two", ""))
+		|> History.record(test_text("three", ""))
 	keys(history.entries) == ["clip-3", "clip-1"]
 }
 
 # No room left besides the pinned ones.
 expect {
-	history = History.empty(1) |> History.record(text("one", "")) |> History.toggle_pin("clip-1")
-	keys((history |> History.record(text("two", ""))).entries) == ["clip-1"]
+	history = History.empty(1) |> History.record(test_text("one", "")) |> History.toggle_pin("clip-1")
+	keys((history |> History.record(test_text("two", ""))).entries) == ["clip-1"]
 }
 
 expect {
 	history = History.empty(10)
-		|> History.record(text("Release checklist", "notepad.exe"))
+		|> History.record(test_text("Release checklist", "notepad.exe"))
 		|> History.toggle_pin("clip-1")
 		|> History.record({ content: Image("data:"), source: "ScreenClippingHost.exe", format: "Image" })
-		|> History.record(text("Second note", "code.exe"))
+		|> History.record(test_text("Second note", "code.exe"))
 	keys(history |> History.visible("", ImagesOnly)) == ["clip-2"]
 		and keys(history |> History.visible("", TextOnly)) == ["clip-1", "clip-3"]
 		and keys(history |> History.visible(" NOTEPAD", All)) == ["clip-1"]

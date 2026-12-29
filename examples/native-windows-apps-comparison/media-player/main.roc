@@ -383,15 +383,15 @@ main = |{}|
 		.load_qml("qml/Main.qml")
 		.run()
 
-after = |model, slots| slots.fold(model, |now, slot| update(now, slot).0)
+test_after = |model, slots| slots.fold(model, |now, slot| update(now, slot).0)
 
-file = |name| { name, path: "C:/${name}", size: 12.U64, url: "file:///C:/${name}" }
+test_file = |name| { name, path: "C:/${name}", size: 12.U64, url: "file:///C:/${name}" }
 
 # Stopped at first, on the first of five. The queue plays to its end, and stops there.
 expect initial.action == Stop and props(initial).place == "1  /  5"
 expect {
-	last = initial |> after([Toggle, Loaded(8000), Ended, Ended, Ended, Ended])
-	done = last |> after([Loaded(10_000), Moved(10_000), Ended])
+	last = initial |> test_after([Toggle, Loaded(8000), Ended, Ended, Ended, Ended])
+	done = last |> test_after([Loaded(10_000), Moved(10_000), Ended])
 	current(last).title == "Signal" and last.action == Play and last.position == 0 and done.index == 4 and done.action == Pause
 }
 
@@ -400,13 +400,13 @@ expect queue(collection, 4).map(|row| (row.title, row.film, row.selected)).take_
 
 # Next goes round; volume and mute stay.
 expect {
-	model = initial |> after([SetVolume(30), ToggleMute, Next, Next, Next, Next, Next])
+	model = initial |> test_after([SetVolume(30), ToggleMute, Next, Next, Next, Next, Next])
 	model.index == 0 and model.volume == 30 and model.muted
 }
 
 # Seeking tells the player, and leaves a stopped player paused there.
 expect {
-	(model, signals) = initial |> after([Loaded(8000)]) |> update(Seek(500))
+	(model, signals) = initial |> test_after([Loaded(8000)]) |> update(Seek(500))
 	model.action == Pause and model.position == 4000 and signals == [SeekTo(4000)]
 }
 
@@ -415,9 +415,9 @@ expect update(initial, Seek(500)) == (initial, [])
 
 # A frame of a 60 Hz film is 17 ms. Stepping pauses, and stays inside the film.
 expect {
-	clip = initial |> after([Choose(4), Loaded(10_000), Measured({ width: 1280, height: 720, fps: 60 }), Moved(5000)])
+	clip = initial |> test_after([Choose(4), Loaded(10_000), Measured({ width: 1280, height: 720, fps: 60 }), Moved(5000)])
 	(on, signals) = clip |> update(StepFrame(1))
-	start = clip |> after([Moved(5), StepFrame(-1)])
+	start = clip |> test_after([Moved(5), StepFrame(-1)])
 	on.action == Pause and signals == [SeekTo(5017)] and start.position == 0
 }
 
@@ -425,56 +425,56 @@ expect {
 found = |files| FilesFound({ id: open_files, answer: { files, refused: [] } })
 
 expect {
-	model = initial |> after([found([file("a song.mp3"), file("notes.txt"), file("clip.mkv")])])
+	model = initial |> test_after([found([test_file("a song.mp3"), test_file("notes.txt"), test_file("clip.mkv")])])
 	model.songs.len() == 7 and current(model).title == "a song.mp3" and model.action == Play and props(model).view_label == "Cover"
 }
-expect (initial |> after([found([file("notes.txt")])])).problem == "No supported audio or video files selected."
+expect (initial |> test_after([found([test_file("notes.txt")])])).problem == "No supported audio or video files selected."
 
 # A folder is added without interrupting what plays, or replaces the queue.
-listed = |id, names, more| FolderListed({ id, answer: Listing({ files: names.map(file), folders: [], more, name: "Music" }) })
+listed = |id, names, more| FolderListed({ id, answer: Listing({ files: names.map(test_file), folders: [], more, name: "Music" }) })
 
 expect {
-	playing = initial |> after([Toggle, Loaded(8000), Moved(3000)])
-	added = playing |> after([listed(add_folder, ["a.mp3", "b.txt"], Bool.False)])
-	replaced = playing |> after([listed(replace_folder, ["a.mp3", "b.wav"], Bool.True)])
+	playing = initial |> test_after([Toggle, Loaded(8000), Moved(3000)])
+	added = playing |> test_after([listed(add_folder, ["a.mp3", "b.txt"], Bool.False)])
+	replaced = playing |> test_after([listed(replace_folder, ["a.mp3", "b.wav"], Bool.True)])
 	added.songs.len() == 6 and added.position == 3000 and added.action == Play and replaced.songs.len() == 2 and replaced.action == Stop and replaced.problem.starts_with("Only the first 256")
 }
-expect (initial |> after([listed(replace_folder, ["b.txt"], Bool.False)])).songs == collection
+expect (initial |> test_after([listed(replace_folder, ["b.txt"], Bool.False)])).songs == collection
 
 # The sync test is in the queue once, at the end, and starts again when asked again.
 expect {
-	once = initial |> after([SetRate(200), SyncTest, Loaded(10_000), Moved(4000)])
-	(twice, signals) = once |> after([found([file("a.mp3")]), Choose(5), Loaded(10_000)]) |> update(SyncTest)
+	once = initial |> test_after([SetRate(200), SyncTest, Loaded(10_000), Moved(4000)])
+	(twice, signals) = once |> test_after([found([test_file("a.mp3")]), Choose(5), Loaded(10_000)]) |> update(SyncTest)
 	once.songs.len() == 6 and once.rate == 100 and twice.songs.len() == 7 and twice.index == 6 and signals == [SeekTo(0)]
 }
 
 # Removing the last item selects the one before; one item always stays.
 expect {
-	model = initial |> after([Choose(4), RemoveCurrent])
-	one = model |> after([RemoveCurrent, RemoveCurrent, RemoveCurrent, RemoveCurrent])
-	model.index == 3 and model.action == Stop and one.songs.len() == 1 and (one |> after([Restore])).songs == collection
+	model = initial |> test_after([Choose(4), RemoveCurrent])
+	one = model |> test_after([RemoveCurrent, RemoveCurrent, RemoveCurrent, RemoveCurrent])
+	model.index == 3 and model.action == Stop and one.songs.len() == 1 and (one |> test_after([Restore])).songs == collection
 }
 
 # Choosing the current item plays it, without starting again.
 expect {
-	model = initial |> after([Loaded(8000), Moved(0), Toggle, Moved(3000), Toggle, Choose(0)])
+	model = initial |> test_after([Loaded(8000), Moved(0), Toggle, Moved(3000), Toggle, Choose(0)])
 	model.action == Play and model.position == 3000
 }
 
 # A position that arrives after Stop doesn't count.
-expect (initial |> after([Toggle, Moved(2000), Halt, Moved(2050)])).position == 0
+expect (initial |> test_after([Toggle, Moved(2000), Halt, Moved(2050)])).position == 0
 
 # The trails follow what is heard, and stand still when animations are off.
 expect {
-	model = initial |> after([Toggle, Loaded(8000), Heard({ samples: "q".repeat(1024), rate: 44100 }), Frame(1000)])
-	still = model |> after([MotionChanged({ id: 1, answer: Bool.True })])
+	model = initial |> test_after([Toggle, Loaded(8000), Heard({ samples: "q".repeat(1024), rate: 44100 }), Frame(1000)])
+	still = model |> test_after([MotionChanged({ id: 1, answer: Bool.True })])
 	model.bands.bass > 0.5 and model.time == 1 and props(model).animating and !props(still).animating and !props(still).listening
 }
 
 # The tone needs its panel, pauses the music, and stops with the panel.
 expect {
-	open = initial |> after([Toggle, Show(Tone), StartTone, SetFrequency(9999)])
-	closed = open |> after([Show(Closed), StartTone])
+	open = initial |> test_after([Toggle, Show(Tone), StartTone, SetFrequency(9999)])
+	closed = open |> test_after([Show(Closed), StartTone])
 	open.action == Pause and open.tone == { on: Bool.True, frequency: 1760, wave: Sine } and !closed.tone.on
 }
 
@@ -482,14 +482,14 @@ expect {
 expect {
 	phones = { id: "p", name: "Headphones" }
 	speakers = { id: "s", name: "Speakers" }
-	playing = initial |> after([FoundOutputs([speakers, phones]), SetOutput("p"), Toggle])
-	same = playing |> after([FoundOutputs([phones])])
-	gone = playing |> after([FoundOutputs([speakers])])
+	playing = initial |> test_after([FoundOutputs([speakers, phones]), SetOutput("p"), Toggle])
+	same = playing |> test_after([FoundOutputs([phones])])
+	gone = playing |> test_after([FoundOutputs([speakers])])
 	same.action == Play and same.output == "p" and gone.action == Pause and gone.output == "" and !gone.problem.is_empty()
 }
 
 # The taskbar shows progress only while something plays.
 expect {
-	playing = initial |> after([Toggle, Loaded(8000), Moved(2000)])
-	taskbar(playing) == Normal(0.25) and taskbar(playing |> after([Toggle])) == None
+	playing = initial |> test_after([Toggle, Loaded(8000), Moved(2000)])
+	taskbar(playing) == Normal(0.25) and taskbar(playing |> test_after([Toggle])) == None
 }

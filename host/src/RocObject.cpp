@@ -4,6 +4,7 @@
 
 #include <QMultiHash>
 #include <QPointer>
+#include <QQmlInfo>
 #include <QSet>
 
 #include <cstdlib>
@@ -158,9 +159,9 @@ RocObject::PropType RocObject::typeOf(uint8_t kind)
 RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtvalue::Nodes &example,
                      const QList<SignalSpec> &signalSpecs,
                      const QList<WriteSpec> &writeSpecs, const ObjectTypes &types, SendFn send, QObject *parent,
-                     const RocObject *like)
-    : QObject(parent), m_name(name), m_send(std::move(send)), m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs),
-      m_types(types)
+                     const RocObject *like, bool keyed)
+    : QObject(parent), m_name(name), m_send(std::move(send)), m_keyed(like ? like->m_keyed : keyed),
+      m_signalSpecs(signalSpecs), m_writeSpecs(writeSpecs), m_types(types)
 {
     setObjectName(name);
 
@@ -223,6 +224,8 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         signal.setParameterNames({"name", "payload"});
         m_rocSignal = signal.index();
     }
+    if (m_keyed)
+        m_keySignal = builder.addSignal("keyChanged()").index();
     m_signalCount = builder.methodCount();
 
     // send(message) / send(tag, payload) / send(tag, p1, p2); QML picks the
@@ -242,6 +245,8 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         taken << prop.toUtf8() << prop.toUtf8() + "Changed";
     for (const SignalSpec &spec : signalSpecs)
         taken << spec.qmlName;
+    if (m_keyed)
+        taken << "key" << "keyChanged";
     for (const SlotSpec &slot : types.slotSpecs) {
         if (taken.contains(slot.qmlName)) {
             if (!like)
@@ -302,6 +307,17 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         property.setStored(false);
         property.setDesignable(false);
     }
+    if (m_keyed) {
+        if (m_propNames.contains("key") && !like)
+            qCritical("roc-qt: %s has a prop key, and QML may make its objects (creatable_in_qml), which have a key "
+                      "of their own: give the prop another name", qPrintable(name));
+        QMetaPropertyBuilder property = builder.addProperty("key", "QString", QMetaType::fromType<QString>(), m_keySignal);
+        property.setReadable(true);
+        property.setWritable(true);
+        property.setScriptable(true);
+        property.setStored(false);
+        property.setDesignable(false);
+    }
 
     m_meta = like ? like->m_meta
                   : std::shared_ptr<const QMetaObject>(builder.toMetaObject(), [](const QMetaObject *meta) {
@@ -312,6 +328,12 @@ RocObject::RocObject(const QString &name, const qtvalue::Nodes &props, const qtv
         size_t pos = fields[i].value;
         store(static_cast<int>(i), props, pos);
     }
+}
+
+RocObject::RocObject(const RocObject &like, const qtvalue::Nodes &props, SendFn send, QObject *parent)
+    : RocObject(like.m_name, props, qtvalue::Nodes(), like.m_signalSpecs, like.m_writeSpecs, like.m_types, std::move(send),
+                parent, &like)
+{
 }
 
 RocObject::~RocObject()
@@ -509,7 +531,21 @@ void RocObject::write(int index, void *value)
     m_writing = index;
     m_written = written;
     m_send(message.finish());
+    if (m_held && m_propTypes.at(index) != PropType::Object)
+        m_propValues[index] = written;
     m_writing = -1;
+}
+
+// QML sets the key once, before the object is complete; Roc's objects have none.
+void RocObject::writeKey(const QString &key)
+{
+    if (!m_keyLocked) {
+        m_key = key;
+        return;
+    }
+    if (key != m_key)
+        qmlWarning(this) << "the key of a " << m_name << " is set once, in its declaration: it stays "
+                         << (m_key.isEmpty() ? QStringLiteral("empty") : '"' + m_key + '"') << ", not \"" << key << '"';
 }
 
 int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
@@ -519,6 +555,8 @@ int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
         return id;
 
     const int propCount = static_cast<int>(m_propNames.size());
+    // `key` comes after the props.
+    const int allProps = propCount + (m_keyed ? 1 : 0);
     switch (call) {
     case QMetaObject::InvokeMetaMethod:
         if (id < m_signalCount) {
@@ -582,18 +620,22 @@ int RocObject::qt_metacall(QMetaObject::Call call, int id, void **argv)
                 break;
             }
             }
+        } else if (id < allProps) {
+            *reinterpret_cast<QString *>(argv[0]) = m_key;
         }
-        id -= propCount;
+        id -= allProps;
         break;
     case QMetaObject::WriteProperty:
         if (id < propCount && !m_writeSlots.at(id).isEmpty())
             write(id, argv[0]);
-        id -= propCount;
+        else if (id == propCount && id < allProps)
+            writeKey(*reinterpret_cast<QString *>(argv[0]));
+        id -= allProps;
         break;
     case QMetaObject::ResetProperty:
     case QMetaObject::BindableProperty:
     case QMetaObject::RegisterPropertyMetaType:
-        id -= propCount;
+        id -= allProps;
         break;
     default:
         break;

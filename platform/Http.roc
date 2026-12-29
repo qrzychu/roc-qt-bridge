@@ -33,7 +33,7 @@ Http := [].{
 
 	## Send a request. The answer is a message, so the object at `address` needs
 	## a slot `HttpDone({ id : U64, answer : Http.Answer })`. A request with an
-	## `id` that is still running replaces that one.
+	## `id` that is still running replaces that one (of this object: see `Service`).
 	start! : Slots.Address([HttpDone({ id : U64, answer : Http.Answer }), ..others], _), U64, Http.Request => {}
 	start! = |address, id, request|
 		Service.start!({ service: "http", object: address.object, path: address.path, tag: "HttpDone", id, request: QtValue.encode(request) })

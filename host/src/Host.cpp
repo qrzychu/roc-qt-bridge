@@ -400,7 +400,7 @@ Host::Described Host::describe()
     };
     for (size_t i = 0; i < described.objects.length; ++i) {
         const DescribeForHostObjects &o = objects[i];
-        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.properties, {}, {}, {}};
+        ObjectInfo info{roc::strToQString(o.object), roc::strToQString(o.uri), o.many, o.creatable, o.properties, {}, {}, {}};
         roc::incref(roc::listAllocation(o.properties)); // outlive `described`
         const auto *writeSpecs = roc::listElements<DescribeForHostObjectsWrites>(o.writes);
         for (size_t w = 0; w < o.writes.length; ++w)
@@ -447,7 +447,8 @@ void Host::buildObjects(const Described &described)
         if (info.many) {
             exposed.group = std::make_unique<RocGroup>(
                 info.name, qtvalue::Nodes(info.props), qtvalue::Nodes(info.example), info.signalSpecs, info.writeSpecs,
-                info.types, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); });
+                info.types, info.creatable, [this, index](quint64 id, RocList message) { invoke(index, addressed(id, message)); },
+                [this, index](RocList message) { invoke(index, message); });
             object = exposed.group->shape();
             if (!object)
                 qCritical("roc-qt: the group %s has no objects and its types have no props, so QML can't use the type",
@@ -912,8 +913,13 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
             else
                 m_objects[i].object->resetProps(qtvalue::Nodes(described.objects[i].props));
     } else {
+        // The objects QML made keep their ids while the old QML goes: the new
+        // QML's objects with their keys take them (RocGroup).
+        std::vector<std::shared_ptr<const roc::tokens::Pin>> kept;
+        RocGroup::keepPins(&kept);
         buildObjects(described);
         loadQml();
+        RocGroup::keepPins(nullptr);
         result.qmlReloaded = true;
     }
     // What every object listens to, from the restored states: nothing about it
@@ -927,9 +933,13 @@ Host::ReloadResult Host::reload(const RocAppApi &api, bool reloadQml)
 void Host::reloadQml()
 {
     finishSwap();
+    // See reload.
+    std::vector<std::shared_ptr<const roc::tokens::Pin>> kept;
+    RocGroup::keepPins(&kept);
     if (!m_dev)
         destroyRoot();
     loadQml();
+    RocGroup::keepPins(nullptr);
 }
 
 void Host::retranslate(const QString &language)
@@ -1014,8 +1024,10 @@ void Host::invoke(quint64 index, RocList message)
     const std::optional<Address> replyTo = std::exchange(m_replyTo, std::nullopt);
     const QList<Address> listeners = m_listeners.isEmpty() ? QList<Address>() : m_listeners.value(target);
     m_inRoc = true;
+    const QString outerCaller = std::exchange(m_caller, target.second >= 0 ? target.first + u'#' + QString::number(target.second) : target.first);
     const InvokeForHost result = m_api->invoke(m_app, index, message, !listeners.isEmpty());
     m_inRoc = false;
+    m_caller = outerCaller;
     m_app = result.qapp;
     makeObjects();
 
@@ -1114,8 +1126,17 @@ void Host::listenAll(const Described &described)
 
 // An object that went neither listens nor is listened to. Those that listened
 // to it hear `~gone` (`QtObject.on_gone`).
+QString Host::ownerKey(const QString &object, const std::vector<qtvalue::OwnedNode> &path)
+{
+    return path.size() >= 2 && path[1].kind == qtvalue::Int ? object + u'#' + QString::number(path[1].value) : object;
+}
+
 void Host::forget(const Address &object)
 {
+    // Its background work stops: no answer of it can come any more.
+    const QString key = object.second >= 0 ? object.first + u'#' + QString::number(object.second) : object.first;
+    Services::instance().forget(key);
+    sqlite::forget(key);
     listen(object, {});
     tell(object, {{qtvalue::Tag, 0, "~gone"}}, m_listeners.take(object));
 }

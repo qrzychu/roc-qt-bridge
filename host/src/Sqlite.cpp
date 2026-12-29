@@ -34,11 +34,13 @@ struct Job
     QMutex mutex;
     void *connection = nullptr;
     bool cancelled = false;
+    QString owner, to; // as `Host::ownerKey` gives them
 };
 
-QHash<quint64, std::shared_ptr<Job>> &jobs()
+// By the owner and the app's id (`owner|id`): each object has ids of its own.
+QHash<QString, std::shared_ptr<Job>> &jobs()
 {
-    static QHash<quint64, std::shared_ptr<Job>> running;
+    static QHash<QString, std::shared_ptr<Job>> running;
     return running;
 }
 
@@ -220,19 +222,25 @@ RocList sqlite::run(const Query &query)
 
 void sqlite::start(quint64 id, const QString &object, std::vector<qtvalue::OwnedNode> path, const Query &query)
 {
-    cancel(id);
-    auto job = std::make_shared<Job>();
-    jobs().insert(id, job);
     Host *host = Host::instance();
+    const QString to = Host::ownerKey(object, path);
+    const QString owner = host && !host->caller().isEmpty() ? host->caller() : to;
+    const QString key = owner + u'|' + QString::number(id);
+    if (const auto before = jobs().take(key))
+        stop(*before);
+    auto job = std::make_shared<Job>();
+    job->owner = owner;
+    job->to = to;
+    jobs().insert(key, job);
     const bool own = query.file.isEmpty();
     const QString file = own ? host->db().databaseName() : host->filePath(query.file);
     QThreadPool::globalInstance()->start([=] {
         const Result result = executeOn(file, !own, query, job.get());
         // Roc values are only made and used on the main thread.
         QMetaObject::invokeMethod(QCoreApplication::instance(), [=] {
-            if (job->cancelled || jobs().value(id) != job || !Host::instance())
+            if (job->cancelled || jobs().value(key) != job || !Host::instance())
                 return;
-            jobs().remove(id);
+            jobs().remove(key);
             qtvalue::Builder message;
             for (const qtvalue::OwnedNode &node : path)
                 message.add(node.kind, QString::fromUtf8(node.text), node.value);
@@ -250,8 +258,31 @@ void sqlite::start(quint64 id, const QString &object, std::vector<qtvalue::Owned
 
 void sqlite::cancel(quint64 id)
 {
-    if (const auto job = jobs().take(id))
-        stop(*job);
+    // The calling object's query; outside a handler, any with that id.
+    const Host *host = Host::instance();
+    if (host && !host->caller().isEmpty()) {
+        if (const auto job = jobs().take(host->caller() + u'|' + QString::number(id)))
+            stop(*job);
+        return;
+    }
+    const QString suffix = u'|' + QString::number(id);
+    for (auto it = jobs().begin(); it != jobs().end(); ++it)
+        if (it.key().endsWith(suffix)) {
+            stop(*it.value());
+            jobs().erase(it);
+            return;
+        }
+}
+
+void sqlite::forget(const QString &object)
+{
+    for (auto it = jobs().begin(); it != jobs().end();)
+        if (it.value()->owner == object || it.value()->to == object) {
+            stop(*it.value());
+            it = jobs().erase(it);
+        } else {
+            ++it;
+        }
 }
 
 void sqlite::shutDown()

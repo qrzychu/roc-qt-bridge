@@ -545,7 +545,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   ```
 
   Effects go next to it in `with_effects`, which runs after the slot changed the
-  state and gets `{ before, after, me, objects, outbox, logger, id }` and the slot. It can't
+  state and gets `{ before, after, me, objects, outbox, logger, id, key }` and the slot. It can't
   change the state or fail: what should change the state goes to a slot
   (`outbox.send!(me, msg)`). It also covers "only when it changed":
 
@@ -568,7 +568,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   long list in the state changes a copy of it there: keep those on `with_slots`.
 
   `with_slots` is the general form, for slots that emit signals, fail, or run
-  effects that decide the next state. Its handler gets `{ state, me, objects, outbox, logger, id }`
+  effects that decide the next state. Its handler gets `{ state, me, objects, outbox, logger, id, key }`
   and the slot, and returns `Ok((state, signals))` or `Err(e)`:
   `.with_slots(|{ state, .. }, slot| match slot { Save => Ok((state, [Saved(state.count)])) })`.
   `with_effects` works after it too.
@@ -667,8 +667,9 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   `"1.5 KiB"`. `Text.compare(a, b)` orders two texts, capital or not (ASCII letters only; the rest by
   its bytes), and `Text.compare_exact` by their bytes; both give `[Before, Same, After]`, as
   `List.sort_with` takes it. Roc 0.1.0 has neither number formatting nor an order for `Str`.
-- **what a handler gets**: `{ state, me, objects, outbox, logger, id }`. `me` is the object's own
-  address. `objects` makes and removes objects (`objects.create!`, `objects.remove!`). `outbox`
+- **what a handler gets**: `{ state, me, objects, outbox, logger, id, key }`. `me` is the object's own
+  address. `id` and `key` are an object of a kind's: its id, and the key QML gave it if QML made
+  it (see below); a single object has `0` and `""`, one Roc made `""`. `objects` makes and removes objects (`objects.create!`, `objects.remove!`). `outbox`
   sends messages. `with_effects`, `handle_errors`, `on_bad_message` and `init!`'s `start!` get
   `me`, `objects` and `outbox` too; `init_with!` gets only `me` and `objects`. Only the platform
   makes an `objects` or an `outbox` (`Slots.Objects`, `Slots.Outbox`).
@@ -708,6 +709,46 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   A kind's builder takes what any object's does: `with_update`, `with_effects`,
   `with_setters_for` (QML then assigns an object's prop, `book.read = true`), `recover`. See
   `examples/object-props`.
+- **objects QML makes itself**: a kind with `creatable_in_qml(first)` is a QML type QML may make
+  objects of, each with its own state in Roc, made from `first`:
+
+  ```roc
+  qt_counter = QtObject.create_many(Counter, "/counter")
+  	.creatable_in_qml({ count: 0.I64, step: 1.I64 })
+  	.with_slots(|{ state, key, .. }, slot| ...)
+
+  main = |{}| QApp.new({}).register(qt_counter.init_kind()).load_qml("qml/Main.qml").run()
+  ```
+
+  ```qml
+  Counter { id: apples; key: "apples"; step: 2 }
+  Repeater { model: 3; Row { required property int index; Counter { key: "row-" + index } } }
+  ```
+
+  - `key` is mandatory, and set once, in the declaration. `roc.qmltypes` marks it required, so
+    qmllint (`roc-qt build`, and the check of `dev`) says where it is missing; at run time a missing key,
+    or one another object of the same QML has, is a QML warning with the file and line, and that
+    object is no Roc object. A later write to `key` is a warning too, and changes nothing.
+  - The key is the platform's, not a field of the state: the state is any type, and the handlers
+    get the key as `key` in their context.
+  - The props it declares (`step: 2`) go through their setters (a slot `SetStep`, or
+    `with_setters_for`) right after Roc has made the object, as later writes do. Until then QML
+    reads what it wrote, and the first state for the rest.
+  - `creatable_in_qml_with!(first, start!)` also runs `start!` when the object is made, with what
+    a handler gets, and it returns the state to start with: there it can introduce itself,
+    `outbox.send!(app, Joined(me))`. Roc reaches it by its address from then on.
+  - `init_kind()` registers a kind that no object `.creates`; one that is also `.creates`d is
+    there once.
+  - The QML object owns it. When QML destroys it (a Loader switched off, a Repeater with fewer
+    rows), the platform removes it in Roc, and a message to it after that is `Undelivered`. Roc
+    holds no `Owned` of it.
+  - A hot reload makes the QML again (a QML reload, or a Roc reload that changes the objects'
+    shape): each new object takes the id and the state of the old one with its key, so an
+    address kept of it still reaches it, and `start!` doesn't run again. What the new QML
+    declares goes through the setters again.
+  - It is in the kind's list model (`CounterModel`) with the objects Roc made.
+
+  See `examples/qml-made`.
 - **strong and weak handles**: `create!` returns a `Slots.Owned(msg, signal)`, the strong
   handle. The object lives as long as that value, or a copy of it, is kept in the
   state of the object that made it, in a `QtList` or `QtCache` row: those free a row

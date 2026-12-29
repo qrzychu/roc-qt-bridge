@@ -43,6 +43,9 @@ ApplicationWindow {
             Button { text: "Plain add"; onClicked: Board.plainAdd() }
             Button { text: "Plain slice first"; onClicked: Board.plainSliceFirst() }
             Button { text: "Plain drop first"; onClicked: Board.plainDropFirst() }
+            Button { text: "Watch left"; onClicked: Board.watchLeft() }
+            Button { text: "Keep and remove left first"; onClicked: Board.keepAndRemoveLeftFirst() }
+            Button { text: "Poke kept"; onClicked: Board.pokeKept() }
         }
 
         Label { text: "left: " + Board.left; Accessible.name: text }
@@ -50,6 +53,7 @@ ApplicationWindow {
         Label { text: "cached: " + Board.cached; Accessible.name: text }
         Label { text: "plain: " + Board.plain; Accessible.name: text }
         Label { text: "poked: " + Board.poked; Accessible.name: text }
+        Label { text: "measured: " + Board.measured; Accessible.name: text }
         Label { text: "made: " + Board.made; Accessible.name: text }
         Label { text: "version: " + Board.version; Accessible.name: text }
         Label { text: "objects: " + ItemModel.count; Accessible.name: text }

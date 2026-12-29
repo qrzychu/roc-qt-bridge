@@ -37,7 +37,10 @@ private:
         bool active = true;
         QString object, tag;
         std::vector<qtvalue::OwnedNode> path;
-        quint64 id = 0;
+        quint64 id = 0; // the app's, in the answers
+        // Whose work it is (the object whose handler started it), and where the
+        // answers go, as `Host::ownerKey` gives them.
+        QString owner, to;
     };
     std::shared_ptr<Target> m_target;
 };
@@ -69,6 +72,10 @@ public:
     void tell(const QString &service, quint64 id, const qtvalue::Nodes &input);
     void stop(const QString &service, quint64 id);
 
+    // An object is gone (`Item#1000005`): stop the work it started, and the work
+    // that answers it.
+    void forget(const QString &object);
+
     // After a hot reload that couldn't keep the state: stops what only made
     // sense to the old objects.
     void stateLost();
@@ -81,11 +88,20 @@ private:
     struct Entry
     {
         std::unique_ptr<Service> service;
+        // By the number the service knows the job by, not the app's id: each
+        // object has ids of its own, so two can both start `1`.
         QHash<quint64, std::shared_ptr<Reply::Target>> running;
+        QHash<QString, quint64> byKey; // `owner` and the app's id: see `key`
     };
     std::vector<std::pair<QString, Entry>> m_entries;
     Entry *entry(const QString &name);
     static void stopAll(Entry &entry);
+    static QString key(const QString &owner, quint64 id) { return owner + u'|' + QString::number(id); }
+    // The job the calling object started with `id`. Outside a handler (the
+    // start of the app), any job with that id.
+    static quint64 find(const Entry &entry, quint64 id);
+    static void stopJob(Entry &entry, quint64 job);
+    quint64 m_lastJob = 0;
 };
 
 // All services by name, in services.cpp.

@@ -327,6 +327,14 @@ std::shared_ptr<const roc::tokens::Pin> roc::tokens::pinOf(const RocList &block)
     return std::make_shared<const Pin>(key.kind, key.id);
 }
 
+std::shared_ptr<const roc::tokens::Pin> roc::tokens::hold(uint64_t kind, uint64_t id)
+{
+    TokenTable &table = tokenTable();
+    std::lock_guard lock(table.mutex);
+    ++table.live[TokenKey{kind, id}];
+    return std::make_shared<const Pin>(kind, id);
+}
+
 // Out of line, as in `roc_dealloc` the test is inlined but has to be there.
 Q_NEVER_INLINE static bool isTokenBlock(const void *ptr) { return inSlab(ptr); }
 

@@ -15,6 +15,7 @@
     ; An optimised build takes longer than an expectation waits.
     (wait 9000)
     (wait 9000)
+    (wait 9000)
     (expect-visible (text "version: 101"))
     (expect-visible (text "left: 1"))
     (expect-visible (text "right: 0"))

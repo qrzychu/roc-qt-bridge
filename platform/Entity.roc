@@ -32,6 +32,10 @@ Entity := {
 	## `QtObject.registration_many`.
 	many : Bool,
 
+	## A kind QML may make objects of too (`QtObject.creatable_in_qml`): the
+	## host registers its QML type with a factory, and the type has a `key`.
+	creatable : Bool,
+
 	## Handle one slot call; the argument is the message (`Update(Inc)`, or
 	## `{ Update: "Inc" }` / `send("Update", "Inc")` as QML sends it). The
 	## flag says that the object it is for has subscribers: see `Invoked.changed`.
@@ -94,6 +98,7 @@ Entity := {
 		parts: [],
 		problems: [],
 		many: Bool.False,
+		creatable: Bool.False,
 		invoke!: |_, _| { entity: Entity.away({}), changes: [], signals: [], changed: [], listens: [] },
 		listens: |{}| [],
 		snapshot: |{}| [],

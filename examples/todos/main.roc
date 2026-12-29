@@ -149,6 +149,11 @@ new_item = |title| { title, description: "", done: Bool.False }
 # `showing` says whether the details show this todo: the todo listens to the
 # details (`with_subscriptions`), and Main.qml highlights the row. The details
 # don't know who listens.
+# Its state, written out: with the reify fork a top-level value stays
+# polymorphic while its type is open, so `.creates(qt_todo_item)` and
+# `qt_todo_item.new(...)` would each get a state type of their own, and a hot
+# reload would restore states into the old one.
+qt_todo_item : QtObject({ title : Str, description : Str, done : Bool, details : _, owner : _, showing : Bool }, _, _, _, _, _)
 qt_todo_item = QtObject.create_many(TodoItem, "/todo-item")
 	# Not `details`: QML doesn't need it, and a todo's props would hold the
 	# details' address while the details' props hold the todo's. Each object's

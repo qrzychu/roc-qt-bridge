@@ -121,6 +121,8 @@
     (click (checkbox "Hot reload"))
     ; A new field in a todo's state: a kind has no first state to take it from,
     ; so the whole state starts fresh, from the new build's first state.
+    ; The type written out above qt_todo_item first (that build fails), then the value.
+    (edit-file "main.roc" "owner : _, showing : Bool }" "owner : _, showing : Bool, stars : U64 }")
     (edit-file "main.roc" "showing: Bool.False }))" "showing: Bool.False, stars: 0.U64 }))")
     (expect-unchecked (checkbox "Hot reload"))
     (expect-visible (text "1 remaining"))

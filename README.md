@@ -481,7 +481,7 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   With the whole state as the key, the extras are worked out after every change;
   a narrower key (`|model| (model.country, model.interval)`) works them out less often.
 - **the order of the builders**: `with_public_props` comes first,
-  once. `with_computed`, `with_rows`, `with_view` and `with_setters_for` add props after it, as
+  once. `with_computed`, `with_view` and `with_setters_for` add props after it, as
   many times as needed; without `with_public_props` they add to nothing (the whole state is
   the props only while nothing names them). Props are added as tuples, so the compiler can't
   see two mistakes; they stop the app at start, and are logged after a hot reload:
@@ -492,20 +492,9 @@ talking to each other"): `QtObject(Model, Props, Slots, [Changed(Props), NoSigna
   ```
 
   See `examples/prop-mistakes`.
-- **long lists** (`with_rows`): any list prop sends only the rows that changed,
-  but Roc finds them by encoding all rows first. `with_rows` compares the rows
-  as they are in the state and encodes only those that changed, which is several
-  times faster for a list of a thousand rows:
-
-  ```roc
-  .with_rows(|model| model.contacts, |contacts| { items: contacts })
-  ```
-
-  The first function picks the list from the state, the second names the prop.
-  It may also make each row what QML sees (`contacts.map(...)`), but only row
-  by row: it gets just the rows that changed, so it can't sort, filter or count.
-- **very long lists** (`QtList`): a list type that writes down its own changes,
-  so nothing is compared and a call costs the same however long the list is.
+- **long lists** (`QtList`): any plain list prop sends only the rows that changed, but Roc
+  finds them by encoding all rows first. A `QtList` writes down its own changes, so nothing
+  is compared and a call costs the same however long the list is.
   See [Long lists: `QtList`](#long-lists-qtlist).
 - **tables** (`QtCache` and `QtView`): rows by key, shown filtered, sorted, and one page at
   a time, where a change moves just the rows it is about.
@@ -903,7 +892,7 @@ included) and `examples/subscribe-test` (push).
 ### Long lists: `QtList`
 
 A plain `List` in the props is fine for most apps. Roc finds the rows that changed by going
-over the list, which takes about 0.1 ms for 1,000 rows with `with_rows` and more without. When
+over the list, which took about 5 ms for a change to one of 10,000 contacts (docs/performance.md). When
 that is too much, make the list a `QtList`:
 
 ```roc

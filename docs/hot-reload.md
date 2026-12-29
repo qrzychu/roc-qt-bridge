@@ -7,6 +7,10 @@
 - **A `.roc` file** (in the app's folder or in `platform/`) is rebuilt, and the new code replaces the old one while the
   app runs. The state is kept when it still parses into the new state types.
 - **A `.qml` or `.js` file** reloads the QML only. The Roc objects, and so all state, stay.
+- **A text in `i18n/`** (`*.txt`) makes the texts again (`roc-qt translations`, in the background) and loads them:
+  the window shows them at once, in the language it has, and nothing else reloads. A new or renamed key changes
+  `Tr.roc` and `Tr.qml` too, which then rebuild the Roc and reload the QML. A start after the texts changed (edited
+  while `dev` didn't run) makes them first.
 - **C++ changes** need Ctrl+Shift+R.
 
 Keys, in the app's window:
@@ -103,6 +107,8 @@ What was measured on the counter example when this was built, not measured again
 | New field in the state | Objects and QML rebuilt, state kept; the field has its initial value |
 | State field type change (U32 → Bool) | Fresh state, logged as `FRESH STATE (...)` |
 | Compile error | Last good build keeps running; after the fix, state kept |
+| A text changed in `i18n` | Texts made again and shown, a few seconds (the CLI runs); state and QML kept |
+| A mistake in an `i18n` file | Reported; the app keeps the texts it had |
 | Ctrl+Shift+R | Host and app rebuilt, restarted with fresh state |
 
 ## What happens at a QML reload

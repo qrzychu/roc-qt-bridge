@@ -21,6 +21,10 @@ namespace translations {
 // system's language; this puts the app's after it, so they are asked first.
 void prepare(QQmlEngine &engine);
 
+// The texts were made again (`roc-qt dev` after a save in the app's i18n
+// folder): loads the files of the language the app has now, and retranslates.
+void reload();
+
 // The system's language, as `pl`; `ROC_QT_LANGUAGE` replaces it (UI tests set
 // it to `en`).
 QString systemLanguage();

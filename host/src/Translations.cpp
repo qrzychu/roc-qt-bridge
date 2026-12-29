@@ -147,6 +147,16 @@ void prepare(QQmlEngine &engine)
         engine.setUiLanguage(s.language);
 }
 
+void reload()
+{
+    State &s = state();
+    if (i18nDir().isEmpty())
+        return;
+    install(s); // QTranslator::load replaces what it had
+    if (Host *host = Host::instance(); host && !s.language.isEmpty())
+        host->retranslate(s.language);
+}
+
 QString systemLanguage()
 {
     if (qEnvironmentVariableIsSet("ROC_QT_LANGUAGE"))

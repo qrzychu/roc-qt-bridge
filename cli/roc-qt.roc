@@ -454,7 +454,11 @@ problems_exit = 3
 check_command = |{ qt, root }|
 	quoted_line(["${qt}\\lib\\qt6\\bin\\qmllint.exe", "-W", "0", "--unqualified", "disable", "-I", "${qt}\\lib\\qt6\\qml", "-I", our_modules(root)])
 
-dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings)]
+## `--watch-i18n` and `--translate`: a save in the app's i18n folder makes the
+## texts again, as `roc-qt translations` does, and the window shows them.
+dev_args = |settings, target, build_command| ["--app", dev_dll(target), "--docs", target.main, "--build", quoted_line(build_command), "--watch-roc", target.dir, "--watch-roc", "${settings.root}\\platform", "--check", check_command(settings), "--watch-i18n", "${target.dir}\\i18n", "--translate", translate_command(settings, target)]
+
+translate_command = |{ root, .. }, target| quoted_line(["roc", "${root}\\cli\\roc-qt.roc", "--", "translations", target.dir])
 
 ## Run UI tests (host/src/UiScript.h) in the dev host, which then shows no
 ## window. Hot reload works in it, so a test can cover that too.
@@ -548,6 +552,8 @@ launch_dev! = |{ root, qt }, target, args| {
 		.args(args.map(OsStr.from_str))
 		.env("PATH", OsStr.from_str("${qt}\\bin;${path}"))
 		.env("ROC_QT_PROJECT", OsStr.from_str(target.dir))
+		# For the CLI the dev host runs (`--translate`), also for an app outside the bridge.
+		.env("ROC_QT_HOME", OsStr.from_str(root))
 		.env("ROC_QT_TYPES", OsStr.from_str(types_file(target)))
 		.env("QT_FORCE_STDERR_LOGGING", "1")
 		.cwd(Path.utf8(target.dir))

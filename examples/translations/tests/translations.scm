@@ -43,3 +43,23 @@
     (select (combo-box "Idioma") "en")
     (expect-visible (text "Type your name."))
     (expect-visible (button "Cancel"))))
+
+; `roc-qt dev` watches the i18n folder: a saved text is made again
+; (`roc-qt translations`) and shown at once, in the language the app has, and
+; nothing else changes.
+(test "a text changed in i18n shows at once, and the state stays"
+  (steps
+    (fill (text-field "Your name") "Ada")
+    (select (combo-box "Language") "pl")
+    (expect-visible (button "Dodaj jeden"))
+    (edit-file "i18n/pl.txt" "Add = Dodaj jeden" "Add = Dodaj jeszcze jeden")
+    (expect-visible (button "Dodaj jeszcze jeden"))
+    (expect-text (text-field "Twoje imię") "Ada")))
+
+(test "a mistake in a text file is reported, and the texts stay"
+  (steps
+    (select (combo-box "Language") "pl")
+    (expect-visible (button "Dodaj jeden"))
+    (edit-file "i18n/pl.txt" "Add = Dodaj jeden" "Add Dodaj jeden")
+    (expect-log "the texts have problems")
+    (expect-visible (button "Dodaj jeden"))))

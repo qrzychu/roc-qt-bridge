@@ -46,4 +46,5 @@ The UI tests cover:
 - a Roc text with two arguments;
 - numbers;
 - Qt's texts;
-- the language staying across a QML and a Roc hot reload.
+- the language staying across a QML and a Roc hot reload;
+- a text changed in `i18n` while the app runs, and a mistake in one.

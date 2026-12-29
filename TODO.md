@@ -58,8 +58,6 @@ The host, `build`, `test` and `ui-test` work in the dev container; see "Linux" i
 
 ## Translations
 
-- [ ] `dev` doesn't watch `i18n`: after editing a text, Ctrl+Shift+R. Watching it would mean making
-      the files again, `lrelease`, loading the translators again and `retranslate()`.
 - [ ] Plurals: Qt has them (`%n`, three forms in Polish), the text files don't yet.
 - [ ] Arguments are `Str`; a number given as a number would be formatted the language's way in QML.
 - [ ] `qmllint` doesn't report a function of `Tr.qml` called with the wrong number of arguments. Its

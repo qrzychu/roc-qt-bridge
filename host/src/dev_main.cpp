@@ -7,6 +7,9 @@
 //   object's snapshot parses into the new code's state types, else the whole
 //   app starts fresh. The QML is kept unless an object changed shape.
 // - A save of a QML file (or F5) reloads the QML only.
+// - A save of a text in the app's i18n folder (--watch-i18n) makes the texts
+//   again (--translate, `roc-qt translations`) and loads them: the window
+//   shows them at once, in the language it has; the state stays.
 // - Ctrl+Shift+R exits with 82; `roc-qt dev` then rebuilds everything, the
 //   C++ host included, and starts again with fresh state.
 //
@@ -47,6 +50,7 @@
 #include <vector>
 
 #include "DocsProbe.h"
+#include "Translations.h"
 #include "Host.h"
 #include "UiScript.h"
 #include "dev_api.h"
@@ -97,6 +101,8 @@ struct Options
     QStringList rocDirs;
     QString checkCommand;
     QString mainRoc; // to read the types of; may be empty
+    QString i18nDir;          // the app's texts (`<app>/i18n`); may not exist
+    QString translateCommand; // makes Tr.roc, Tr.qml and the .qm files from them
 };
 
 class DevSession : public QObject
@@ -140,6 +146,7 @@ public:
         saveTypes();
         if (!m_typeProblems.isEmpty())
             return false;
+        refreshTexts();
         m_host.setDevMode(true);
         if (!m_host.start(m_loaded->api))
             return false;
@@ -165,6 +172,7 @@ public:
         watchQml();
         watchRoc();
         m_builtStamp = rocStamp();
+        watchTexts();
         checkQmlLater();
         qInfo("roc-qt dev: watching QML in %s and Roc in %s. Ctrl+R: rebuild Roc, F5: reload QML, "
               "Ctrl+Shift+R: restart",
@@ -283,6 +291,110 @@ private:
     }
     void watchQml() { watchAll(m_qmlWatcher, {qmlDir()}, {"*.qml", "*.js"}); }
     void watchRoc() { watchAll(m_rocWatcher, m_options.rocDirs, {"*.roc"}); }
+
+    // The app's texts (`i18n/*.txt`): a save makes Tr.roc, Tr.qml and the .qm
+    // files again (`roc-qt translations`), then the translators are loaded
+    // again and the window retranslated. A file is only written when it
+    // changes, so a new or renamed text rebuilds the Roc (Tr.roc is watched with
+    // the rest) and reloads the QML (Tr.qml), and a changed text does neither.
+    void watchTexts()
+    {
+        if (m_options.i18nDir.isEmpty() || m_options.translateCommand.isEmpty() || !QDir(m_options.i18nDir).exists())
+            return;
+        if (m_textsStamp.isEmpty()) {
+            m_textsStamp = textsStamp();
+            m_textsDebounce.setSingleShot(true);
+            m_textsDebounce.setInterval(300);
+            connect(&m_textsDebounce, &QTimer::timeout, this, [this] {
+                if (textsStamp() == m_textsStamp)
+                    watchTexts();
+                else
+                    translate();
+            });
+            connect(&m_textsWatcher, &QFileSystemWatcher::fileChanged, &m_textsDebounce, qOverload<>(&QTimer::start));
+            connect(&m_textsWatcher, &QFileSystemWatcher::directoryChanged, &m_textsDebounce, qOverload<>(&QTimer::start));
+            qInfo("roc-qt dev: watching the texts in %s", qPrintable(QDir::toNativeSeparators(m_options.i18nDir)));
+        }
+        watchAll(m_textsWatcher, {m_options.i18nDir}, {"*.txt"});
+    }
+
+    QString textsStamp() const
+    {
+        QStringList parts;
+        for (const QFileInfo &file : QDir(m_options.i18nDir).entryInfoList({"*.txt"}, QDir::Files, QDir::Name))
+            parts.append(QString("%1|%2|%3").arg(file.fileName()).arg(file.lastModified().toMSecsSinceEpoch()).arg(file.size()));
+        return parts.join('\n');
+    }
+
+    // What the texts were last made from, so that a start after they changed
+    // (edited while `dev` didn't run, or put back by a UI test) makes them again.
+    QString textsStampFile() const { return m_host.projectDir().filePath("build/i18n/texts.stamp"); }
+
+    void saveTextsStamp() const
+    {
+        QFile file(textsStampFile());
+        if (QDir().mkpath(QFileInfo(file).absolutePath()) && file.open(QIODevice::WriteOnly))
+            file.write(textsStamp().toUtf8());
+    }
+
+    // At the start, before the QML loads: the texts as they are now, if they
+    // aren't what the files the app loads were made from.
+    void refreshTexts()
+    {
+        if (m_options.i18nDir.isEmpty() || m_options.translateCommand.isEmpty() || !QDir(m_options.i18nDir).exists())
+            return;
+        QFile file(textsStampFile());
+        if (file.open(QIODevice::ReadOnly) && QString::fromUtf8(file.readAll()) == textsStamp())
+            return;
+        file.close();
+        QProcess run;
+        QStringList command = QProcess::splitCommand(m_options.translateCommand);
+        run.setProgram(command.takeFirst());
+        run.setArguments(command);
+        run.setProcessChannelMode(QProcess::ForwardedChannels);
+        run.start();
+        if (run.waitForFinished(120000) && run.exitStatus() == QProcess::NormalExit && run.exitCode() == 0)
+            saveTextsStamp();
+        else
+            qWarning("roc-qt dev: the texts have problems (above); the app starts with the ones it had");
+    }
+
+    // In the background: the window goes on while the CLI runs.
+    void translate()
+    {
+        if (m_translate) {
+            m_textsAgain = true;
+            return;
+        }
+        m_textsStamp = textsStamp();
+        qInfo("roc-qt dev: the texts changed, making them again");
+        m_translate = std::make_unique<QProcess>();
+        QStringList command = QProcess::splitCommand(m_options.translateCommand);
+        m_translate->setProgram(command.takeFirst());
+        m_translate->setArguments(command);
+        m_translate->setProcessChannelMode(QProcess::ForwardedChannels);
+        connect(m_translate.get(), &QProcess::finished, this, [this](int code, QProcess::ExitStatus status) {
+            if (status == QProcess::NormalExit && code == 0) {
+                translations::reload();
+                saveTextsStamp();
+                qInfo("roc-qt dev: texts reloaded");
+            } else {
+                qWarning("roc-qt dev: the texts have problems (above); the app keeps the ones it had");
+            }
+            m_translate.release()->deleteLater();
+            watchTexts();
+            if (std::exchange(m_textsAgain, false))
+                translate();
+        });
+        connect(m_translate.get(), &QProcess::errorOccurred, this, [this](QProcess::ProcessError error) {
+            if (error != QProcess::FailedToStart)
+                return;
+            qWarning("roc-qt dev: couldn't make the texts: %s", qPrintable(m_translate->errorString()));
+            m_translate.release()->deleteLater();
+            watchTexts();
+        });
+        m_translate->start();
+    }
 
     QString rocStamp() const
     {
@@ -432,7 +544,11 @@ private:
     std::unique_ptr<Loaded> m_loaded;
     quint64 m_generation = 0;
     QFileSystemWatcher m_qmlWatcher, m_rocWatcher;
-    QTimer m_qmlDebounce, m_rocDebounce;
+    QTimer m_qmlDebounce, m_rocDebounce, m_textsDebounce;
+    QFileSystemWatcher m_textsWatcher;
+    std::unique_ptr<QProcess> m_translate;
+    QString m_textsStamp; // the i18n/*.txt files as of the last translation
+    bool m_textsAgain = false; // they changed while it ran
     QProcess *m_build = nullptr;
     std::unique_ptr<QProcess> m_check;
     std::future<ProbedTypes> m_probe;
@@ -470,7 +586,10 @@ int main(int argc, char **argv)
     QCommandLineOption docsOption("docs", "The app's main.roc, to read its types with roc docs.", "file");
     QCommandLineOption testsOption("tests", "Run the UI tests (.scm) in this file or folder, then exit.", "path");
     QCommandLineOption testOption("test", "Run one of them in this process.", "file#n");
-    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption, docsOption, testsOption, testOption});
+    QCommandLineOption i18nOption("watch-i18n", "The app's i18n folder, whose *.txt files make the texts again.", "dir");
+    QCommandLineOption translateOption("translate", "Command line that makes the texts from the i18n folder.", "command");
+    parser.addOptions({dllOption, buildOption, watchOption, typesOption, checkOption, docsOption, testsOption, testOption,
+                      i18nOption, translateOption});
     parser.process(app);
     if (!parser.isSet(dllOption)) {
         std::fputs("roc_qt_dev: --app <dll> is required\n", stderr);
@@ -486,7 +605,8 @@ int main(int argc, char **argv)
     QQmlApplicationEngine engine;
     Host host(engine);
     DevSession session(host, {parser.value(dllOption), parser.value(buildOption), parser.values(watchOption),
-                              parser.value(checkOption), parser.value(docsOption)});
+                              parser.value(checkOption), parser.value(docsOption), parser.value(i18nOption),
+                              parser.value(translateOption)});
     if (parser.isSet(typesOption))
         return session.writeTypes() ? session.checkQml() : 1;
     if (!session.start())

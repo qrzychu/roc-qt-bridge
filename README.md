@@ -1151,7 +1151,9 @@ Hot reload keeps the language:
 
 - A Roc reload keeps the state.
 - A QML reload makes a fresh engine, and the host gives it the language again.
-- After editing a file in `i18n`, restart `dev` with Ctrl+Shift+R; `dev` doesn't watch that folder.
+- A saved file in `i18n` makes the texts again (as `roc-qt translations` does), and the window shows them at
+  once in the language it has; the state stays. A text with a new key also rebuilds the Roc and reloads the QML
+  (`Tr.roc` and `Tr.qml` change); a mistake in a file is reported, and the app keeps the texts it had.
 
 **Under the hood:**
 

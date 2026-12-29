@@ -52,9 +52,9 @@ QtTypes := [].{
 			Named("QtList", args, _) | Named("QtCache", args, _) => args.join_map(|arg| inside(arg, holder, Bool.False))
 			Named(_, _, backing) => inside(backing, holder, direct)
 			ListOf(item) => inside(item, if holder == "" { "List" } else { holder }, holder == "")
-			Opaque(name, _, args) if name == "Dict" or name == "Set" or name == "Box" =>
+			Abstract(name, _, args) if name == "Dict" or name == "Set" or name == "Box" =>
 				args.join_map(|arg| inside(arg, if holder == "" { name } else { holder }, holder == "" and args.len() == 1))
-			Opaque(_, _, args) => args.join_map(|arg| inside(arg, holder, Bool.False))
+			Abstract(_, _, args) => args.join_map(|arg| inside(arg, holder, Bool.False))
 			Record(fields) => fields.join_map(|field| QtTypes.find_handles(field.ty, if holder == "" { "${path}.${field.name}" } else { path }, holder, Bool.False))
 			TagUnion(tags) => tags.join_map(|tag| tag.payloads.join_map(|payload| inside(payload, holder, Bool.False)))
 			Tuple(parts) => parts.join_map(|part| inside(part, holder, Bool.False))

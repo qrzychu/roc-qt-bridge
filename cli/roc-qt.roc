@@ -1364,11 +1364,12 @@ licences! = |qt, needs| {
 		.concat(needs.plugins.map(|plugin| "qt\\plugins\\${plugin}"))
 		.concat(needs.modules.join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| placed_path(qml_module, file))))
 	ours = needs.modules.keep_if(|qml_module| qml_module.name.starts_with("RocQt.")).join_map(|qml_module| qml_module.files.keep_if(is_dll).map(|file| placed_path(qml_module, file)))
+	known = $known
 	Ok(
 		shipped.map(
 			|path| {
 				key = lower(file_name(path))
-				match $known.find_first(|entry| entry.file == key) {
+				match known.find_first(|entry| entry.file == key) {
 					Ok(entry) => { file: path, from: entry.from, licence: entry.licence }
 					Err(_) => if List.contains(ours, path) { file: path, from: "roc-qt", licence: "roc-qt's own, like the host in the exe" } else if is_vc_runtime(key) { file: path, from: "Microsoft Visual C++ runtime", licence: "Microsoft's terms for redistributable files" } else { file: path, from: "?", licence: "" }
 				}

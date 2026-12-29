@@ -39,6 +39,7 @@ draft_error = |model| {
 can_add = |model| !model.draft.trim().is_empty() and draft_error(model).is_empty()
 
 ## Changes the todo with this id; the others stay.
+change : _, U64, _ -> _
 change = |model, id, f| { ..model, entries: model.entries.map(|entry| if entry.id == id { f(entry) } else { entry }) }
 
 ## The todo the details show, if it is still there.

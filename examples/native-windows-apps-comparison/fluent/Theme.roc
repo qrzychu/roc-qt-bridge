@@ -3,13 +3,13 @@ Theme := [].{
 
 	## As in the original: an accent, and for light and for dark the window behind
 	## everything, the cards on it, and the text.
-	Theme : { key : Str, label : Str, accent : Rgb, summary : Str, light : Surfaces, dark : Surfaces }
+	Look : { key : Str, label : Str, accent : Rgb, summary : Str, light : Surfaces, dark : Surfaces }
 
 	Surfaces : { window : Rgb, card : Rgb, text : Rgb }
 
 	Rgb : { red : I64, green : I64, blue : I64 }
 
-	all : List(Theme.Theme)
+	all : List(Theme.Look)
 	all = [
 		windows,
 		theme("iris", "Iris", rgb(99, 91, 255), "Electric indigo accent paired with cool lavender-tinted Fluent surfaces.", surfaces(rgb(244, 243, 251), rgb(252, 252, 255), rgb(28, 26, 46)), surfaces(rgb(26, 25, 38), rgb(36, 35, 54), rgb(244, 243, 255))),
@@ -25,7 +25,7 @@ Theme := [].{
 	]
 
 	## An unknown key gives the default theme.
-	find : Str -> Theme.Theme
+	find : Str -> Theme.Look
 	find = |key| Theme.all.find_first(|t| t.key == key) ?? windows
 
 	## What the user chose on the Appearance page.

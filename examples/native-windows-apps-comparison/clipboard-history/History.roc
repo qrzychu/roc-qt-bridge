@@ -8,14 +8,14 @@ History := [].{
 
 	Filter : [All, TextOnly, ImagesOnly]
 
-	History : { entries : List(History.Entry), next_key : U64, copies : U64, limit : U64 }
+	Log : { entries : List(History.Entry), next_key : U64, copies : U64, limit : U64 }
 
-	empty : U64 -> History.History
+	empty : U64 -> History.Log
 	empty = |limit| { entries: [], next_key: 1, copies: 0, limit }
 
 	## Put something new at the top. Text that is there already moves up, and
 	## stays pinned. An image is always new.
-	record : History.History, { content : History.Content, source : Str, format : Str } -> History.History
+	record : History.Log, { content : History.Content, source : Str, format : Str } -> History.Log
 	record = |history, { content, source, format }| {
 		number = history.copies + 1
 		same = |entry|
@@ -37,20 +37,20 @@ History := [].{
 		{ ..next, copies: number, entries: within(next.entries, history.limit) }
 	}
 
-	toggle_pin : History.History, Str -> History.History
+	toggle_pin : History.Log, Str -> History.Log
 	toggle_pin = |history, key| {
 		..history,
 		entries: history.entries.map(|entry| if entry.key == key { { ..entry, pinned: !entry.pinned } } else { entry }),
 	}
 
-	clear_unpinned : History.History -> History.History
+	clear_unpinned : History.Log -> History.Log
 	clear_unpinned = |history| { ..history, entries: history.entries.keep_if(|entry| entry.pinned) }
 
-	pinned_count : History.History -> U64
+	pinned_count : History.Log -> U64
 	pinned_count = |history| history.entries.count_if(|entry| entry.pinned)
 
 	## The entries that match, pinned ones first.
-	visible : History.History, Str, History.Filter -> List(History.Entry)
+	visible : History.Log, Str, History.Filter -> List(History.Entry)
 	visible = |history, query, filter| {
 		wanted = query.trim().with_ascii_lowercased()
 		found = history.entries.keep_if(|entry| passes(entry, filter) and mentions(entry, wanted))
@@ -109,42 +109,42 @@ first_line = |text| {
 	Str.join_with(words, " ")
 }
 
-text = |content, source| { content: Text(content), source, format: "Text" }
+test_text = |content, source| { content: Text(content), source, format: "Text" }
 
 keys = |entries| entries.map(|entry| entry.key)
 
 # The same text again: moves up, stays pinned.
 expect {
 	history = History.empty(10)
-		|> History.record(text("alpha", "notepad.exe"))
+		|> History.record(test_text("alpha", "notepad.exe"))
 		|> History.toggle_pin("clip-1")
-		|> History.record(text("beta", "code.exe"))
-		|> History.record(text("alpha", "wt.exe"))
+		|> History.record(test_text("beta", "code.exe"))
+		|> History.record(test_text("alpha", "wt.exe"))
 	history.entries.map(|entry| (entry.key, entry.pinned, entry.number, entry.source)) == [("clip-1", Bool.True, 3, "wt.exe"), ("clip-2", Bool.False, 2, "code.exe")]
 }
 
 # Over the limit: the oldest that isn't pinned goes.
 expect {
 	history = History.empty(2)
-		|> History.record(text("one", ""))
+		|> History.record(test_text("one", ""))
 		|> History.toggle_pin("clip-1")
-		|> History.record(text("two", ""))
-		|> History.record(text("three", ""))
+		|> History.record(test_text("two", ""))
+		|> History.record(test_text("three", ""))
 	keys(history.entries) == ["clip-3", "clip-1"]
 }
 
 # No room left besides the pinned ones.
 expect {
-	history = History.empty(1) |> History.record(text("one", "")) |> History.toggle_pin("clip-1")
-	keys((history |> History.record(text("two", ""))).entries) == ["clip-1"]
+	history = History.empty(1) |> History.record(test_text("one", "")) |> History.toggle_pin("clip-1")
+	keys((history |> History.record(test_text("two", ""))).entries) == ["clip-1"]
 }
 
 expect {
 	history = History.empty(10)
-		|> History.record(text("Release checklist", "notepad.exe"))
+		|> History.record(test_text("Release checklist", "notepad.exe"))
 		|> History.toggle_pin("clip-1")
 		|> History.record({ content: Image("data:"), source: "ScreenClippingHost.exe", format: "Image" })
-		|> History.record(text("Second note", "code.exe"))
+		|> History.record(test_text("Second note", "code.exe"))
 	keys(history |> History.visible("", ImagesOnly)) == ["clip-2"]
 		and keys(history |> History.visible("", TextOnly)) == ["clip-1", "clip-3"]
 		and keys(history |> History.visible(" NOTEPAD", All)) == ["clip-1"]

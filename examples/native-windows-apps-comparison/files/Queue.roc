@@ -86,13 +86,13 @@ kinds = |items|
 		},
 	)
 
-file = |name, size| { name, path: name, size, url: "" }
+test_file = |name, size| { name, path: name, size, url: "" }
 
-items = [{ key: 1.U64, file: file("a.txt", 23) }, { key: 2, file: file("b.md", 43) }, { key: 3, file: file("C.TXT", 6) }]
+test_items = [{ key: 1.U64, file: test_file("a.txt", 23) }, { key: 2, file: test_file("b.md", 43) }, { key: 3, file: test_file("C.TXT", 6) }]
 
 expect Queue.extension("User.Guide.TxT") == "txt"
 expect Queue.extension(".profile") == ""
 expect Queue.extension("LICENSE") == ""
 expect Queue.hex([0, 15, 255]) == "000fff"
 expect Queue.display("a\r\nb\rc\u(0000)") == "a\nb\nc␀"
-expect Queue.tree(items, ["type:txt"]).map(|row| (row.key, row.title, row.depth)) == [("type:txt", ".txt (2)", 0), ("1", "a.txt", 1), ("3", "C.TXT", 1), ("type:md", ".md (1)", 0)]
+expect Queue.tree(test_items, ["type:txt"]).map(|row| (row.key, row.title, row.depth)) == [("type:txt", ".txt (2)", 0), ("1", "a.txt", 1), ("3", "C.TXT", 1), ("type:md", ".md (1)", 0)]

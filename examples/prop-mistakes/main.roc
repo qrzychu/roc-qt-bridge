@@ -2,12 +2,17 @@ app [main] { pf: platform "../../platform/main.roc" }
 
 import pf.QApp
 import pf.QtObject
+import pf.Slots
 
 # Two mistakes the compiler can't see, which stop the app at start. Its test
 # (tests/start.scm) expects the messages; the app never shows a window.
 
+# Neither has slots, so nothing fixes the slot type: it has to be written out
+# (Roc's nightlies leave a top-level value with an open type polymorphic).
+contacts : Slots.Address([NoSlots], _)
 contacts = QtObject.address(Contacts)
 
+form : Slots.Address([NoSlots], _)
 form = QtObject.address(Form)
 
 # `items` comes from two builders.

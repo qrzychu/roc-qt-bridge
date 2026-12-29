@@ -27,6 +27,9 @@ TodoItem := [].{
 	new : TodoItem.Item, TodoItem.Owner, TodoItem.Details -> Slots.New(TodoItem.State, TodoItem.Msg, TodoItem.Signal)
 	new = |item, owner, details| TodoItem.qt.new({ title: item.title, description: item.description, done: item.done, owner, details, showing: Bool.False })
 
+	# The builder's type, written out: without it Roc's nightlies (stock of 2026-12-28 and the reify fork)
+	# crashes while it works out the slots from the `match` below.
+	qt : QtObject(TodoItem.State, _, TodoItem.Msg, TodoItem.Signal, _, _)
 	qt = QtObject.create_many(TodoItem, "/todo-item")
 		.with_public_props(|todo| { title: todo.title, description: todo.description, done: todo.done, showing: todo.showing })
 		.with_subscriptions(

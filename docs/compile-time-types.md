@@ -28,8 +28,9 @@ version: `main` as of `4b325a4` merged into `types-from-reify` (which was on
 `main` as of `79190ab`; see [On a newer main](#on-a-newer-main-branch-reify-on-main)).
 Both have the same 35 example apps on Windows. With the fork, all 35 compile and
 pass `roc test`; of the 238 UI tests in 41 suites, 234 pass (`main` with stock
-Roc: 237), 45 of them only in an optimized build;
-[How the fork did](#how-the-fork-did) has the rest.
+Roc: 237), 45 of them only in an optimized build. With the fork's newer
+nightly (`nightly-reify-2026-12-26`, branch `reify-e7d804c`) every UI test passes
+in dev builds too; [How the fork did](#how-the-fork-did) has the rest.
 
 ## The feature
 
@@ -515,6 +516,48 @@ Three things needed changes because of the fork, not the merge:
   `Traffic` is now a nominal type.
 
 ## How the fork did
+
+### With the fork's `nightly-reify-2026-12-26-e7d804c` (branch `reify-e7d804c`)
+
+On 2026-12-29, `reify-on-main` with the fork's newer prebuilt nightly (from
+`Karakatiza666/roc-reify-nightlies`, on the Roc nightly of 2026-12-26; the
+Windows zip's SHA-256 matched the release's):
+
+| | `reify-on-main`, fork of 2026-11-30 | `reify-e7d804c`, fork of 2026-12-26 |
+| --- | --- | --- |
+| apps that compile | 35 of 35 | 35 of 35 |
+| apps that pass `roc test` | 35 | 35 |
+| UI tests, dev builds | 189 of 238 | all: 257 in the 42 runs of the full suite, none failing |
+| `roc-qt build` | 30 | 34 (prop-mistakes fails by design) |
+
+What it took, all small:
+
+- `Code.Ty`'s `Opaque` is now `Abstract`: two lines in `QtTypes.roc`.
+- **The four dev-build crashes are gone** (shaders, media-player, fluent,
+  device-configurator), with no change of ours.
+- **todos-modules crashed this compiler** (access violation) while it worked
+  out a kind's slots from the handler's `match`. Writing out the builder's type
+  (`qt : QtObject(TodoItem.State, _, TodoItem.Msg, TodoItem.Signal, _, _)`)
+  avoids it; the `match` still has to cover every slot.
+- **"Hot reload that starts the state fresh" passes now.** The cause was the
+  rule above: `qt_todo_item`, a top-level value with an open type, got one state
+  type in `.creates(qt_todo_item)` and another in `qt_todo_item.new(...)`, so a
+  field added only in `new` never reached the restoring registration, the old
+  snapshot fit, and the state was kept. todos' item now has its state type
+  written out, and the test adds the field to both. todos-elm and todos-modules
+  pass it as they are.
+- The newer nightly warns when a name hides a top-level one, and `roc test`
+  then exits with 2, which fails `roc-qt test`: renames in four apps (mostly
+  test helpers to `test_*`). Every command still exits with 2 because of the
+  same warning inside basic-cli, which the CLI uses; that changes no result.
+- todos-elm's `change` needs an annotation: the nightly no longer works out the
+  type of an id it compares with `==`.
+- Still not done: the states of kinds are not checked for handles. The compiler
+  no longer crashes on it, but todos, subscribe-test and owner-test keep
+  addresses with open signal types in a kind's state, and `Code.ty_of` says
+  `type not fixed`.
+
+### With the fork of 2026-11-30
 
 The fork is one commit on the Roc nightly of 2026-11-30, a week after 0.1.0.
 
